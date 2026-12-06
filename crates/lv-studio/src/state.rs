@@ -1,0 +1,264 @@
+//! Editor UI state that is not part of the document.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use eframe::egui::{self, Vec2};
+
+use lvs_core::codegen::GeneratedFile;
+use lvs_core::model::Id;
+use lvs_core::validate::Issue;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LeftTab {
+    Widgets,
+    Assets,
+    Styles,
+    Data,
+    Components,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RightTab {
+    Design,
+    Style,
+    Events,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CenterTab {
+    Design,
+    Code,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum BottomTab {
+    Console,
+    Problems,
+}
+
+#[derive(Clone, Debug)]
+pub enum Drag {
+    Move { items: Vec<(Id, i32, i32, lvs_sim::Rect)>, start: egui::Pos2, moved: bool },
+    Resize { id: Id, hx: i32, hy: i32, rect: lvs_sim::Rect, x0: i32, y0: i32, ax: f32, ay: f32, start: egui::Pos2 },
+}
+
+#[derive(Clone, Debug)]
+pub struct PaletteDrag(pub String);
+
+#[derive(Clone, Debug)]
+pub struct Toast {
+    pub text: String,
+    pub error: bool,
+    pub born: f64,
+}
+
+#[derive(Clone, Debug)]
+pub enum Dialog {
+    NewProject(NewProjectForm),
+    ProjectSettings(SettingsTab),
+    Mcp,
+    Shortcuts,
+    About,
+    ConfirmDiscard(Box<Pending>),
+    Welcome,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsTab {
+    Display,
+    Theme,
+    Export,
+}
+
+#[derive(Clone, Debug)]
+pub enum Pending {
+    Open(PathBuf),
+    Quit,
+}
+
+#[derive(Clone, Debug)]
+pub struct NewProjectForm {
+    pub name: String,
+    pub device: usize,
+    pub template: usize,
+    pub width: u32,
+    pub height: u32,
+    pub custom: bool,
+    pub dark: bool,
+}
+
+impl Default for NewProjectForm {
+    fn default() -> Self {
+        NewProjectForm { name: "My UI".into(), device: 1, template: 0, width: 480, height: 320, custom: false, dark: false }
+    }
+}
+
+pub struct InlineEdit {
+    pub id: Id,
+    pub prop: String,
+    pub text: String,
+    pub first: bool,
+}
+
+pub struct UiState {
+    pub left_tab: LeftTab,
+    pub right_tab: RightTab,
+    pub center_tab: CenterTab,
+    pub bottom_tab: BottomTab,
+    pub zoom: f32,
+    pub pan: Vec2,
+    pub fit_pending: bool,
+    pub hover: Option<Id>,
+    pub drag: Option<Drag>,
+    pub sim_active: bool,
+    pub style_part: String,
+    pub style_states: Vec<String>,
+    pub inspect_style: Option<String>,
+    pub collapsed: HashSet<Id>,
+    /// Tab view / tile view -> index of the page shown in the editor (follows the selection; not saved).
+    pub view_pages: std::collections::BTreeMap<Id, usize>,
+    pub rename: Option<(Id, String)>,
+    pub tree_filter: String,
+    pub palette_filter: String,
+    pub clipboard: Option<String>,
+    pub cmd_open: bool,
+    pub cmd_query: String,
+    pub cmd_index: usize,
+    pub toasts: Vec<Toast>,
+    pub dialog: Option<Dialog>,
+    pub tree_drag: Option<Id>,
+    /// Drop target while dragging in the outline: (widget, -1 before / 0 inside / 1 after).
+    pub tree_drop: Option<(Id, i8)>,
+    pub code_cache: Option<(u64, Vec<GeneratedFile>, Vec<String>)>,
+    pub code_file: usize,
+    pub code_job: Option<(usize, u64, egui::text::LayoutJob)>,
+    pub problems: (u64, Vec<Issue>),
+    pub thumbs: HashMap<String, egui::TextureHandle>,
+    pub inline_edit: Option<InlineEdit>,
+    pub console: Vec<String>,
+    pub seen_log: usize,
+    pub ai_pulse: f64,
+    pub pending_scroll_to: Option<Id>,
+    pub last_autosave: f64,
+    pub snap_lines: Vec<(bool, f32)>,
+    pub selected_asset: Option<String>,
+    pub selected_anim: Option<String>,
+    pub after_save: Option<Pending>,
+    /// Set once the user chose to quit (e.g. Discard), so the close request is not intercepted again.
+    pub quitting: bool,
+    pub window_title: String,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        UiState {
+            view_pages: Default::default(),
+            left_tab: LeftTab::Widgets,
+            right_tab: RightTab::Design,
+            center_tab: CenterTab::Design,
+            bottom_tab: BottomTab::Console,
+            zoom: 1.0,
+            pan: Vec2::ZERO,
+            fit_pending: true,
+            hover: None,
+            drag: None,
+            sim_active: false,
+            style_part: "main".into(),
+            style_states: vec![],
+            inspect_style: None,
+            collapsed: HashSet::new(),
+            rename: None,
+            tree_filter: String::new(),
+            palette_filter: String::new(),
+            clipboard: None,
+            cmd_open: false,
+            cmd_query: String::new(),
+            cmd_index: 0,
+            toasts: vec![],
+            dialog: None,
+            tree_drag: None,
+            tree_drop: None,
+            code_cache: None,
+            code_file: 0,
+            code_job: None,
+            problems: (0, vec![]),
+            thumbs: HashMap::new(),
+            inline_edit: None,
+            console: vec![],
+            seen_log: 0,
+            ai_pulse: -10.0,
+            pending_scroll_to: None,
+            last_autosave: 0.0,
+            snap_lines: vec![],
+            selected_asset: None,
+            selected_anim: None,
+            after_save: None,
+            quitting: false,
+            window_title: String::new(),
+        }
+    }
+}
+
+/// Things panels ask the application to do after the frame's UI pass.
+#[derive(Clone, Debug)]
+pub enum Action {
+    NewProject,
+    OpenDialog,
+    OpenPath(PathBuf),
+    OpenExample(usize),
+    Save,
+    SaveAs,
+    ExportCode,
+    ExportScreenPng,
+    Undo,
+    Redo,
+    Delete,
+    Duplicate,
+    Copy,
+    Cut,
+    Paste,
+    ZoomIn,
+    ZoomOut,
+    ZoomFit,
+    Zoom100,
+    ToggleSim,
+    ToggleBottom,
+    ShowMcp,
+    ShowShortcuts,
+    ShowAbout,
+    ShowSettings(SettingsTab),
+    Validate,
+    Quit,
+    ToggleTheme,
+    Toast(String, bool),
+    NewScreen,
+    CommandPalette,
+    ImportAsset,
+    SelectAll,
+    BringFront,
+    SendBack,
+    MakeComponent(Id),
+    ToggleMcp,
+    AddFromPalette { kind: String, parent: Option<Id>, at: Option<(i32, i32)> },
+    MakeTransparent(Id),
+}
+
+/// Everything a panel needs to draw itself and request changes.
+pub struct Cx<'a> {
+    pub s: &'a mut lvs_core::Session,
+    pub ui: &'a mut UiState,
+    pub pv: &'a mut crate::preview::Preview,
+    pub set: &'a mut crate::settings::Settings,
+    pub acts: &'a mut Vec<Action>,
+    pub now: f64,
+}
+
+impl Cx<'_> {
+    pub fn toast(&mut self, text: impl Into<String>) {
+        self.acts.push(Action::Toast(text.into(), false));
+    }
+    pub fn toast_err(&mut self, text: impl Into<String>) {
+        self.acts.push(Action::Toast(text.into(), true));
+    }
+}

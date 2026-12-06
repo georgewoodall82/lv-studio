@@ -1,0 +1,58 @@
+# Project file format
+
+A project is one pretty-printed JSON document (`*.lvstudio`, format version 1). Asset paths are relative to the file.
+
+```jsonc
+{
+  "format": 1,
+  "name": "Thermostat",
+  "display": { "width": 480, "height": 320, "round": false, "dpi": 130, "color_format": "RGB565", "device": "…" },
+  "theme":   { "kind": "default", "dark": true, "primary": "#F2A33A", "secondary": "#4FC3F7", "font": "montserrat_14" },
+  "export":  { "out_dir": "ui", "prefix": "ui", "lvgl_include": "lvgl.h", "image_mode": "c_array", "split_screens": true, "event_stubs": true, "build_system": "cmake", "lvgl_component": "lvgl__lvgl", "lvgl_version": "9.6" },
+  "screens": [ /* widget trees, the root of each is a widget of kind "screen" */ ],
+  "styles":  [ { "id": 2, "name": "card", "props": { "bg_color": "#20242B", "radius": 14 } } ],
+  "variables": [ { "id": 3, "name": "target_temp", "kind": "int", "value": 21 } ],
+  "animations": [ { "id": 4, "name": "pulse", "on_screen_load": "home",
+                    "steps": [ { "target": "status_label", "prop": "opacity", "from": 255, "to": 90, "duration": 900,
+                                 "easing": "ease_in_out", "repeat": -1, "playback": 900 } ] } ],
+  "assets": [ { "id": 5, "name": "logo", "kind": "image", "path": "assets/logo.png", "format": "auto" } ],
+  "components": [ { "id": 6, "name": "footer_bar", "root": { /* widget */ } } ],
+  "next_id": 40
+}
+```
+
+`display.color_format` (`RGB565`, `RGB888`, `ARGB8888`, `XRGB8888`) is the colour format of the target framebuffer. The preview renders in it (RGB565 shows the same gradient banding as a 16-bit panel), images are converted to it, and the exported README lists the matching `LV_COLOR_FORMAT_DEFAULT` / `LV_COLOR_DEPTH` setting together with the other `lv_conf.h` options the UI needs (fonts, `LV_USE_OBSERVER`, ...).
+
+`export.lvgl_version` (`9.0` … `9.6`, default the newest) is the LVGL release the exported C is written for: renamed functions and constants use that release's spelling (e.g. `lv_chart_set_axis_range` vs `lv_chart_set_range`), 9.6 uses the per-flag setters and `lv_subject_create`, older ones the generic ones, and 9.0 has no variables (they are left out with a warning). The preview always runs the bundled LVGL. The data lives in `crates/lvs-core/src/compat.rs`.
+
+`export.build_system` picks the build file written next to the sources: `cmake` (a plain CMake library, the default), `esp_idf` (an `idf_component_register` component with an explicit source list requiring `export.lvgl_component`: `lvgl__lvgl` for the component registry package, `lvgl` for LVGL copied into `components/`) or `none`.
+
+## Widget
+
+```jsonc
+{
+  "id": 16, "name": "btn_plus", "kind": "button",
+  "x": -40, "y": 8, "w": 56, "h": 56,           // w/h: pixels, "50%" or "content"
+  "align": "right_mid",                          // 9 inside + 12 outside alignments
+  "props": { },                                  // widget specific, see `get_catalog`
+  "styles": {                                    // local styles, key = part[:state[+state]]
+    "main": { "radius": 32767, "bg_color": "#2A2F38" },
+    "main:pressed": { "bg_color": "#F2A33A" }
+  },
+  "style_refs": [ { "style": "card", "selector": "main" } ],
+  "flags": { "scrollable": false },              // overrides of LVGL's defaults
+  "states": ["checked"],                         // initial states
+  "layout": { "kind": "flex", "flow": "row", "main": "space_between", "cross": "center", "track": "auto" },
+  "cell":   { "grow": 1 },                       // placement inside a flex / grid parent
+  "events": [ { "trigger": "clicked", "action": "change_screen", "args": { "screen": "settings", "anim": "move_left", "time": 300 } } ],
+  "bindings": [ { "prop": "text", "variable": "target_temp", "format": "%d°" } ],
+  "children": [ ]
+}
+```
+
+Colors are `#RRGGBB`. Text may contain LVGL symbol glyphs (private-use code points); editors and MCP accept `{home}`
+style tokens. Fonts are `montserrat_8 … montserrat_48`, `unscii_8/16` or `ttf:<asset>:<px>`.
+Radius `32767` means `LV_RADIUS_CIRCLE`.
+
+The complete catalog — widget types, properties, style properties, enums, events and actions — is machine readable:
+`lv-studio mcp` → `get_catalog`, or the `lvstudio://catalog` resource.

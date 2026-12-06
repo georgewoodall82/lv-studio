@@ -1,0 +1,685 @@
+//! Left-bottom library: widgets, assets, styles, data, components.
+
+use eframe::egui::{self, Align2, FontFamily, FontId, Rect, Sense, Stroke, Ui, Vec2};
+use serde_json::json;
+
+use lvs_core::model::*;
+use lvs_core::{assets, ops, registry};
+
+use crate::fields::{self, Refs};
+use crate::icons;
+use crate::outline::kind_icon;
+use crate::state::*;
+use crate::theme::{self, pal};
+
+pub fn show(ui: &mut Ui, cx: &mut Cx) {
+    let p = pal(ui);
+    // tab strip
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for (tab, glyph, tip) in [
+            (LeftTab::Widgets, icons::SQUARE_STACK, "Widgets"),
+            (LeftTab::Assets, icons::IMAGES, "Assets"),
+            (LeftTab::Styles, icons::PALETTE, "Styles"),
+            (LeftTab::Data, icons::DATABASE, "Data & animation"),
+            (LeftTab::Components, icons::COMPONENT, "Components"),
+        ] {
+            let sel = cx.ui.left_tab == tab;
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() / (5 - tab_index(tab)) as f32, 30.0), Sense::click());
+            if sel {
+                ui.painter().rect_filled(rect, 0.0, p.bg_raised);
+                ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(2.0, p.accent));
+            } else if resp.hovered() {
+                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.5));
+            }
+            ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, FontId::new(15.0, FontFamily::Name(theme::ICON_FAMILY.into())), if sel { p.accent } else { p.text_dim });
+            if resp.clicked() {
+                cx.ui.left_tab = tab;
+            }
+            resp.on_hover_text(tip);
+        }
+    });
+    let r = ui.available_rect_before_wrap();
+    ui.painter().line_segment([egui::pos2(r.left(), r.top()), egui::pos2(r.right(), r.top())], Stroke::new(1.0, p.border));
+    match cx.ui.left_tab {
+        LeftTab::Widgets => widgets_tab(ui, cx),
+        LeftTab::Assets => assets_tab(ui, cx),
+        LeftTab::Styles => styles_tab(ui, cx),
+        LeftTab::Data => data_tab(ui, cx),
+        LeftTab::Components => components_tab(ui, cx),
+    }
+}
+
+fn tab_index(t: LeftTab) -> usize {
+    match t {
+        LeftTab::Widgets => 0,
+        LeftTab::Assets => 1,
+        LeftTab::Styles => 2,
+        LeftTab::Data => 3,
+        LeftTab::Components => 4,
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+fn widgets_tab(ui: &mut Ui, cx: &mut Cx) {
+    let p = pal(ui);
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        let w = ui.available_width() - 8.0;
+        ui.add_sized([w, 22.0], egui::TextEdit::singleline(&mut cx.ui.palette_filter).hint_text(format!("{}  Search widgets", icons::SEARCH)));
+    });
+    ui.add_space(2.0);
+    let filter = cx.ui.palette_filter.to_lowercase();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("palette-scroll").show(ui, |ui| {
+        for (cat, defs) in registry::widget_categories() {
+            // (id, label, description, icon kind): real widgets first, then presets of the category
+            let mut defs: Vec<(&str, &str, &str, &str)> = defs.into_iter().map(|d| (d.kind, d.label, d.description, d.kind)).collect();
+            defs.extend(registry::PRESETS.iter().filter(|pr| pr.category == cat).map(|pr| (pr.id, pr.label, pr.description, pr.base)));
+            let defs: Vec<_> = defs.into_iter().filter(|d| filter.is_empty() || d.1.to_lowercase().contains(&filter) || d.0.contains(&filter)).collect();
+            if defs.is_empty() {
+                continue;
+            }
+            if !theme::section_header(ui, &format!("pal-{cat}"), cat, true, |_| {}) {
+                continue;
+            }
+            ui.add_space(4.0);
+            let avail = ui.available_width() - 16.0;
+            let cols = ((avail / 78.0).floor() as usize).max(2);
+            let tile_w = avail / cols as f32;
+            for chunk in defs.chunks(cols) {
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.spacing_mut().item_spacing.x = 0.0;
+                    for d in chunk {
+                        let (rect, resp) = ui.allocate_exact_size(Vec2::new(tile_w, 62.0), Sense::click_and_drag());
+                        let inner = rect.shrink(2.0);
+                        if resp.hovered() || resp.dragged() {
+                            ui.painter().rect(inner, 4.0, p.bg_raised, Stroke::new(1.0, if resp.dragged() { p.accent } else { p.border_strong }), egui::StrokeKind::Inside);
+                        }
+                        ui.painter().text(egui::pos2(rect.center().x, rect.top() + 25.0), Align2::CENTER_CENTER, if d.0 == "layout_box" { icons::SQUARE_DASHED } else { kind_icon(d.3) }, FontId::new(20.0, FontFamily::Name(theme::ICON_FAMILY.into())), if resp.hovered() { p.accent } else { p.text_dim });
+                        ui.painter().text(egui::pos2(rect.center().x, rect.bottom() - 13.0), Align2::CENTER_CENTER, d.1, FontId::proportional(11.5), p.text);
+                        if resp.clicked() {
+                            cx.acts.push(Action::AddFromPalette { kind: d.0.to_string(), parent: None, at: None });
+                        }
+                        resp.dnd_set_drag_payload(PaletteDrag(d.0.to_string()));
+                        resp.on_hover_text(format!("{}\nClick to add, or drag onto the canvas", d.2));
+                    }
+                });
+            }
+            ui.add_space(6.0);
+        }
+        ui.add_space(10.0);
+    });
+}
+
+// ---------------------------------------------------------------------------------------------
+
+fn thumb(ui: &mut Ui, cx: &mut Cx, a: &Asset, size: f32) {
+    let key = format!("{}|{}", a.name, a.path);
+    if !cx.ui.thumbs.contains_key(&key) {
+        let path = assets::resolve_path(cx.s.project_dir().as_deref(), &a.path);
+        if let Ok(img) = image::open(&path) {
+            let t = img.thumbnail(96, 96).to_rgba8();
+            let ci = egui::ColorImage::from_rgba_unmultiplied([t.width() as usize, t.height() as usize], &t);
+            let tex = ui.ctx().load_texture(&key, ci, egui::TextureOptions::LINEAR);
+            cx.ui.thumbs.insert(key.clone(), tex);
+        }
+    }
+    let (rect, _) = ui.allocate_exact_size(Vec2::splat(size), Sense::hover());
+    let p = pal(ui);
+    ui.painter().rect_filled(rect, 3.0, p.bg_input);
+    if let Some(tex) = cx.ui.thumbs.get(&key) {
+        let ts = tex.size_vec2();
+        let k = (size - 4.0) / ts.x.max(ts.y);
+        let r = Rect::from_center_size(rect.center(), ts * k);
+        ui.painter().image(tex.id(), r, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+    } else {
+        ui.painter().text(rect.center(), Align2::CENTER_CENTER, if a.kind == "font" { icons::TYPE } else { icons::IMAGE }, FontId::new(16.0, FontFamily::Name(theme::ICON_FAMILY.into())), p.text_faint);
+    }
+    ui.painter().rect_stroke(rect, 3.0, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+}
+
+fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
+    let p = pal(ui);
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        if ui.button(format!("{}  Import…", icons::DOWNLOAD)).clicked() {
+            cx.acts.push(Action::ImportAsset);
+        }
+        ui.label(theme::faint(ui, "PNG · JPG · BMP · GIF · WebP · TTF · OTF").size(10.5));
+    });
+    ui.add_space(4.0);
+    let list = cx.s.project.assets.clone();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("assets-scroll").show(ui, |ui| {
+        if list.is_empty() {
+            ui.add_space(20.0);
+            ui.vertical_centered(|ui| {
+                ui.label(theme::faint(ui, "No assets yet"));
+                ui.label(theme::faint(ui, "Import images and fonts to use them in widgets").size(11.0));
+            });
+        }
+        for a in &list {
+            let selected = cx.ui.selected_asset.as_deref() == Some(&a.name);
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::click());
+            if selected {
+                ui.painter().rect_filled(rect, 0.0, p.accent.gamma_multiply(0.18));
+            } else if resp.hovered() {
+                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.6));
+            }
+            let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(8.0, 5.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
+            thumb(&mut child, cx, a, 40.0);
+            child.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 1.0;
+                ui.label(theme::medium(&a.name).size(12.5));
+                let dim = if a.kind == "image" { assets::image_dimensions(&assets::resolve_path(cx.s.project_dir().as_deref(), &a.path)).map(|(w, h)| format!("{w} × {h}")).unwrap_or_default() } else { "TrueType font".into() };
+                ui.label(theme::faint(ui, format!("{} · {}", dim, a.path.rsplit('/').next().unwrap_or(&a.path))).size(10.5));
+            });
+            if resp.clicked() {
+                cx.ui.selected_asset = Some(a.name.clone());
+            }
+            resp.context_menu(|ui| {
+                if a.kind == "image" && ui.button("Use as image source").clicked() {
+                    use_image(cx, &a.name);
+                    ui.close();
+                }
+                if ui.button(format!("{}  Remove", icons::TRASH_2)).clicked() {
+                    cx.s.project.assets.retain(|x| x.id != a.id);
+                    ui.close();
+                }
+            });
+        }
+        // selected asset details
+        if let Some(name) = cx.ui.selected_asset.clone() {
+            if let Some(idx) = cx.s.project.assets.iter().position(|a| a.name == name) {
+                ui.add_space(8.0);
+                ui.separator();
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        let kind = cx.s.project.assets[idx].kind.clone();
+                        if kind == "image" {
+                            fields::row(ui, "Pixel format", |ui| {
+                                let cur = cx.s.project.assets[idx].format.clone();
+                                let label = assets::IMAGE_FORMATS.iter().find(|(v, _)| *v == cur).map(|(_, l)| *l).unwrap_or("Auto");
+                                egui::ComboBox::from_id_salt("asset-format").width(ui.available_width() - 14.0).truncate().selected_text(label).show_ui(ui, |ui| {
+                                    for (v, l) in assets::IMAGE_FORMATS {
+                                        if ui.selectable_label(cur == *v, *l).clicked() {
+                                            cx.s.project.assets[idx].format = v.to_string();
+                                        }
+                                    }
+                                });
+                            });
+                            ui.horizontal(|ui| {
+                                if ui.button("Use on selected image").clicked() {
+                                    use_image(cx, &name);
+                                }
+                            });
+                        } else {
+                            ui.label(theme::muted(ui, format!("Use as  ttf:{name}:<size>  in the Text font style.")).size(11.0));
+                        }
+                        ui.horizontal(|ui| {
+                            let mut nm = name.clone();
+                            fields::row(ui, "Name", |ui| {
+                                let r = ui.add_sized([ui.available_width() - 14.0, 22.0], egui::TextEdit::singleline(&mut nm));
+                                if r.lost_focus() && nm != name && ops::is_c_ident(&nm) && cx.s.project.asset(&nm).is_none() {
+                                    rename_asset(cx, &name, &nm);
+                                    cx.ui.selected_asset = Some(nm.clone());
+                                }
+                            });
+                        });
+                    });
+                });
+            }
+        }
+    });
+}
+
+fn rename_asset(cx: &mut Cx, old: &str, new: &str) {
+    if let Some(a) = cx.s.project.assets.iter_mut().find(|a| a.name == old) {
+        a.name = new.to_string();
+    }
+    fn fix(w: &mut Widget, old: &str, new: &str) {
+        for (k, v) in w.props.iter_mut() {
+            if (k == "src" || k == "icon") && v.as_str() == Some(old) {
+                *v = json!(new);
+            }
+        }
+        for props in w.styles.values_mut() {
+            for v in props.values_mut() {
+                if v.as_str() == Some(old) {
+                    *v = json!(new);
+                } else if let Some(s) = v.as_str() {
+                    if let Some(rest) = s.strip_prefix(&format!("ttf:{old}:")) {
+                        *v = json!(format!("ttf:{new}:{rest}"));
+                    }
+                }
+            }
+        }
+        for c in w.children.iter_mut() {
+            fix(c, old, new);
+        }
+    }
+    for s in cx.s.project.screens.iter_mut() {
+        fix(s, old, new);
+    }
+    for c in cx.s.project.components.iter_mut() {
+        fix(&mut c.root, old, new);
+    }
+}
+
+fn use_image(cx: &mut Cx, name: &str) {
+    if let Some(id) = cx.s.selection.first().copied() {
+        if let Some(w) = cx.s.project.find_mut(id) {
+            match w.kind.as_str() {
+                "image" => {
+                    w.props.insert("src".into(), json!(name));
+                }
+                "list_button" => {
+                    w.props.insert("icon".into(), json!(name));
+                }
+                _ => {
+                    w.styles.entry("main".into()).or_default().insert("bg_image_src".into(), json!(name));
+                }
+            }
+            return;
+        }
+    }
+    cx.acts.push(Action::Toast("Select an image widget first".into(), true));
+}
+
+// ---------------------------------------------------------------------------------------------
+
+fn styles_tab(ui: &mut Ui, cx: &mut Cx) {
+    let p = pal(ui);
+    ui.add_space(6.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        if ui.button(format!("{}  New style", icons::PLUS)).clicked() {
+            let n = (cx.s.project.styles.len() + 1).to_string();
+            cx.s.label_next_edit("Add style");
+            match ops::add_style(&mut cx.s.project, &format!("style{n}")) {
+                Ok(_) => {
+                    let name = cx.s.project.styles.last().map(|s| s.name.clone());
+                    cx.ui.inspect_style = name;
+                    cx.ui.right_tab = RightTab::Style;
+                }
+                Err(e) => cx.toast_err(e),
+            }
+        }
+    });
+    ui.add_space(4.0);
+    let list = cx.s.project.styles.clone();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("styles-scroll").show(ui, |ui| {
+        if list.is_empty() {
+            ui.add_space(20.0);
+            ui.vertical_centered(|ui| {
+                ui.label(theme::faint(ui, "No shared styles"));
+                ui.label(theme::faint(ui, "Shared styles are reusable looks you can apply to many widgets").size(11.0));
+            });
+        }
+        for s in &list {
+            let selected = cx.ui.inspect_style.as_deref() == Some(&s.name);
+            let uses = count_uses(&cx.s.project, &s.name);
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
+            if selected {
+                ui.painter().rect_filled(rect, 0.0, p.accent.gamma_multiply(0.18));
+            } else if resp.hovered() {
+                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.6));
+            }
+            // preview swatch
+            let sw = Rect::from_min_size(rect.min + Vec2::new(10.0, 7.0), Vec2::new(30.0, 20.0));
+            let bg = s.props.get("bg_color").and_then(|v| v.as_str()).and_then(lvs_core::palette::parse_color).unwrap_or(0x888888);
+            let radius = s.props.get("radius").and_then(|v| v.as_i64()).unwrap_or(0).min(10) as f32;
+            ui.painter().rect(sw, radius, egui::Color32::from_rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8), Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+            ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &s.name, FontId::new(12.5, FontFamily::Name(theme::MEDIUM.into())), p.text);
+            ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y + 8.0), Align2::LEFT_CENTER, format!("{} propert{} · {} use{}", s.props.len(), if s.props.len() == 1 { "y" } else { "ies" }, uses, if uses == 1 { "" } else { "s" }), FontId::proportional(10.5), p.text_faint);
+            if resp.clicked() {
+                cx.ui.inspect_style = Some(s.name.clone());
+                cx.ui.right_tab = RightTab::Style;
+            }
+            resp.context_menu(|ui| {
+                if ui.button("Apply to selection").clicked() {
+                    apply_style_to_selection(cx, &s.name);
+                    ui.close();
+                }
+                if ui.button(format!("{}  Duplicate", icons::COPY)).clicked() {
+                    if let Ok(id) = ops::add_style(&mut cx.s.project, &format!("{}_copy", s.name)) {
+                        if let Some(n) = cx.s.project.styles.iter_mut().find(|x| x.id == id) {
+                            n.props = s.props.clone();
+                        }
+                    }
+                    ui.close();
+                }
+                if ui.button(format!("{}  Delete", icons::TRASH_2)).clicked() {
+                    delete_style(cx, &s.name);
+                    ui.close();
+                }
+            });
+        }
+    });
+}
+
+pub fn apply_style_to_selection(cx: &mut Cx, name: &str) {
+    for id in cx.s.selection.clone() {
+        if let Some(w) = cx.s.project.find_mut(id) {
+            if !w.style_refs.iter().any(|r| r.style == name && r.selector == "main") {
+                w.style_refs.push(StyleRef { style: name.to_string(), selector: "main".into() });
+            }
+        }
+    }
+}
+
+fn count_uses(p: &Project, name: &str) -> usize {
+    let mut n = 0;
+    for s in &p.screens {
+        s.walk(&mut |w, _| n += w.style_refs.iter().filter(|r| r.style == name).count());
+    }
+    n
+}
+
+pub fn delete_style(cx: &mut Cx, name: &str) {
+    cx.s.project.styles.retain(|s| s.name != name);
+    fn strip(w: &mut Widget, name: &str) {
+        w.style_refs.retain(|r| r.style != name);
+        for c in w.children.iter_mut() {
+            strip(c, name);
+        }
+    }
+    for s in cx.s.project.screens.iter_mut() {
+        strip(s, name);
+    }
+    for c in cx.s.project.components.iter_mut() {
+        strip(&mut c.root, name);
+    }
+    if cx.ui.inspect_style.as_deref() == Some(name) {
+        cx.ui.inspect_style = None;
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+fn data_tab(ui: &mut Ui, cx: &mut Cx) {
+    let refs = Refs::from_project(&cx.s.project);
+    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("data-scroll").show(ui, |ui| {
+        // ---- variables --------------------------------------------------------------------
+        let add = |ui: &mut Ui| {
+            theme::icon_button(ui, icons::PLUS, "New variable", false).clicked()
+        };
+        let mut want_add = false;
+        let open = theme::section_header(ui, "data-vars", "Variables", true, |ui| want_add = add(ui));
+        if want_add {
+            let n = cx.s.project.variables.len() + 1;
+            cx.s.label_next_edit("Add variable");
+            if let Err(e) = ops::add_variable(&mut cx.s.project, &format!("var{n}"), "int", json!(0)) {
+                cx.toast_err(e);
+            }
+        }
+        if open {
+            if cx.s.project.variables.is_empty() {
+                ui.add_space(6.0);
+                crate::fields::hint(ui, theme::faint(ui, "Variables hold state (LVGL subjects) that widgets can bind to.").size(11.0));
+            }
+            let mut remove: Option<usize> = None;
+            let mut rename: Option<(usize, String)> = None;
+            for i in 0..cx.s.project.variables.len() {
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    let v = &mut cx.s.project.variables[i];
+                    let mut name = v.name.clone();
+                    let r = ui.add_sized([96.0, 22.0], egui::TextEdit::singleline(&mut name));
+                    if r.lost_focus() && name != v.name {
+                        rename = Some((i, name));
+                    }
+                    let mut kind = v.kind.clone();
+                    egui::ComboBox::from_id_salt(("var-kind", v.id)).width(66.0).selected_text(if kind == "int" { "Integer" } else { "String" }).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut kind, "int".to_string(), "Integer");
+                        ui.selectable_value(&mut kind, "string".to_string(), "String");
+                    });
+                    if kind != v.kind {
+                        v.kind = kind.clone();
+                        v.value = if kind == "int" { json!(0) } else { json!("") };
+                    }
+                    if v.kind == "int" {
+                        let mut n = v.value.as_i64().unwrap_or(0);
+                        if ui.add_sized([60.0, 22.0], egui::DragValue::new(&mut n)).changed() {
+                            v.value = json!(n);
+                        }
+                    } else {
+                        let mut s = v.value.as_str().unwrap_or("").to_string();
+                        if ui.add_sized([60.0, 22.0], egui::TextEdit::singleline(&mut s)).changed() {
+                            v.value = json!(s);
+                        }
+                    }
+                    if theme::tiny_icon(ui, icons::X, "Delete variable", pal(ui).text_faint).clicked() {
+                        remove = Some(i);
+                    }
+                });
+            }
+            if let Some((i, new)) = rename {
+                let old = cx.s.project.variables[i].name.clone();
+                let new = ops::sanitize_name(&new);
+                if cx.s.project.variable(&new).is_none() {
+                    cx.s.project.variables[i].name = new.clone();
+                    rename_variable_refs(&mut cx.s.project, &old, &new);
+                }
+            }
+            if let Some(i) = remove {
+                let name = cx.s.project.variables[i].name.clone();
+                cx.s.project.variables.remove(i);
+                strip_variable_refs(&mut cx.s.project, &name);
+            }
+            ui.add_space(8.0);
+        }
+
+        // ---- animations -------------------------------------------------------------------
+        let mut add_anim = false;
+        let open = theme::section_header(ui, "data-anims", "Animations", true, |ui| add_anim = theme::icon_button(ui, icons::PLUS, "New animation", false).clicked());
+        if add_anim {
+            let n = cx.s.project.animations.len() + 1;
+            cx.s.label_next_edit("Add animation");
+            match ops::add_animation(&mut cx.s.project, &format!("anim{n}")) {
+                Ok(_) => cx.ui.selected_anim = cx.s.project.animations.last().map(|a| a.name.clone()),
+                Err(e) => cx.toast_err(e),
+            }
+        }
+        if open {
+            if cx.s.project.animations.is_empty() {
+                ui.add_space(6.0);
+                crate::fields::hint(ui, theme::faint(ui, "Animations tween widget properties. Start them from an event or when a screen loads.").size(11.0));
+            }
+            let names: Vec<String> = cx.s.project.animations.iter().map(|a| a.name.clone()).collect();
+            for name in names {
+                let selected = cx.ui.selected_anim.as_deref() == Some(&name);
+                ui.horizontal(|ui| {
+                    ui.add_space(8.0);
+                    let r = ui.selectable_label(selected, format!("{}  {}", icons::FILM, name));
+                    if r.clicked() {
+                        cx.ui.selected_anim = if selected { None } else { Some(name.clone()) };
+                    }
+                    if theme::tiny_icon(ui, icons::X, "Delete animation", pal(ui).text_faint).clicked() {
+                        cx.s.project.animations.retain(|a| a.name != name);
+                    }
+                });
+                if selected {
+                    animation_editor(ui, cx, &name, &refs);
+                }
+            }
+        }
+        ui.add_space(20.0);
+    });
+}
+
+fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
+    let Some(idx) = cx.s.project.animations.iter().position(|a| a.name == name) else { return };
+    ui.indent("anim-ed", |ui| {
+        let mut screens = refs.screens.clone();
+        screens.insert(0, String::new());
+        fields::row(ui, "Play on load", |ui| {
+            let mut s = cx.s.project.animations[idx].on_screen_load.clone();
+            if fields::name_combo(ui, ("anim-load", idx), &refs.screens, &mut s, true) {
+                cx.s.project.animations[idx].on_screen_load = s;
+            }
+        });
+        let mut remove = None;
+        for si in 0..cx.s.project.animations[idx].steps.len() {
+            let p = pal(ui);
+            egui::Frame::NONE.fill(p.bg_raised).corner_radius(4).inner_margin(egui::Margin::same(6)).stroke(Stroke::new(1.0, p.border)).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 3.0;
+                let st = &mut cx.s.project.animations[idx].steps[si];
+                ui.horizontal(|ui| {
+                    ui.label(theme::muted(ui, format!("Step {}", si + 1)));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if theme::tiny_icon(ui, icons::X, "Remove step", p.text_faint).clicked() {
+                            remove = Some(si);
+                        }
+                    });
+                });
+                fields::row(ui, "Target", |ui| fields::name_combo(ui, ("anim-t", idx, si), &refs.widgets, &mut st.target, false));
+                fields::row(ui, "Property", |ui| {
+                    let mut s = st.prop.clone();
+                    if fields::enum_combo(ui, ("anim-p", idx, si), "anim_prop", &mut s) {
+                        st.prop = s;
+                    }
+                });
+                fields::row(ui, "From → To", |ui| {
+                    ui.horizontal(|ui| {
+                        let w = (ui.available_width() - 8.0) / 2.0;
+                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.from));
+                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.to));
+                    });
+                });
+                fields::row(ui, "Time / delay", |ui| {
+                    ui.horizontal(|ui| {
+                        let w = (ui.available_width() - 8.0) / 2.0;
+                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.duration).suffix(" ms").speed(10.0));
+                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.delay).suffix(" ms").speed(10.0));
+                    });
+                });
+                fields::row(ui, "Easing", |ui| {
+                    let mut s = st.easing.clone();
+                    if fields::enum_combo(ui, ("anim-e", idx, si), "easing", &mut s) {
+                        st.easing = s;
+                    }
+                });
+                fields::row(ui, "Repeat / back", |ui| {
+                    ui.horizontal(|ui| {
+                        let w = (ui.available_width() - 8.0) / 2.0;
+                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.repeat).range(-1..=1000)).on_hover_text("0 = once, -1 = forever");
+                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.playback).suffix(" ms").speed(10.0)).on_hover_text("Reverse duration, 0 = no playback");
+                    });
+                });
+            });
+            ui.add_space(3.0);
+        }
+        if let Some(i) = remove {
+            cx.s.project.animations[idx].steps.remove(i);
+        }
+        if ui.button(format!("{}  Add step", icons::PLUS)).clicked() {
+            let target = refs.widgets.get(1).cloned().unwrap_or_default();
+            cx.s.project.animations[idx].steps.push(AnimStep { target, prop: "opacity".into(), from: 0, to: 255, duration: 500, delay: 0, easing: "ease_out".into(), repeat: 0, playback: 0 });
+        }
+    });
+    ui.add_space(6.0);
+}
+
+pub fn rename_variable_refs(p: &mut Project, old: &str, new: &str) {
+    fn fix(w: &mut Widget, old: &str, new: &str) {
+        for b in w.bindings.iter_mut() {
+            if b.variable == old {
+                b.variable = new.to_string();
+            }
+        }
+        for e in w.events.iter_mut() {
+            if let Some(serde_json::Value::String(s)) = e.args.get_mut("variable") {
+                if s == old {
+                    *s = new.to_string();
+                }
+            }
+        }
+        for c in w.children.iter_mut() {
+            fix(c, old, new);
+        }
+    }
+    for s in p.screens.iter_mut() {
+        fix(s, old, new);
+    }
+}
+
+fn strip_variable_refs(p: &mut Project, name: &str) {
+    fn strip(w: &mut Widget, name: &str) {
+        w.bindings.retain(|b| b.variable != name);
+        for c in w.children.iter_mut() {
+            strip(c, name);
+        }
+    }
+    for s in p.screens.iter_mut() {
+        strip(s, name);
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+
+fn components_tab(ui: &mut Ui, cx: &mut Cx) {
+    let p = pal(ui);
+    ui.add_space(8.0);
+    crate::fields::hint(ui, theme::muted(ui, "Components are reusable widget groups. Edits to the definition update every instance.").size(11.0));
+    ui.add_space(4.0);
+    let comps = cx.s.project.components.clone();
+    egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("comp-scroll").show(ui, |ui| {
+        if comps.is_empty() {
+            ui.add_space(16.0);
+            ui.vertical_centered(|ui| {
+                ui.label(theme::faint(ui, "No components yet"));
+                ui.label(theme::faint(ui, "Right-click a widget → Make component").size(11.0));
+            });
+        }
+        for c in &comps {
+            let uses: usize = cx.s.project.screens.iter().map(|s| {
+                let mut n = 0;
+                s.walk(&mut |w, _| {
+                    if w.component.as_deref() == Some(c.name.as_str()) {
+                        n += 1
+                    }
+                });
+                n
+            }).sum();
+            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click_and_drag());
+            if resp.hovered() {
+                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.6));
+            }
+            ui.painter().text(egui::pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, icons::COMPONENT, FontId::new(16.0, FontFamily::Name(theme::ICON_FAMILY.into())), p.guide);
+            ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &c.name, FontId::new(12.5, FontFamily::Name(theme::MEDIUM.into())), p.text);
+            ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y + 8.0), Align2::LEFT_CENTER, format!("{} · {} instance{}", c.root.kind, uses, if uses == 1 { "" } else { "s" }), FontId::proportional(10.5), p.text_faint);
+            if resp.clicked() {
+                cx.acts.push(Action::AddFromPalette { kind: c.name.clone(), parent: None, at: None });
+            }
+            resp.dnd_set_drag_payload(PaletteDrag(c.name.clone()));
+            resp.clone().on_hover_text("Click to insert, or drag onto the canvas");
+            resp.context_menu(|ui| {
+                if ui.button(format!("{}  Delete component", icons::TRASH_2)).clicked() {
+                    let ids: Vec<Id> = {
+                        let mut v = vec![];
+                        for s in &cx.s.project.screens {
+                            s.walk(&mut |w, _| {
+                                if w.component.as_deref() == Some(c.name.as_str()) {
+                                    v.push(w.id)
+                                }
+                            });
+                        }
+                        v
+                    };
+                    for id in ids {
+                        let _ = ops::detach_component(&mut cx.s.project, id);
+                    }
+                    cx.s.project.components.retain(|x| x.id != c.id);
+                    ui.close();
+                }
+            });
+        }
+    });
+}

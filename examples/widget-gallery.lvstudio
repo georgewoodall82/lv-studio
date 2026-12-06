@@ -1,0 +1,721 @@
+{
+  "format": 1,
+  "name": "Widget gallery",
+  "display": {
+    "width": 800,
+    "height": 480,
+    "round": false,
+    "dpi": 130,
+    "color_format": "RGB565",
+    "device": "Generic 800 × 480 (7\")"
+  },
+  "theme": {
+    "kind": "default",
+    "dark": false,
+    "primary": "#E9A43C",
+    "secondary": "#4FB7A8",
+    "font": "montserrat_14"
+  },
+  "export": {
+    "out_dir": "ui",
+    "prefix": "ui",
+    "lvgl_include": "lvgl.h",
+    "image_mode": "c_array",
+    "file_prefix": "",
+    "split_screens": true,
+    "example_main": false
+  },
+  "screens": [
+    {
+      "id": 1,
+      "name": "basic",
+      "kind": "screen",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 480,
+      "styles": {
+        "main": {
+          "pad_column": 22,
+          "pad_left": 20,
+          "pad_right": 20,
+          "pad_row": 22,
+          "pad_top": 20
+        }
+      },
+      "layout": {
+        "kind": "flex",
+        "flow": "row_wrap",
+        "main": "start",
+        "cross": "center",
+        "track": "start",
+        "cols": [],
+        "rows": [],
+        "grid_col_align": "start",
+        "grid_row_align": "start"
+      },
+      "children": [
+        {
+          "id": 5,
+          "name": "container",
+          "kind": "container",
+          "x": 0,
+          "y": 0,
+          "w": 120,
+          "h": 90
+        },
+        {
+          "id": 6,
+          "name": "label",
+          "kind": "label",
+          "x": 0,
+          "y": 0,
+          "w": "content",
+          "h": "content",
+          "props": {
+            "long_mode": "wrap",
+            "text": "Label"
+          }
+        },
+        {
+          "id": 7,
+          "name": "button",
+          "kind": "button",
+          "x": 0,
+          "y": 0,
+          "w": 100,
+          "h": 40
+        },
+        {
+          "id": 8,
+          "name": "image",
+          "kind": "image",
+          "x": 0,
+          "y": 0,
+          "w": "content",
+          "h": "content",
+          "props": {
+            "antialias": true,
+            "inner_align": "default",
+            "rotation": 0,
+            "scale": 256,
+            "src": ""
+          },
+          "styles": {
+            "main": {
+              "text_font": "montserrat_48"
+            }
+          }
+        },
+        {
+          "id": 9,
+          "name": "line",
+          "kind": "line",
+          "x": 0,
+          "y": 0,
+          "w": "content",
+          "h": "content",
+          "props": {
+            "points": [
+              [
+                0,
+                0
+              ],
+              [
+                60,
+                40
+              ],
+              [
+                120,
+                0
+              ]
+            ],
+            "y_invert": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "input",
+      "kind": "screen",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 480,
+      "styles": {
+        "main": {
+          "pad_column": 22,
+          "pad_left": 20,
+          "pad_right": 20,
+          "pad_row": 22,
+          "pad_top": 20
+        }
+      },
+      "layout": {
+        "kind": "flex",
+        "flow": "row_wrap",
+        "main": "start",
+        "cross": "center",
+        "track": "start",
+        "cols": [],
+        "rows": [],
+        "grid_col_align": "start",
+        "grid_row_align": "start"
+      },
+      "children": [
+        {
+          "id": 10,
+          "name": "switch",
+          "kind": "switch",
+          "x": 0,
+          "y": 0,
+          "w": 52,
+          "h": 28,
+          "props": {
+            "orientation": "auto"
+          }
+        },
+        {
+          "id": 11,
+          "name": "checkbox",
+          "kind": "checkbox",
+          "x": 0,
+          "y": 0,
+          "w": "content",
+          "h": "content",
+          "props": {
+            "text": "Checkbox"
+          }
+        },
+        {
+          "id": 12,
+          "name": "slider",
+          "kind": "slider",
+          "x": 0,
+          "y": 0,
+          "w": 200,
+          "h": 10,
+          "props": {
+            "left_value": 0,
+            "max": 100,
+            "min": 0,
+            "mode": "normal",
+            "orientation": "auto",
+            "value": 30
+          }
+        },
+        {
+          "id": 13,
+          "name": "dropdown",
+          "kind": "dropdown",
+          "x": 0,
+          "y": 0,
+          "w": 150,
+          "h": "content",
+          "props": {
+            "dir": "bottom",
+            "highlight": true,
+            "options": "Apple\nBanana\nOrange",
+            "selected": 0,
+            "text": ""
+          }
+        },
+        {
+          "id": 14,
+          "name": "roller",
+          "kind": "roller",
+          "x": 0,
+          "y": 0,
+          "w": 130,
+          "h": "content",
+          "props": {
+            "mode": "normal",
+            "options": "January\nFebruary\nMarch\nApril\nMay",
+            "selected": 0,
+            "visible_rows": 3
+          }
+        },
+        {
+          "id": 15,
+          "name": "textarea",
+          "kind": "textarea",
+          "x": 0,
+          "y": 0,
+          "w": 240,
+          "h": 90,
+          "props": {
+            "accepted_chars": "",
+            "max_length": 0,
+            "one_line": false,
+            "password": false,
+            "placeholder": "Type here…",
+            "text": ""
+          }
+        },
+        {
+          "id": 16,
+          "name": "spinbox",
+          "kind": "spinbox",
+          "x": 0,
+          "y": 0,
+          "w": 100,
+          "h": "content",
+          "props": {
+            "digits": 4,
+            "max": 100,
+            "min": -100,
+            "separator": 0,
+            "step": 1,
+            "value": 0
+          }
+        },
+        {
+          "id": 17,
+          "name": "keyboard",
+          "kind": "keyboard",
+          "x": 0,
+          "y": 0,
+          "w": 500,
+          "h": 190,
+          "props": {
+            "mode": "text_lower",
+            "textarea": ""
+          }
+        },
+        {
+          "id": 18,
+          "name": "buttonmatrix",
+          "kind": "buttonmatrix",
+          "x": 0,
+          "y": 0,
+          "w": 200,
+          "h": 120,
+          "props": {
+            "map": "1 2 3\n4 5 6\n7 8 9",
+            "one_checked": false
+          }
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "display",
+      "kind": "screen",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 480,
+      "styles": {
+        "main": {
+          "pad_column": 22,
+          "pad_left": 20,
+          "pad_right": 20,
+          "pad_row": 22,
+          "pad_top": 20
+        }
+      },
+      "layout": {
+        "kind": "flex",
+        "flow": "row_wrap",
+        "main": "start",
+        "cross": "center",
+        "track": "start",
+        "cols": [],
+        "rows": [],
+        "grid_col_align": "start",
+        "grid_row_align": "start"
+      },
+      "children": [
+        {
+          "id": 19,
+          "name": "arc",
+          "kind": "arc",
+          "x": 0,
+          "y": 0,
+          "w": 120,
+          "h": 120,
+          "props": {
+            "bg_end": 45,
+            "bg_start": 135,
+            "max": 100,
+            "min": 0,
+            "mode": "normal",
+            "rotation": 0,
+            "value": 40
+          }
+        },
+        {
+          "id": 20,
+          "name": "bar",
+          "kind": "bar",
+          "x": 0,
+          "y": 0,
+          "w": 200,
+          "h": 16,
+          "props": {
+            "max": 100,
+            "min": 0,
+            "mode": "normal",
+            "orientation": "auto",
+            "start_value": 0,
+            "value": 60
+          }
+        },
+        {
+          "id": 21,
+          "name": "led",
+          "kind": "led",
+          "x": 0,
+          "y": 0,
+          "w": 20,
+          "h": 20,
+          "props": {
+            "brightness": 255,
+            "led_color": "#F44336",
+            "on": true
+          }
+        },
+        {
+          "id": 22,
+          "name": "spinner",
+          "kind": "spinner",
+          "x": 0,
+          "y": 0,
+          "w": 60,
+          "h": 60,
+          "props": {
+            "arc_length": 200,
+            "duration": 1000
+          }
+        },
+        {
+          "id": 23,
+          "name": "scale",
+          "kind": "scale",
+          "x": 0,
+          "y": 0,
+          "w": 200,
+          "h": 50,
+          "props": {
+            "angle_range": 270,
+            "major_every": 5,
+            "max": 100,
+            "min": 0,
+            "mode": "horizontal_bottom",
+            "rotation": 135,
+            "show_labels": true,
+            "tick_count": 21
+          }
+        },
+        {
+          "id": 24,
+          "name": "chart",
+          "kind": "chart",
+          "x": 0,
+          "y": 0,
+          "w": 300,
+          "h": 170,
+          "props": {
+            "h_div": 3,
+            "point_count": 10,
+            "series": [
+              {
+                "name": "Series 1",
+                "color": "#2196F3",
+                "values": [
+                  10,
+                  40,
+                  25,
+                  60,
+                  45,
+                  80,
+                  55,
+                  70,
+                  30,
+                  50
+                ]
+              }
+            ],
+            "type": "line",
+            "v_div": 5,
+            "y_max": 100,
+            "y_min": 0
+          }
+        },
+        {
+          "id": 25,
+          "name": "table",
+          "kind": "table",
+          "x": 0,
+          "y": 0,
+          "w": "content",
+          "h": "content",
+          "props": {
+            "cells": [
+              [
+                "Name",
+                "Qty",
+                "Price"
+              ],
+              [
+                "Apple",
+                "3",
+                "1.20"
+              ],
+              [
+                "Pear",
+                "2",
+                "0.90"
+              ],
+              [
+                "Plum",
+                "7",
+                "2.10"
+              ]
+            ],
+            "col_width": 90,
+            "cols": 3,
+            "rows": 4
+          }
+        },
+        {
+          "id": 26,
+          "name": "qrcode",
+          "kind": "qrcode",
+          "x": 0,
+          "y": 0,
+          "w": 100,
+          "h": 100,
+          "props": {
+            "dark_color": "#000000",
+            "data": "https://lvgl.io",
+            "light_color": "#FFFFFF",
+            "size": 100
+          }
+        },
+        {
+          "id": 27,
+          "name": "calendar",
+          "kind": "calendar",
+          "x": 0,
+          "y": 0,
+          "w": 230,
+          "h": 230,
+          "props": {
+            "header": "arrow",
+            "shown_month": 6,
+            "shown_year": 2025,
+            "today_day": 15,
+            "today_month": 6,
+            "today_year": 2025
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "containers",
+      "kind": "screen",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 480,
+      "styles": {
+        "main": {
+          "pad_column": 22,
+          "pad_left": 20,
+          "pad_right": 20,
+          "pad_row": 22,
+          "pad_top": 20
+        }
+      },
+      "layout": {
+        "kind": "flex",
+        "flow": "row_wrap",
+        "main": "start",
+        "cross": "center",
+        "track": "start",
+        "cols": [],
+        "rows": [],
+        "grid_col_align": "start",
+        "grid_row_align": "start"
+      },
+      "children": [
+        {
+          "id": 28,
+          "name": "list",
+          "kind": "list",
+          "x": 0,
+          "y": 0,
+          "w": 200,
+          "h": 190,
+          "children": [
+            {
+              "id": 29,
+              "name": "list_text",
+              "kind": "list_text",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "text": "Heading"
+              }
+            },
+            {
+              "id": 30,
+              "name": "list_button",
+              "kind": "list_button",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "icon": "",
+                "text": "Item 1"
+              }
+            },
+            {
+              "id": 31,
+              "name": "list_button1",
+              "kind": "list_button",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "icon": "",
+                "text": "Item 2"
+              }
+            },
+            {
+              "id": 32,
+              "name": "list_button2",
+              "kind": "list_button",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "icon": "",
+                "text": "Item 3"
+              }
+            }
+          ]
+        },
+        {
+          "id": 33,
+          "name": "tabview",
+          "kind": "tabview",
+          "x": 0,
+          "y": 0,
+          "w": 320,
+          "h": 190,
+          "props": {
+            "tab_position": "top",
+            "tab_size": 44
+          },
+          "children": [
+            {
+              "id": 34,
+              "name": "tab",
+              "kind": "tab",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "title": "Tab 1"
+              }
+            },
+            {
+              "id": 35,
+              "name": "tab1",
+              "kind": "tab",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "title": "Tab 2"
+              }
+            },
+            {
+              "id": 36,
+              "name": "tab2",
+              "kind": "tab",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "title": "Tab 3"
+              }
+            }
+          ]
+        },
+        {
+          "id": 37,
+          "name": "tileview",
+          "kind": "tileview",
+          "x": 0,
+          "y": 0,
+          "w": 320,
+          "h": 190,
+          "children": [
+            {
+              "id": 38,
+              "name": "tile",
+              "kind": "tile",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "col": 0,
+                "dir": "all",
+                "row": 0
+              }
+            },
+            {
+              "id": 39,
+              "name": "tile1",
+              "kind": "tile",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "col": 1,
+                "dir": "all",
+                "row": 0
+              }
+            }
+          ]
+        },
+        {
+          "id": 40,
+          "name": "msgbox",
+          "kind": "msgbox",
+          "x": 0,
+          "y": 0,
+          "w": 280,
+          "h": "content",
+          "props": {
+            "buttons": "Cancel\nOK",
+            "close_button": false,
+            "text": "Are you sure?",
+            "title": "Message"
+          }
+        }
+      ]
+    }
+  ],
+  "components": [],
+  "styles": [],
+  "assets": [],
+  "variables": [],
+  "animations": [],
+  "next_id": 41
+}

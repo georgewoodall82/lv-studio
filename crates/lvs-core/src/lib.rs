@@ -1,0 +1,18 @@
+//! LV Studio core: document model, LVGL knowledge base, code generation and editing operations.
+
+pub mod assets;
+pub mod codegen;
+pub mod compat;
+pub mod emit;
+pub mod ir;
+pub mod model;
+pub mod ops;
+pub mod palette;
+pub mod registry;
+pub mod session;
+pub mod template_printer;
+pub mod templates;
+pub mod validate;
+
+pub use model::*;
+pub use session::Session;

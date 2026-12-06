@@ -1,0 +1,467 @@
+use lvs_core::*;
+use serde_json::json;
+
+fn project() -> Project {
+    templates::thermostat()
+}
+
+#[test]
+fn json_roundtrip_is_lossless() {
+    let p = project();
+    let text = p.to_json();
+    let q = Project::from_json(&text).unwrap();
+    assert_eq!(p, q);
+}
+
+#[test]
+fn ids_and_names_stay_unique() {
+    let mut p = templates::blank("t", 320, 240);
+    let s = p.screens[0].id;
+    let mut ids = std::collections::HashSet::new();
+    let mut names = std::collections::HashSet::new();
+    for _ in 0..4 {
+        for k in ["label", "button", "tabview", "list"] {
+            ops::add_widget(&mut p, s, k, None).unwrap();
+        }
+    }
+    p.screens[0].walk(&mut |w, _| {
+        assert!(ids.insert(w.id), "duplicate id {}", w.id);
+        assert!(names.insert(w.name.clone()), "duplicate name {}", w.name);
+    });
+    assert!(validate::validate(&p).iter().all(|i| i.level != validate::Level::Error));
+}
+
+#[test]
+fn containment_rules() {
+    assert!(registry::can_contain("container", "label"));
+    assert!(registry::can_contain("button", "label"));
+    assert!(!registry::can_contain("label", "label"));
+    assert!(registry::can_contain("tabview", "tab"));
+    assert!(!registry::can_contain("tabview", "label"));
+    assert!(!registry::can_contain("container", "tab"));
+    assert!(registry::can_contain("list", "list_button"));
+    assert!(!registry::can_contain("screen", "screen"));
+}
+
+#[test]
+fn patch_validates_values() {
+    let mut p = templates::blank("t", 320, 240);
+    let s = p.screens[0].id;
+    let id = ops::add_widget(&mut p, s, "slider", None).unwrap();
+    ops::patch_widget(&mut p, id, &json!({"props": {"value": 500}})).unwrap();
+    // clamped to the allowed range rather than rejected
+    assert_eq!(p.find(id).unwrap().prop_i64("value"), Some(100000.min(500)));
+    assert!(ops::patch_widget(&mut p, id, &json!({"props": {"nope": 1}})).is_err());
+    assert!(ops::patch_widget(&mut p, id, &json!({"style": {"bg_color": "red"}})).is_err());
+    assert!(ops::patch_widget(&mut p, id, &json!({"align": "somewhere"})).is_err());
+    ops::patch_widget(&mut p, id, &json!({"align": "Bottom Mid", "style": {"indicator:checked": {"bg_color": "#00ff00"}}})).unwrap();
+    let w = p.find(id).unwrap();
+    assert_eq!(w.align, "bottom_mid");
+    assert_eq!(w.styles["indicator:checked"]["bg_color"], "#00FF00");
+}
+
+#[test]
+fn rename_updates_references() {
+    let mut p = project();
+    let id = p.find_by_name("btn_settings").unwrap().id;
+    let sid = p.find_by_name("settings").unwrap().id;
+    ops::rename_widget(&mut p, sid, "prefs").unwrap();
+    let w = p.find(id).unwrap();
+    assert_eq!(w.events[0].args["screen"], "prefs");
+    assert!(ops::rename_widget(&mut p, id, "not valid").is_err());
+    assert!(ops::rename_widget(&mut p, id, "home").is_err());
+}
+
+#[test]
+fn move_and_duplicate() {
+    let mut p = project();
+    let foot = p.find_by_name("footer").unwrap().id;
+    let top = p.find_by_name("top_bar").unwrap().id;
+    let b = p.find_by_name("btn_mode").unwrap().id;
+    ops::move_widget(&mut p, b, top, Some(0)).unwrap();
+    assert_eq!(p.parent_of(b), Some(top));
+    assert!(ops::move_widget(&mut p, top, b, None).is_err(), "cannot move into own descendant");
+    let copy = ops::duplicate_widget(&mut p, foot).unwrap();
+    let n = p.find(copy).unwrap().count();
+    assert_eq!(n, p.find(foot).unwrap().count());
+    assert!(validate::validate(&p).iter().all(|i| i.level != validate::Level::Error));
+}
+
+#[test]
+fn components_expand_and_detach() {
+    let mut p = project();
+    let foot = p.find_by_name("footer").unwrap().id;
+    ops::make_component(&mut p, foot, "footer_bar").unwrap();
+    assert!(p.find(foot).unwrap().children.is_empty());
+    let prog = emit::build_program(&p);
+    assert!(prog.warnings.is_empty(), "{:?}", prog.warnings);
+    // component children are generated under the instance name
+    assert!(prog.screens[0].widgets.iter().any(|w| w.name == "footer_btn_mode"));
+    ops::detach_component(&mut p, foot).unwrap();
+    assert_eq!(p.find(foot).unwrap().children.len(), 3);
+    assert!(p.find(foot).unwrap().component.is_none());
+}
+
+#[test]
+fn undo_redo_and_sync() {
+    let mut s = Session::new(templates::blank("t", 320, 240));
+    let sc = s.project.screens[0].id;
+    s.edit("add", |p| ops::add_widget(p, sc, "label", None)).unwrap();
+    // direct mutation (as the GUI does) is picked up and becomes one undo step
+    s.project.screens[0].children[0].x = 42;
+    s.sync(false);
+    assert_eq!(s.undo_label(), Some("Edit"));
+    s.undo().unwrap();
+    assert_eq!(s.project.screens[0].children[0].x, 0);
+    s.undo().unwrap();
+    assert!(s.project.screens[0].children.is_empty());
+    s.redo().unwrap();
+    s.redo().unwrap();
+    assert_eq!(s.project.screens[0].children[0].x, 42);
+    // failed edits leave no trace
+    let before = s.project.clone();
+    assert!(s.edit("bad", |p| {
+        ops::add_widget(p, sc, "label", None)?;
+        ops::add_widget(p, sc, "nonexistent", None)
+    }).is_err());
+    assert_eq!(s.project, before);
+}
+
+#[test]
+fn symbols_roundtrip() {
+    let t = "{home}  Home {wifi}";
+    let real = palette::tokens_to_symbols(t);
+    assert_ne!(real, t);
+    assert_eq!(palette::symbols_to_tokens(&real), t);
+    assert_eq!(codegen::c_string(&real), "LV_SYMBOL_HOME \"  Home \" LV_SYMBOL_WIFI");
+    assert_eq!(codegen::c_string("a\"b\n"), "\"a\\\"b\\n\"");
+}
+
+#[test]
+fn codegen_is_deterministic_and_complete() {
+    let p = project();
+    let (a, wa) = codegen::generate(&p, None).unwrap();
+    let (b, _) = codegen::generate(&p, None).unwrap();
+    assert!(wa.is_empty(), "{wa:?}");
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(&b) {
+        assert_eq!(x.path, y.path);
+        assert_eq!(x.content, y.content);
+    }
+    let home = a.iter().find(|f| f.path == "screens/ui_home.c").unwrap().as_str();
+    assert!(home.contains("lv_arc_bind_value(ui_temp_arc, ui_var_target_temp)"));
+    assert!(home.contains("ui_subject_inc(ui_var_target_temp, 1)"));
+    assert!(home.contains("lv_screen_load_anim(ui_settings, LV_SCREEN_LOAD_ANIM_MOVE_LEFT, 300, 0, false)"));
+    let ui_c = a.iter().find(|f| f.path == "ui.c").unwrap().as_str();
+    assert!(ui_c.contains("lv_theme_default_init"));
+    assert!(ui_c.contains("lv_subject_set_string_buffer_static(ui_var_status"));
+    assert!(a.iter().any(|f| f.path == "ui_events.c" && !f.overwrite));
+}
+
+#[test]
+fn image_conversion_formats() {
+    let px = assets::Pixels { w: 2, h: 1, rgba: vec![255, 0, 0, 255, 0, 255, 0, 128] };
+    let argb = assets::convert(&px, "argb8888", "RGB565");
+    assert_eq!(argb.data, vec![0, 0, 255, 255, 0, 255, 0, 128]); // BGRA
+    let r565 = assets::convert(&px, "rgb565", "RGB565");
+    assert_eq!(r565.data, vec![0x00, 0xF8, 0xE0, 0x07]);
+    let auto = assets::convert(&px, "auto", "RGB565");
+    assert_eq!(auto.cf, "LV_COLOR_FORMAT_RGB565A8"); // has alpha + 16 bit display
+    assert_eq!(auto.data.len(), 2 * 2 + 2);
+}
+
+#[test]
+fn catalog_is_self_consistent() {
+    for w in registry::widget_defs() {
+        for p in &w.props {
+            // every default must satisfy its own definition
+            let v = p.default_value();
+            ops::coerce_prop(&p.kind, &v).unwrap_or_else(|e| panic!("{}.{}: {e}", w.kind, p.key));
+        }
+        for c in w.child_kinds.unwrap_or(&[]) {
+            assert!(registry::widget_def(c).is_some(), "{} lists unknown child {}", w.kind, c);
+        }
+        for part in w.parts {
+            assert!(registry::PARTS.iter().any(|(k, _)| k == part), "{} has unknown part {}", w.kind, part);
+        }
+    }
+    for s in registry::style_props() {
+        ops::coerce_prop(&s.kind, &s.default_value()).unwrap_or_else(|e| panic!("style {}: {e}", s.key));
+    }
+}
+
+#[test]
+fn event_stubs_can_be_disabled() {
+    let mut p = project();
+    let sc = p.screens[0].id;
+    let btn = ops::add_widget(&mut p, sc, "button", None).unwrap();
+    p.find_mut(btn).unwrap().events.push(EventHandler {
+        trigger: "clicked".into(),
+        action: "call_function".into(),
+        args: [("name".to_string(), serde_json::json!("on_my_click"))].into_iter().collect(),
+    });
+    let (on, _) = codegen::generate(&p, None).unwrap();
+    assert!(on.iter().any(|f| f.path == "ui_events.c" && f.as_str().contains("void on_my_click(lv_event_t * e)") && f.as_str().contains("Add your code here")));
+    p.export.event_stubs = false;
+    let (off, _) = codegen::generate(&p, None).unwrap();
+    assert!(!off.iter().any(|f| f.path == "ui_events.c"));
+    let h = off.iter().find(|f| f.path == "ui_events.h").unwrap().as_str();
+    assert!(h.contains("void on_my_click(lv_event_t * e);"));
+}
+
+#[test]
+fn text_binding_templates_roundtrip() {
+    use lvs_core::ops::{format_to_template, template_to_format};
+    assert_eq!(format_to_template("Target: %d°C"), "Target: {value}°C");
+    assert_eq!(format_to_template("%s"), "{value}");
+    assert_eq!(format_to_template("50%% of %d"), "50% of {value}");
+    assert_eq!(format_to_template("%.1f"), "%.1f");
+    assert_eq!(template_to_format("Target: {value}°C", "int"), "Target: %d°C");
+    assert_eq!(template_to_format("Hi {value}", "string"), "Hi %s");
+    assert_eq!(template_to_format("50% of {value}", "int"), "50%% of %d");
+    assert_eq!(template_to_format("{value}%", "int"), "%d%%");
+    for f in ["Target: %d°C", "%s", "50%% of %d", "%d%%"] {
+        assert_eq!(template_to_format(&format_to_template(f), if f.contains('s') && !f.contains("of") { "string" } else { "int" }), f);
+    }
+}
+
+/// Every LV_SYMBOL_* in the palette must have the code point LVGL really defines.
+#[test]
+fn symbol_table_matches_lvgl_header() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../third_party/lvgl/include/lvgl/font/lv_symbol_def.h");
+    let header = std::fs::read_to_string(path).expect("lv_symbol_def.h");
+    for (name, cp) in palette::SYMBOLS {
+        let needle = format!("#define LV_SYMBOL_{} ", name.to_uppercase());
+        let line = header.lines().find(|l| l.starts_with(&needle)).unwrap_or_else(|| panic!("LV_SYMBOL_{} not in LVGL", name.to_uppercase()));
+        let bytes: Vec<u8> = line
+            .split("\\x")
+            .skip(1)
+            .map(|h| u8::from_str_radix(&h[..2], 16).unwrap())
+            .collect();
+        let ch = std::str::from_utf8(&bytes).unwrap().chars().next().unwrap();
+        assert_eq!(ch as u32, *cp, "{name}");
+    }
+}
+
+#[test]
+fn layout_box_preset_and_make_transparent() {
+    let mut p = project();
+    let sc = p.screens[0].id;
+    assert!(registry::can_contain("screen", "layout_box"));
+    assert_eq!(registry::base_kind("layout_box"), "container");
+    let id = ops::add_widget(&mut p, sc, registry::base_kind("layout_box"), None).unwrap();
+    ops::apply_preset(&mut p, id, "layout_box").unwrap();
+    let w = p.find(id).unwrap();
+    assert_eq!(w.kind, "container");
+    assert!(w.name.starts_with("box"), "{}", w.name);
+    assert_eq!(w.layout.kind, "flex");
+    assert_eq!(w.layout.track, "center");
+    let main = &w.styles["main"];
+    for k in ["bg_opa", "border_width", "pad_left", "pad_top", "radius", "outline_width", "shadow_width"] {
+        assert_eq!(main[k], serde_json::json!(0), "{k}");
+    }
+    assert_eq!(w.flags.get("scrollable"), Some(&false));
+    assert!(ops::apply_preset(&mut p, id, "nope").is_err());
+}
+
+#[test]
+fn part_size_style_properties_exist() {
+    for k in ["width", "height"] {
+        let sp = registry::style_prop(k).unwrap();
+        assert_eq!(sp.group, "Size");
+    }
+}
+
+#[test]
+fn bundled_examples_load() {
+    for i in 0..templates::EXAMPLES.len() {
+        let p = templates::example(i).expect("example parses");
+        assert!(!p.screens.is_empty());
+    }
+    assert!(templates::example(99).is_err());
+}
+
+fn c_of(p: &Project, file: &str) -> String {
+    let (files, _) = codegen::generate(p, None).unwrap();
+    String::from_utf8(files.iter().find(|f| f.path.ends_with(file)).unwrap().content.clone()).unwrap()
+}
+
+#[test]
+fn keyboard_link_does_not_leave_text_areas_focused() {
+    let mut p = templates::blank("t", 480, 320);
+    let s = p.screens[0].id;
+    let ta = ops::add_widget(&mut p, s, "textarea", None).unwrap();
+    let kb = ops::add_widget(&mut p, s, "keyboard", None).unwrap();
+    let ta_name = p.find(ta).unwrap().name.clone();
+    let kb_name = p.find(kb).unwrap().name.clone();
+    {
+        let k = p.find_mut(kb).unwrap();
+        k.props.insert("textarea".into(), json!(ta_name));
+        k.flags.insert("hidden".into(), true);
+        let t = p.find_mut(ta).unwrap();
+        t.props.insert("one_line".into(), json!(true));
+    }
+    let btn = ops::add_widget(&mut p, s, "button", None).unwrap();
+    ops::add_event(&mut p, btn, "clicked", "show", json!({"target": kb_name})).unwrap();
+    ops::add_event(&mut p, btn, "long_pressed", "hide", json!({"target": kb_name})).unwrap();
+    let c = c_of(&p, "ui_home.c");
+    let set = c.find("lv_keyboard_set_textarea").expect("link emitted");
+    assert!(c[set..].contains(&format!("lv_obj_remove_state(ui_{ta_name}, LV_STATE_FOCUSED)")), "focus cleared right after linking while the keyboard is hidden");
+    assert!(c.contains(&format!("lv_obj_add_state(ui_{ta_name}, LV_STATE_FOCUSED)")), "show focuses the text area");
+    assert!(c.matches(&format!("lv_obj_remove_state(ui_{ta_name}, LV_STATE_FOCUSED)")).count() >= 2, "hide unfocuses it");
+    assert!(c.contains("lv_obj_set_scrollbar_mode(ui_") && c.contains("LV_SCROLLBAR_MODE_OFF"), "one-line text areas have no scrollbar");
+}
+
+#[test]
+fn chart_last_grid_line_and_markers() {
+    let mut p = templates::blank("t", 480, 320);
+    let s = p.screens[0].id;
+    let ch = ops::add_widget(&mut p, s, "chart", None).unwrap();
+    let w = p.find_mut(ch).unwrap();
+    w.props.insert("h_div".into(), json!(3));
+    w.props.insert("show_points".into(), json!(false));
+    w.styles.insert("main".into(), serde_json::from_value(json!({"pad_bottom": 0, "border_width": 0})).unwrap());
+    let c = c_of(&p, "ui_home.c");
+    assert!(c.contains("lv_obj_set_style_pad_bottom(ui_chart, 1, LV_PART_MAIN"), "bottom grid line would be clipped");
+    assert!(c.contains("lv_obj_set_style_width(ui_chart, 0, LV_PART_INDICATOR") && c.contains("lv_obj_set_style_height(ui_chart, 0, LV_PART_INDICATOR"));
+    // a border draws that line itself: nothing to add
+    let w = p.find_mut(ch).unwrap();
+    w.styles.insert("main".into(), serde_json::from_value(json!({"pad_bottom": 0, "border_width": 2})).unwrap());
+    assert!(!c_of(&p, "ui_home.c").contains("lv_obj_set_style_pad_bottom(ui_chart, 1"));
+}
+
+#[test]
+fn flex_track_follows_cross_and_baseline_helper() {
+    let mut p = templates::blank("t", 480, 320);
+    let s = p.screens[0].id;
+    let row = ops::add_widget(&mut p, s, "container", None).unwrap();
+    ops::patch_widget(&mut p, row, &json!({"layout": json!({"kind": "flex", "flow": "row", "cross": "center"})})).unwrap();
+    assert_eq!(p.find(row).unwrap().layout.track, "auto");
+    let c = c_of(&p, "ui_home.c");
+    assert!(c.contains("LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER"), "{c}");
+    // wrapped flows keep the tracks at the start
+    ops::patch_widget(&mut p, row, &json!({"layout": json!({"flow": "row_wrap"})})).unwrap();
+    assert!(c_of(&p, "ui_home.c").contains("LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START"));
+    // baseline alignment is emulated by a helper
+    ops::patch_widget(&mut p, row, &json!({"layout": json!({"flow": "row", "cross": "baseline"})})).unwrap();
+    let c = c_of(&p, "ui_home.c");
+    assert!(c.contains("LV_FLEX_ALIGN_END") && c.contains("ui_flex_baseline(ui_"), "{c}");
+    assert!(c_of(&p, "ui_helpers.c").contains("void ui_flex_baseline"));
+}
+
+#[test]
+fn arc_display_only_and_hidden_indicator() {
+    let mut p = templates::blank("t", 480, 320);
+    let s = p.screens[0].id;
+    let a = ops::add_widget(&mut p, s, "arc", None).unwrap();
+    let w = p.find_mut(a).unwrap();
+    w.props.insert("display_only".into(), json!(true));
+    w.props.insert("show_indicator".into(), json!(false));
+    let c = c_of(&p, "ui_home.c");
+    assert!(c.contains("lv_obj_set_clickable(ui_arc, false)"));
+    assert!(c.contains("lv_obj_set_style_bg_opa(ui_arc, 0, LV_PART_KNOB"));
+    assert!(c.contains("lv_obj_set_style_arc_opa(ui_arc, 0, LV_PART_INDICATOR"));
+}
+
+fn file_of(p: &Project, path: &str) -> String {
+    let (files, _) = codegen::generate(p, None).unwrap();
+    files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("no {path}")).as_str()
+}
+
+#[test]
+fn esp_idf_export_writes_a_component() {
+    let mut p = templates::thermostat();
+    // default: plain CMake
+    let plain = file_of(&p, "CMakeLists.txt");
+    assert!(plain.contains("add_library(ui STATIC"));
+    p.export.build_system = "esp_idf".into();
+    let cm = file_of(&p, "CMakeLists.txt");
+    assert!(cm.contains("idf_component_register(") && cm.contains("INCLUDE_DIRS \".\"") && cm.contains("REQUIRES lvgl__lvgl"), "{cm}");
+    assert!(!cm.contains("GLOB") && !cm.contains("add_library"), "{cm}");
+    assert!(cm.contains("\"ui.c\"") && cm.contains("\"ui_helpers.c\"") && cm.contains("\"ui_events.c\"") && cm.contains("\"screens/ui_home.c\""), "{cm}");
+    p.export.lvgl_component = "lvgl".into();
+    assert!(file_of(&p, "CMakeLists.txt").contains("REQUIRES lvgl\n"));
+    p.export.build_system = "none".into();
+    let (files, _) = codegen::generate(&p, None).unwrap();
+    assert!(!files.iter().any(|f| f.path == "CMakeLists.txt"));
+}
+
+#[test]
+fn generated_code_follows_the_target_lvgl_version() {
+    let mut p = templates::thermostat();
+    let home = p.screens[0].id;
+    let b = ops::add_widget(&mut p, home, "button", None).unwrap();
+    ops::patch_widget(&mut p, b, &json!({"name": "go"})).unwrap();
+    ops::add_event(&mut p, b, "clicked", "toggle_visibility", json!({"target": "go"})).unwrap();
+    ops::add_event(&mut p, b, "clicked", "hide", json!({"target": "go"})).unwrap();
+    p.find_mut(b).unwrap().flags.insert("hidden".into(), true);
+    let all = |p: &Project| codegen::generate(p, None).unwrap().0.iter().filter(|f| f.path.ends_with(".c") || f.path.ends_with(".h")).map(|f| f.as_str()).collect::<String>();
+
+    // 9.6 (default): per-flag setters and subjects created with lv_subject_create
+    assert_eq!(p.export.lvgl_version, "9.6");
+    let c = all(&p);
+    assert!(c.contains("lv_obj_set_hidden(ui_go, true)") && c.contains("lv_obj_set_hidden(ui_go, !lv_obj_is_hidden(ui_go))"), "{c}");
+    for bad in ["lv_obj_add_flag(", "lv_obj_remove_flag(", "lv_obj_has_flag(", "lv_subject_init_", "ui_flag_"] {
+        assert!(!c.contains(bad), "9.6 output still has {bad}");
+    }
+    assert!(c.contains("lv_subject_t * ui_var_") && c.contains("lv_subject_create(LV_SUBJECT_TYPE_INT)"), "{c}");
+    assert!(c.contains("lv_subject_set_string(") || !c.contains("subject_copy_string"));
+    assert!(!c.contains("&ui_var_"), "subjects are pointers on 9.6");
+
+    // 9.5: the generic flag functions, subject structs
+    p.export.lvgl_version = "9.5".into();
+    let c = all(&p);
+    assert!(c.contains("lv_obj_add_flag(ui_go, LV_OBJ_FLAG_HIDDEN)") && c.contains("lv_obj_has_flag(ui_go, LV_OBJ_FLAG_HIDDEN)"), "{c}");
+    assert!(c.contains("lv_subject_init_int(&ui_var_") && !c.contains("lv_subject_create"), "{c}");
+    assert!(!c.contains("lv_obj_set_hidden("));
+
+    // 9.1: renamed functions and constants of that release, chart values one by one
+    let mut q = templates::example(0).unwrap();
+    q.export.lvgl_version = "9.1".into();
+    let c = all(&q);
+    assert!(c.contains("lv_chart_set_axis_range") == false && c.contains("lv_chart_set_range("), "{c}");
+    assert!(c.contains("LV_SCR_LOAD_ANIM_") && !c.contains("LV_SCREEN_LOAD_ANIM_"), "{c}");
+    assert!(c.contains("lv_chart_set_value_by_id(") && !c.contains("lv_chart_set_series_values"), "{c}");
+    assert!(c.contains("lv_anim_set_playback_duration") && !c.contains("lv_anim_set_reverse_duration"), "{c}");
+    q.export.lvgl_version = "9.6".into();
+    let c = all(&q);
+    assert!(c.contains("lv_chart_set_axis_range(") && c.contains("LV_SCREEN_LOAD_ANIM_") && c.contains("lv_chart_set_series_values("), "{c}");
+
+    // 9.0 has no observer: variables are left out with a warning
+    p.export.lvgl_version = "9.0".into();
+    let (files, warnings) = codegen::generate(&p, None).unwrap();
+    assert!(warnings.iter().any(|w| w.contains("variables need LVGL 9.1")), "{warnings:?}");
+    let c: String = files.iter().flat_map(|f| f.as_str().lines().map(str::to_string).collect::<Vec<_>>()).filter(|l| !l.trim_start().starts_with("/*")).collect::<Vec<_>>().join("\n");
+    assert!(!c.contains("lv_subject_") && !c.contains("ui_subject_inc") && !c.contains("_bind_"), "{c}");
+    assert!(files.iter().any(|f| f.as_str().contains("skipped `lv_label_bind_text`")));
+
+    // unknown versions fall back to the newest with a warning
+    p.export.lvgl_version = "8.3".into();
+    let (_, warnings) = codegen::generate(&p, None).unwrap();
+    assert!(warnings.iter().any(|w| w.contains("unknown LVGL version")), "{warnings:?}");
+}
+
+#[test]
+fn readme_lists_required_lv_conf() {
+    let mut p = templates::thermostat();
+    let r = file_of(&p, "README.md");
+    assert!(r.contains("LV_USE_OBSERVER") && r.contains("LV_COLOR_FORMAT_DEFAULT") && r.contains("LV_COLOR_FORMAT_RGB565") && !r.contains("LV_COLOR_DEPTH"), "{r}");
+    p.export.lvgl_version = "9.4".into();
+    let r = file_of(&p, "README.md");
+    assert!(r.contains("LV_COLOR_DEPTH") && !r.contains("LV_COLOR_FORMAT_DEFAULT"), "{r}");
+    p.export.lvgl_version = "9.6".into();
+    assert!(r.contains("LV_FONT_MONTSERRAT_"), "{r}");
+    assert!(!r.contains("LV_USE_TINY_TTF"), "no custom fonts here:\n{r}");
+    p.display.color_format = "ARGB8888".into();
+    let r = file_of(&p, "README.md");
+    assert!(r.contains("LV_COLOR_FORMAT_ARGB8888"), "{r}");
+    // every built-in font the generated code names is listed
+    let (files, _) = codegen::generate(&p, None).unwrap();
+    for f in files.iter().filter(|f| f.path.ends_with(".c")) {
+        for (i, _) in f.as_str().match_indices("lv_font_montserrat_") {
+            let s = f.as_str();
+            let id: String = s[i..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+            assert!(r.contains(&id.to_ascii_uppercase()), "{id} missing from README");
+        }
+    }
+}

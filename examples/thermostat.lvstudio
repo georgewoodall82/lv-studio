@@ -1,0 +1,840 @@
+{
+  "format": 1,
+  "name": "Thermostat",
+  "display": {
+    "width": 480,
+    "height": 320,
+    "round": false,
+    "dpi": 130,
+    "color_format": "RGB565",
+    "device": "Generic 480 × 320"
+  },
+  "theme": {
+    "kind": "default",
+    "dark": true,
+    "primary": "#F2A33A",
+    "secondary": "#4FC3F7",
+    "font": "montserrat_14"
+  },
+  "export": {
+    "out_dir": "ui",
+    "prefix": "ui",
+    "lvgl_include": "lvgl.h",
+    "image_mode": "c_array",
+    "file_prefix": "",
+    "split_screens": true,
+    "example_main": false
+  },
+  "screens": [
+    {
+      "id": 6,
+      "name": "home",
+      "kind": "screen",
+      "x": 0,
+      "y": 0,
+      "w": 480,
+      "h": 320,
+      "styles": {
+        "main": {
+          "bg_color": "#14171C"
+        }
+      },
+      "children": [
+        {
+          "id": 8,
+          "name": "top_bar",
+          "kind": "container",
+          "x": 0,
+          "y": 0,
+          "w": "100%",
+          "h": 44,
+          "styles": {
+            "main": {
+              "bg_opa": 0,
+              "border_width": 0,
+              "pad_bottom": 0,
+              "pad_left": 18,
+              "pad_right": 18,
+              "pad_top": 0
+            }
+          },
+          "flags": {
+            "scrollable": false
+          },
+          "layout": {
+            "kind": "flex",
+            "flow": "row",
+            "main": "space_between",
+            "cross": "center",
+            "track": "start",
+            "cols": [],
+            "rows": [],
+            "grid_col_align": "start",
+            "grid_row_align": "start"
+          },
+          "children": [
+            {
+              "id": 9,
+              "name": "room_label",
+              "kind": "label",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "long_mode": "wrap",
+                "text": "Living room"
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#E8EBEF",
+                  "text_font": "montserrat_18"
+                }
+              }
+            },
+            {
+              "id": 10,
+              "name": "status_icons",
+              "kind": "label",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "long_mode": "wrap",
+                "text": "    "
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#8A93A1"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 11,
+          "name": "temp_arc",
+          "kind": "arc",
+          "x": 0,
+          "y": 6,
+          "w": 210,
+          "h": 210,
+          "align": "center",
+          "props": {
+            "bg_end": 45,
+            "bg_start": 135,
+            "max": 30,
+            "min": 10,
+            "mode": "normal",
+            "rotation": 0,
+            "value": 21
+          },
+          "styles": {
+            "indicator": {
+              "arc_color": "#F2A33A",
+              "arc_rounded": true,
+              "arc_width": 14
+            },
+            "knob": {
+              "bg_color": "#FFFFFF",
+              "pad_bottom": 2,
+              "pad_left": 2,
+              "pad_right": 2,
+              "pad_top": 2
+            },
+            "main": {
+              "arc_color": "#262B33",
+              "arc_rounded": true,
+              "arc_width": 14
+            }
+          },
+          "bindings": [
+            {
+              "prop": "value",
+              "variable": "target_temp",
+              "format": "",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "id": 12,
+          "name": "temp_label",
+          "kind": "label",
+          "x": 0,
+          "y": -6,
+          "w": "content",
+          "h": "content",
+          "align": "center",
+          "props": {
+            "long_mode": "wrap",
+            "text": "21"
+          },
+          "styles": {
+            "main": {
+              "text_color": "#FFFFFF",
+              "text_font": "montserrat_48"
+            }
+          },
+          "bindings": [
+            {
+              "prop": "text",
+              "variable": "target_temp",
+              "format": "%d°",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "id": 13,
+          "name": "status_label",
+          "kind": "label",
+          "x": 0,
+          "y": 40,
+          "w": "content",
+          "h": "content",
+          "align": "center",
+          "props": {
+            "long_mode": "wrap",
+            "text": "Heating"
+          },
+          "styles": {
+            "main": {
+              "text_color": "#F2A33A",
+              "text_font": "montserrat_14"
+            }
+          },
+          "bindings": [
+            {
+              "prop": "text",
+              "variable": "status",
+              "format": "",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "name": "btn_minus",
+          "kind": "button",
+          "x": 40,
+          "y": 8,
+          "w": 56,
+          "h": 56,
+          "align": "left_mid",
+          "styles": {
+            "main": {
+              "bg_color": "#2A2F38",
+              "radius": 32767,
+              "shadow_width": 0
+            }
+          },
+          "events": [
+            {
+              "trigger": "clicked",
+              "action": "increment_variable",
+              "args": {
+                "delta": -1,
+                "variable": "target_temp"
+              }
+            }
+          ],
+          "children": [
+            {
+              "id": 15,
+              "name": "minus_label",
+              "kind": "label",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "align": "center",
+              "props": {
+                "long_mode": "wrap",
+                "text": ""
+              }
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "name": "btn_plus",
+          "kind": "button",
+          "x": -40,
+          "y": 8,
+          "w": 56,
+          "h": 56,
+          "align": "right_mid",
+          "styles": {
+            "main": {
+              "bg_color": "#2A2F38",
+              "radius": 32767,
+              "shadow_width": 0
+            }
+          },
+          "events": [
+            {
+              "trigger": "clicked",
+              "action": "increment_variable",
+              "args": {
+                "delta": 1,
+                "variable": "target_temp"
+              }
+            }
+          ],
+          "children": [
+            {
+              "id": 17,
+              "name": "plus_label",
+              "kind": "label",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "align": "center",
+              "props": {
+                "long_mode": "wrap",
+                "text": ""
+              }
+            }
+          ]
+        },
+        {
+          "id": 18,
+          "name": "footer",
+          "kind": "container",
+          "x": 0,
+          "y": 0,
+          "w": "100%",
+          "h": 56,
+          "align": "bottom_mid",
+          "styles": {
+            "main": {
+              "bg_opa": 0,
+              "border_width": 0,
+              "pad_bottom": 6,
+              "pad_top": 0
+            }
+          },
+          "flags": {
+            "scrollable": false
+          },
+          "layout": {
+            "kind": "flex",
+            "flow": "row",
+            "main": "space_evenly",
+            "cross": "center",
+            "track": "start",
+            "cols": [],
+            "rows": [],
+            "grid_col_align": "start",
+            "grid_row_align": "start"
+          },
+          "children": [
+            {
+              "id": 19,
+              "name": "btn_mode",
+              "kind": "button",
+              "x": 0,
+              "y": 0,
+              "w": 120,
+              "h": 38,
+              "styles": {
+                "main": {
+                  "bg_color": "#2A2F38",
+                  "radius": 19,
+                  "shadow_width": 0
+                },
+                "main:pressed": {
+                  "bg_color": "#F2A33A"
+                }
+              },
+              "children": [
+                {
+                  "id": 20,
+                  "name": "btn_mode_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Mode"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#D5DAE1"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 21,
+              "name": "btn_schedule",
+              "kind": "button",
+              "x": 0,
+              "y": 0,
+              "w": 120,
+              "h": 38,
+              "styles": {
+                "main": {
+                  "bg_color": "#2A2F38",
+                  "radius": 19,
+                  "shadow_width": 0
+                },
+                "main:pressed": {
+                  "bg_color": "#F2A33A"
+                }
+              },
+              "children": [
+                {
+                  "id": 22,
+                  "name": "btn_schedule_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Schedule"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#D5DAE1"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 23,
+              "name": "btn_settings",
+              "kind": "button",
+              "x": 0,
+              "y": 0,
+              "w": 120,
+              "h": 38,
+              "styles": {
+                "main": {
+                  "bg_color": "#2A2F38",
+                  "radius": 19,
+                  "shadow_width": 0
+                },
+                "main:pressed": {
+                  "bg_color": "#F2A33A"
+                }
+              },
+              "events": [
+                {
+                  "trigger": "clicked",
+                  "action": "change_screen",
+                  "args": {
+                    "anim": "move_left",
+                    "delay": 0,
+                    "screen": "settings",
+                    "time": 300
+                  }
+                }
+              ],
+              "children": [
+                {
+                  "id": 24,
+                  "name": "btn_settings_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Settings"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#D5DAE1"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "settings",
+      "kind": "screen",
+      "x": 0,
+      "y": 0,
+      "w": 480,
+      "h": 320,
+      "styles": {
+        "main": {
+          "bg_color": "#14171C"
+        }
+      },
+      "children": [
+        {
+          "id": 25,
+          "name": "settings_title",
+          "kind": "label",
+          "x": 20,
+          "y": 14,
+          "w": "content",
+          "h": "content",
+          "props": {
+            "long_mode": "wrap",
+            "text": "Settings"
+          },
+          "styles": {
+            "main": {
+              "text_color": "#FFFFFF",
+              "text_font": "montserrat_24"
+            }
+          }
+        },
+        {
+          "id": 26,
+          "name": "settings_list",
+          "kind": "container",
+          "x": 20,
+          "y": 56,
+          "w": 440,
+          "h": 190,
+          "styles": {
+            "main": {
+              "bg_opa": 0,
+              "border_width": 0,
+              "pad_left": 0,
+              "pad_right": 0,
+              "pad_row": 8,
+              "pad_top": 0
+            }
+          },
+          "layout": {
+            "kind": "flex",
+            "flow": "column",
+            "main": "start",
+            "cross": "start",
+            "track": "start",
+            "cols": [],
+            "rows": [],
+            "grid_col_align": "start",
+            "grid_row_align": "start"
+          },
+          "children": [
+            {
+              "id": 27,
+              "name": "row_eco",
+              "kind": "container",
+              "x": 0,
+              "y": 0,
+              "w": "100%",
+              "h": 48,
+              "style_refs": [
+                {
+                  "style": "card",
+                  "selector": "main"
+                }
+              ],
+              "flags": {
+                "scrollable": false
+              },
+              "layout": {
+                "kind": "flex",
+                "flow": "row",
+                "main": "space_between",
+                "cross": "center",
+                "track": "start",
+                "cols": [],
+                "rows": [],
+                "grid_col_align": "start",
+                "grid_row_align": "start"
+              },
+              "children": [
+                {
+                  "id": 28,
+                  "name": "eco_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Eco mode"
+                  }
+                },
+                {
+                  "id": 29,
+                  "name": "eco_switch",
+                  "kind": "switch",
+                  "x": 0,
+                  "y": 0,
+                  "w": 48,
+                  "h": 26,
+                  "props": {
+                    "orientation": "auto"
+                  },
+                  "states": [
+                    "checked"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 30,
+              "name": "row_fan",
+              "kind": "container",
+              "x": 0,
+              "y": 0,
+              "w": "100%",
+              "h": 48,
+              "style_refs": [
+                {
+                  "style": "card",
+                  "selector": "main"
+                }
+              ],
+              "flags": {
+                "scrollable": false
+              },
+              "layout": {
+                "kind": "flex",
+                "flow": "row",
+                "main": "space_between",
+                "cross": "center",
+                "track": "start",
+                "cols": [],
+                "rows": [],
+                "grid_col_align": "start",
+                "grid_row_align": "start"
+              },
+              "children": [
+                {
+                  "id": 31,
+                  "name": "fan_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Fan speed"
+                  }
+                },
+                {
+                  "id": 32,
+                  "name": "fan_dropdown",
+                  "kind": "dropdown",
+                  "x": 0,
+                  "y": 0,
+                  "w": 130,
+                  "h": "content",
+                  "props": {
+                    "dir": "bottom",
+                    "highlight": true,
+                    "options": "Auto\nLow\nMedium\nHigh",
+                    "selected": 0,
+                    "text": ""
+                  }
+                }
+              ]
+            },
+            {
+              "id": 33,
+              "name": "row_brightness",
+              "kind": "container",
+              "x": 0,
+              "y": 0,
+              "w": "100%",
+              "h": 48,
+              "style_refs": [
+                {
+                  "style": "card",
+                  "selector": "main"
+                }
+              ],
+              "flags": {
+                "scrollable": false
+              },
+              "layout": {
+                "kind": "flex",
+                "flow": "row",
+                "main": "space_between",
+                "cross": "center",
+                "track": "start",
+                "cols": [],
+                "rows": [],
+                "grid_col_align": "start",
+                "grid_row_align": "start"
+              },
+              "children": [
+                {
+                  "id": 34,
+                  "name": "brightness_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Brightness"
+                  }
+                },
+                {
+                  "id": 35,
+                  "name": "brightness_slider",
+                  "kind": "slider",
+                  "x": 0,
+                  "y": 0,
+                  "w": 200,
+                  "h": 8,
+                  "props": {
+                    "left_value": 0,
+                    "max": 100,
+                    "min": 0,
+                    "mode": "normal",
+                    "orientation": "auto",
+                    "value": 70
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": 36,
+          "name": "btn_back",
+          "kind": "button",
+          "x": 20,
+          "y": -18,
+          "w": 110,
+          "h": 40,
+          "align": "bottom_left",
+          "styles": {
+            "main": {
+              "bg_color": "#2A2F38",
+              "radius": 20,
+              "shadow_width": 0
+            }
+          },
+          "events": [
+            {
+              "trigger": "clicked",
+              "action": "change_screen",
+              "args": {
+                "anim": "move_right",
+                "delay": 0,
+                "screen": "home",
+                "time": 300
+              }
+            }
+          ],
+          "children": [
+            {
+              "id": 37,
+              "name": "back_label",
+              "kind": "label",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "align": "center",
+              "props": {
+                "long_mode": "wrap",
+                "text": "  Back"
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#D5DAE1"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "components": [],
+  "styles": [
+    {
+      "id": 3,
+      "name": "card",
+      "props": {
+        "bg_color": "#20242B",
+        "bg_opa": 255,
+        "border_color": "#2E343E",
+        "border_width": 1,
+        "pad_bottom": 12,
+        "pad_left": 14,
+        "pad_right": 14,
+        "pad_top": 12,
+        "radius": 14
+      }
+    },
+    {
+      "id": 4,
+      "name": "pill",
+      "props": {
+        "bg_color": "#2A2F38",
+        "border_width": 0,
+        "radius": 32767,
+        "text_color": "#D5DAE1"
+      }
+    },
+    {
+      "id": 5,
+      "name": "muted",
+      "props": {
+        "text_color": "#8A93A1"
+      }
+    }
+  ],
+  "assets": [],
+  "variables": [
+    {
+      "id": 1,
+      "name": "target_temp",
+      "kind": "int",
+      "value": 21
+    },
+    {
+      "id": 2,
+      "name": "status",
+      "kind": "string",
+      "value": "Heating"
+    }
+  ],
+  "animations": [
+    {
+      "id": 38,
+      "name": "pulse_status",
+      "steps": [
+        {
+          "target": "status_label",
+          "prop": "opacity",
+          "from": 255,
+          "to": 90,
+          "duration": 900,
+          "delay": 0,
+          "easing": "ease_in_out",
+          "repeat": -1,
+          "playback": 900
+        }
+      ],
+      "on_screen_load": "home"
+    }
+  ],
+  "next_id": 39
+}

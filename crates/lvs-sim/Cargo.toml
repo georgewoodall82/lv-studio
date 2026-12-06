@@ -1,0 +1,12 @@
+[package]
+name = "lvs-sim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+lvgl-sys = { path = "../lvgl-sys" }
+lvs-core = { path = "../lvs-core" }
+serde.workspace = true
+serde_json.workspace = true
+image.workspace = true

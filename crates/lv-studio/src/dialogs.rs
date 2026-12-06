@@ -1,0 +1,443 @@
+//! Modal dialogs.
+
+use eframe::egui::{self, Align2, RichText, Ui, Vec2};
+
+use lvs_core::templates;
+
+use crate::icons;
+use crate::state::*;
+use crate::theme::{self, pal};
+
+fn window(_ctx: &egui::Context, title: &str, width: f32) -> egui::Window<'static> {
+    egui::Window::new(RichText::new(title.to_string()).family(egui::FontFamily::Name(theme::SEMIBOLD.into())).size(14.0))
+        .title_bar(!title.is_empty())
+        .collapsible(false)
+        .resizable(false)
+        .anchor(Align2::CENTER_CENTER, Vec2::ZERO)
+        .fixed_size(Vec2::new(width, 0.0))
+        .order(egui::Order::Foreground)
+}
+
+/// Dim the rest of the UI while a dialog is open.
+pub fn backdrop(ctx: &egui::Context) {
+    let screen = ctx.content_rect();
+    egui::Area::new(egui::Id::new("backdrop")).order(egui::Order::Middle).fixed_pos(screen.min).show(ctx, |ui| {
+        let (rect, _) = ui.allocate_exact_size(screen.size(), egui::Sense::click());
+        ui.painter().rect_filled(rect, 0.0, egui::Color32::from_black_alpha(110));
+    });
+}
+
+pub fn show(ctx: &egui::Context, cx: &mut Cx) {
+    let Some(dialog) = cx.ui.dialog.clone() else { return };
+    backdrop(ctx);
+    let mut close = false;
+    match dialog {
+        Dialog::NewProject(mut form) => {
+            let mut create = false;
+            window(ctx, "New project", 460.0).show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                form_row(ui, "Name", |ui| {
+                    ui.add_sized([ui.available_width(), 24.0], egui::TextEdit::singleline(&mut form.name));
+                });
+                form_row(ui, "Display", |ui| {
+                    let label = if form.custom { "Custom size".to_string() } else { templates::DEVICES[form.device].name.to_string() };
+                    egui::ComboBox::from_id_salt("np-device").width(ui.available_width() - 4.0).truncate().selected_text(label).show_ui(ui, |ui| {
+                        for (i, d) in templates::DEVICES.iter().enumerate() {
+                            if ui.selectable_label(!form.custom && form.device == i, d.name).clicked() {
+                                form.device = i;
+                                form.custom = false;
+                                form.width = d.width;
+                                form.height = d.height;
+                            }
+                        }
+                        if ui.selectable_label(form.custom, "Custom size…").clicked() {
+                            form.custom = true;
+                        }
+                    });
+                });
+                if form.custom {
+                    form_row(ui, "Size", |ui| {
+                        ui.add(egui::DragValue::new(&mut form.width).range(16..=4096).suffix(" px"));
+                        ui.label("×");
+                        ui.add(egui::DragValue::new(&mut form.height).range(16..=4096).suffix(" px"));
+                    });
+                }
+                form_row(ui, "Start from", |ui| {
+                    egui::ComboBox::from_id_salt("np-template").width(ui.available_width() - 4.0).truncate().selected_text(["Blank screen", "Hello world", "Example: thermostat", "Example: 3D printer"][form.template]).show_ui(ui, |ui| {
+                        for (i, l) in ["Blank screen", "Hello world", "Example: thermostat (480 × 320)", "Example: 3D printer (800 × 480)"].iter().enumerate() {
+                            ui.selectable_value(&mut form.template, i, *l);
+                        }
+                    });
+                });
+                form_row(ui, "Theme", |ui| {
+                    ui.selectable_value(&mut form.dark, false, "Light");
+                    ui.selectable_value(&mut form.dark, true, "Dark");
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if theme::text_button(ui, "Create project", true).clicked() {
+                            create = true;
+                        }
+                        if ui.button("Cancel").clicked() {
+                            close = true;
+                        }
+                    });
+                });
+            });
+            if create {
+                crate::app::create_project(cx, &form);
+                close = true;
+            } else if !close {
+                cx.ui.dialog = Some(Dialog::NewProject(form));
+            }
+        }
+        Dialog::ProjectSettings(mut tab) => {
+            window(ctx, "Project settings", 520.0).show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    for (t, l) in [(SettingsTab::Display, "Display"), (SettingsTab::Theme, "LVGL theme"), (SettingsTab::Export, "Code export")] {
+                        if theme::chip(ui, l, tab == t).clicked() {
+                            tab = t;
+                        }
+                    }
+                });
+                ui.add_space(6.0);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                match tab {
+                    SettingsTab::Display => {
+                        let cur = cx.s.project.display.device.clone();
+                        let mut chosen: Option<usize> = None;
+                        form_row(ui, "Preset", |ui| {
+                            egui::ComboBox::from_id_salt("ps-device").width(ui.available_width() - 4.0).truncate().selected_text(cur.clone()).show_ui(ui, |ui| {
+                                for (i, dev) in templates::DEVICES.iter().enumerate() {
+                                    if ui.selectable_label(cur == dev.name, dev.name).clicked() {
+                                        chosen = Some(i);
+                                    }
+                                }
+                            });
+                        });
+                        if let Some(i) = chosen {
+                            templates::apply_device(&mut cx.s.project, &templates::DEVICES[i]);
+                            cx.ui.fit_pending = true;
+                        }
+                        let d = &mut cx.s.project.display;
+                        form_row(ui, "Resolution", |ui| {
+                            let (mut w, mut h) = (d.width, d.height);
+                            ui.add(egui::DragValue::new(&mut w).range(16..=8192).suffix(" px"));
+                            ui.label("×");
+                            ui.add(egui::DragValue::new(&mut h).range(16..=8192).suffix(" px"));
+                            if (w, h) != (d.width, d.height) {
+                                d.width = w;
+                                d.height = h;
+                                d.device = format!("Custom {w}x{h}");
+                                for s in cx.s.project.screens.iter_mut() {
+                                    s.w = lvs_core::Dim::Px(w as i32);
+                                    s.h = lvs_core::Dim::Px(h as i32);
+                                }
+                                cx.ui.fit_pending = true;
+                            }
+                        });
+                        let d = &mut cx.s.project.display;
+                        form_row(ui, "Round display", |ui| {
+                            theme::toggle(ui, &mut d.round);
+                        });
+                        form_row(ui, "DPI", |ui| {
+                            ui.add(egui::DragValue::new(&mut d.dpi).range(40..=600));
+                            ui.label(theme::faint(ui, "LV_DPI_DEF · affects theme sizes").size(11.0));
+                        });
+                        form_row(ui, "Color format", |ui| {
+                            fn label(f: &str) -> String {
+                                match f {
+                                    "RGB565" => "RGB565 · 16-bit".into(),
+                                    "RGB888" => "RGB888 · 24-bit".into(),
+                                    "ARGB8888" => "ARGB8888 · 32-bit".into(),
+                                    "XRGB8888" => "XRGB8888 · 32-bit".into(),
+                                    other => other.to_string(),
+                                }
+                            }
+                            egui::ComboBox::from_id_salt("ps-cf").selected_text(label(&d.color_format)).show_ui(ui, |ui| {
+                                for f in ["RGB565", "RGB888", "ARGB8888", "XRGB8888"] {
+                                    ui.selectable_value(&mut d.color_format, f.to_string(), label(f));
+                                }
+                            });
+                            ui.label(theme::faint(ui, "the preview renders in it, like the device").size(11.0));
+                        });
+                    }
+                    SettingsTab::Theme => {
+                        let t = &mut cx.s.project.theme;
+                        form_row(ui, "Theme", |ui| {
+                            egui::ComboBox::from_id_salt("ps-theme").selected_text(t.kind.clone()).show_ui(ui, |ui| {
+                                for k in ["default", "simple", "mono", "none"] {
+                                    ui.selectable_value(&mut t.kind, k.to_string(), k);
+                                }
+                            });
+                        });
+                        form_row(ui, "Dark mode", |ui| {
+                            theme::toggle(ui, &mut t.dark);
+                        });
+                        form_row(ui, "Primary", |ui| {
+                            crate::fields::color_edit(ui, "theme-primary", &mut t.primary);
+                        });
+                        form_row(ui, "Secondary", |ui| {
+                            crate::fields::color_edit(ui, "theme-secondary", &mut t.secondary);
+                        });
+                        let refs = crate::fields::Refs::from_project(&cx.s.project);
+                        let t = &mut cx.s.project.theme;
+                        form_row(ui, "Default font", |ui| {
+                            crate::fields::font_edit(ui, "theme-font", &mut t.font, &refs);
+                        });
+                        ui.label(theme::faint(ui, "This is LVGL's own theme, evaluated by the real library — the preview is exact.").size(11.0));
+                    }
+                    SettingsTab::Export => {
+                        let e = &mut cx.s.project.export;
+                        form_row(ui, "LVGL version", |ui| {
+                            egui::ComboBox::from_id_salt("ps-lvgl-version").selected_text(format!("LVGL {}", e.lvgl_version)).show_ui(ui, |ui| {
+                                for v in lvs_core::compat::SUPPORTED.iter().rev() {
+                                    ui.selectable_value(&mut e.lvgl_version, v.to_string(), format!("LVGL {v}"));
+                                }
+                            });
+                            ui.label(theme::faint(ui, "the exported C uses this release's API").size(11.0));
+                        });
+                        if lvs_core::compat::Target::parse(&e.lvgl_version).map(|t| !t.has("observer")).unwrap_or(false) && !cx.s.project.variables.is_empty() {
+                            ui.label(theme::faint(ui, "Variables and bindings need LVGL 9.1+ and are left out of the export.").size(10.5));
+                        }
+                        let e = &mut cx.s.project.export;
+                        form_row(ui, "Output folder", |ui| {
+                            ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut e.out_dir));
+                        });
+                        form_row(ui, "Symbol prefix", |ui| {
+                            let mut p = e.prefix.clone();
+                            if ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut p)).changed() && lvs_core::ops::is_c_ident(&p) {
+                                e.prefix = p;
+                            }
+                        });
+                        form_row(ui, "LVGL include", |ui| {
+                            ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut e.lvgl_include));
+                        });
+                        form_row(ui, "Images", |ui| {
+                            ui.selectable_value(&mut e.image_mode, "c_array".to_string(), "C arrays");
+                            ui.selectable_value(&mut e.image_mode, "file".to_string(), "Files");
+                        });
+                        if e.image_mode == "file" {
+                            form_row(ui, "File prefix", |ui| {
+                                ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut e.file_prefix).hint_text("S:"));
+                            });
+                        }
+                        form_row(ui, "Build files", |ui| {
+                            ui.selectable_value(&mut e.build_system, "cmake".to_string(), "CMake");
+                            ui.selectable_value(&mut e.build_system, "esp_idf".to_string(), "ESP-IDF");
+                            ui.selectable_value(&mut e.build_system, "none".to_string(), "None");
+                        });
+                        if e.build_system == "esp_idf" {
+                            form_row(ui, "LVGL component", |ui| {
+                                ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut e.lvgl_component).hint_text("lvgl__lvgl"));
+                            });
+                            ui.label(theme::faint(ui, "lvgl__lvgl: LVGL from the component registry. lvgl: LVGL copied into components/.").size(10.5));
+                        }
+                        form_row(ui, "Split screens", |ui| {
+                            theme::toggle(ui, &mut e.split_screens);
+                        });
+                        form_row(ui, "Event stubs", |ui| {
+                            theme::toggle(ui, &mut e.event_stubs);
+                        });
+                        ui.label(theme::faint(ui, "On: export creates ui_events.c with empty handler bodies. Off: define your handlers in your own C/C++ files; prototypes stay in ui_events.h.").size(10.5));
+                    }
+                }
+                ui.add_space(6.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if theme::text_button(ui, "Done", true).clicked() {
+                        close = true;
+                    }
+                });
+            });
+            if !close {
+                cx.ui.dialog = Some(Dialog::ProjectSettings(tab));
+            }
+        }
+        Dialog::Mcp => {
+            window(ctx, "AI agents · MCP server", 560.0).show(ctx, |ui| {
+                let p = pal(ui);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                let port = cx.set.mcp_port;
+                ui.label("LV Studio speaks the Model Context Protocol, so AI agents can design with the same document you have open: add widgets, restyle, render screenshots, test interactions and export code.");
+                ui.horizontal(|ui| {
+                    let mut on = cx.set.mcp_enabled;
+                    if theme::toggle(ui, &mut on).changed() {
+                        cx.set.mcp_enabled = on;
+                        cx.acts.push(Action::ToggleMcp);
+                    }
+                    ui.label(if cx.set.mcp_enabled { "Live server enabled on 127.0.0.1 (local only)" } else { "Live server disabled" });
+                });
+                ui.label(theme::muted(ui, "Live — agents edit this open project").size(12.0));
+                snippet(ui, cx, &format!("claude mcp add --transport http lv-studio http://127.0.0.1:{port}/mcp"));
+                ui.label(theme::muted(ui, "Generic JSON config (clients with HTTP support)").size(12.0));
+                snippet(ui, cx, &format!("{{\n  \"mcpServers\": {{\n    \"lv-studio\": {{ \"type\": \"http\", \"url\": \"http://127.0.0.1:{port}/mcp\" }}\n  }}\n}}"));
+                ui.label(theme::muted(ui, "Headless — agents edit a project file without the GUI").size(12.0));
+                let exe = std::env::current_exe().map(|p| p.to_string_lossy().to_string()).unwrap_or_else(|_| "lv-studio".into());
+                snippet(ui, cx, &format!("{{\n  \"mcpServers\": {{\n    \"lv-studio\": {{ \"command\": \"{exe}\", \"args\": [\"mcp\", \"/path/to/project.lvstudio\"] }}\n  }}\n}}"));
+                ui.label(theme::faint(ui, "The endpoint only accepts local connections and rejects browser cross-origin requests.").size(11.0));
+                let _ = p;
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if theme::text_button(ui, "Close", true).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        }
+        Dialog::Shortcuts => {
+            window(ctx, "Keyboard shortcuts", 480.0).show(ctx, |ui| {
+                let rows: &[(&str, &str)] = &[
+                    ("Ctrl+N / O / S", "New / open / save project"),
+                    ("Ctrl+Shift+S", "Save as"),
+                    ("Ctrl+Z / Ctrl+Shift+Z", "Undo / redo"),
+                    ("Ctrl+C / X / V", "Copy / cut / paste widget"),
+                    ("Ctrl+D", "Duplicate"),
+                    ("Delete", "Delete selection"),
+                    ("Arrow keys (Shift = ×10)", "Nudge selection"),
+                    ("F2", "Rename"),
+                    ("Double-click", "Edit text in place"),
+                    ("Ctrl+K", "Command palette"),
+                    ("F5", "Run / stop the simulator"),
+                    ("Esc", "Deselect · stop simulator"),
+                    ("Ctrl + scroll, Ctrl +/-", "Zoom"),
+                    ("Middle drag / Space + drag", "Pan the canvas"),
+                    ("Ctrl+0 / Ctrl+1", "Zoom to fit / 100 %"),
+                    ("Ctrl+E", "Export code"),
+                ];
+                egui::Grid::new("shortcuts").num_columns(2).spacing([20.0, 6.0]).show(ui, |ui| {
+                    for (k, d) in rows {
+                        ui.label(RichText::new(*k).monospace().size(12.0).color(pal(ui).accent));
+                        ui.label(*d);
+                        ui.end_row();
+                    }
+                });
+                ui.add_space(6.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if theme::text_button(ui, "Close", true).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        }
+        Dialog::About => {
+            window(ctx, "About LV Studio", 440.0).show(ctx, |ui| {
+                ui.spacing_mut().item_spacing.y = 6.0;
+                ui.label(theme::semibold("LV Studio").size(20.0));
+                ui.label(theme::muted(ui, format!("Version {} · a visual UI designer for LVGL", env!("CARGO_PKG_VERSION"))));
+                ui.add_space(4.0);
+                ui.label("The canvas is rendered by the real LVGL 9.6 library running in a sandboxed worker process, so what you design is what your device shows. Generated C code uses the same instructions the preview executes.");
+                ui.add_space(4.0);
+                ui.label(theme::faint(ui, "LVGL is © LVGL Kft., MIT licensed. Inter (OFL), JetBrains Mono (OFL) and Lucide icons (ISC) are bundled.").size(11.0));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if theme::text_button(ui, "Close", true).clicked() {
+                        close = true;
+                    }
+                });
+            });
+        }
+        Dialog::ConfirmDiscard(pending) => {
+            window(ctx, "Unsaved changes", 420.0).show(ctx, |ui| {
+                ui.label(format!("“{}” has unsaved changes.", cx.s.project.name));
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if theme::text_button(ui, "Save", true).clicked() {
+                        cx.ui.after_save = Some(*pending.clone());
+                        cx.acts.push(Action::Save);
+                        close = true;
+                    }
+                    if ui.button("Discard").clicked() {
+                        crate::app::run_pending(cx, *pending.clone());
+                        close = true;
+                    }
+                    if ui.button("Cancel").clicked() {
+                        close = true;
+                    }
+                });
+            });
+        }
+        Dialog::Welcome => {
+            window(ctx, "", 560.0).show(ctx, |ui| {
+                let p = pal(ui);
+                ui.spacing_mut().item_spacing.y = 8.0;
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    ui.label(theme::semibold("LV").size(30.0).color(p.accent));
+                    ui.label(theme::semibold("Studio").size(30.0));
+                });
+                ui.label(theme::muted(ui, "Design LVGL user interfaces visually. Rendered by the real LVGL library, exported as clean C.").size(13.0));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if ui.add_sized([170.0, 56.0], egui::Button::new(RichText::new(format!("{}  New project", icons::FILE_PLUS)).size(14.0))).clicked() {
+                        cx.acts.push(Action::NewProject);
+                        close = true;
+                    }
+                    if ui.add_sized([170.0, 56.0], egui::Button::new(RichText::new(format!("{}  Open project…", icons::FOLDER_OPEN)).size(14.0))).clicked() {
+                        cx.acts.push(Action::OpenDialog);
+                        close = true;
+                    }
+                });
+                ui.add_space(6.0);
+                ui.label(theme::semibold("Examples").size(12.5));
+                for (i, (title, desc, _)) in templates::EXAMPLES.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        if ui.link(format!("{}  {}", icons::PLAY, title)).clicked() {
+                            cx.acts.push(Action::OpenExample(i));
+                            close = true;
+                        }
+                        ui.label(theme::faint(ui, *desc).size(11.0));
+                    });
+                }
+                if !cx.set.recent.is_empty() {
+                    ui.add_space(6.0);
+                    ui.label(theme::semibold("Recent").size(12.5));
+                    for r in cx.set.recent.clone().into_iter().filter(|r| std::path::Path::new(r).exists()).take(5) {
+                        let name = std::path::Path::new(&r).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or(r.clone());
+                        ui.horizontal(|ui| {
+                            if ui.link(format!("{}  {}", icons::FILE_CODE, name)).clicked() {
+                                cx.acts.push(Action::OpenPath(std::path::PathBuf::from(&r)));
+                                close = true;
+                            }
+                            ui.label(theme::faint(ui, &r).size(11.0));
+                        });
+                    }
+                }
+                ui.add_space(6.0);
+                ui.label(theme::faint(ui, format!("v{} · Ctrl+K opens the command palette · Help ▸ AI agents shows how to connect an MCP client", env!("CARGO_PKG_VERSION"))).size(11.0));
+            });
+        }
+    }
+    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        close = true;
+    }
+    if close {
+        cx.ui.dialog = None;
+    }
+}
+
+fn form_row(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui)) {
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(Vec2::new(110.0, 24.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_size(Vec2::new(110.0, 24.0));
+            ui.label(theme::muted(ui, label));
+        });
+        add(ui);
+    });
+}
+
+fn snippet(ui: &mut Ui, cx: &mut Cx, text: &str) {
+    let p = pal(ui);
+    egui::Frame::NONE.fill(p.bg_input).stroke(egui::Stroke::new(1.0, p.border)).corner_radius(4).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            ui.add(egui::Label::new(RichText::new(text).monospace().size(11.5)).wrap());
+        });
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+            if ui.small_button(format!("{}  Copy", icons::COPY)).clicked() {
+                ui.ctx().copy_text(text.to_string());
+                cx.acts.push(Action::Toast("Copied".into(), false));
+            }
+        });
+    });
+}

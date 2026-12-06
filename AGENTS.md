@@ -1,0 +1,111 @@
+# AGENTS.md
+
+Guidance for AI coding agents working on LV Studio, a Rust visual UI designer for LVGL 9 (egui editor, real-LVGL preview, C export, MCP server). Read "Core design rules" and "Pitfalls" before editing; they save the most time.
+
+- The directory is **not a git repository**, so there is no history to consult or revert to. Keep edits small and run the tests.
+- `docs/MCP.md` (tool reference), `docs/PROJECT_FORMAT.md` (file format) and `README.md` are hand-maintained. Update them with the code.
+
+## Layout
+
+| path | role |
+|---|---|
+| `crates/lvgl-sys` | Compiles vendored LVGL (`third_party/lvgl`, **9.6**), runs bindgen, and generates a name→function dispatcher (`lvgl_sys::call`) in `build.rs` (allowlist: `lv_*`). `lv_conf.h` lives here. |
+| `crates/lvs-core` | Pure Rust, no LVGL dependency. `model.rs` (Project/Widget/Export…), `registry.rs` (widget/style/action catalog), `ops.rs` (edit operations), `session.rs` (undo `Session`), `ir.rs` (IR + `ui_helpers` C source), `emit.rs` (Project→IR), `compat.rs` (target LVGL version), `codegen.rs` (IR→C files, README, CMake/ESP-IDF), `validate.rs`, `templates.rs` + `template_printer.rs` (device presets, starter projects), `assets.rs` (image conversion), `palette.rs` (`lv_palette_*` + symbol glyphs). |
+| `crates/lvs-sim` | Executes the IR against real LVGL (`engine.rs`); `worker.rs`/`client.rs`/`proto.rs` = child-process protocol. |
+| `crates/lvs-mcp` | MCP server: `tools.rs` (tool defs + mutating impls), `lib.rs` (JSON-RPC, read tools, stdio/HTTP), `guide.rs` (instructions + `lvstudio://guide` text agents see). |
+| `crates/lv-studio` | egui app: `app.rs` (frame, menus, shortcuts), `canvas.rs` (design surface, selection/drag), `inspector.rs`, `outline.rs`, `library.rs` (left panel tabs), `dialogs.rs` (new project, export settings, MCP, …), `bottom.rs`, `codeview.rs`, `fields.rs` (shared widgets), `settings.rs`, `theme.rs`, `icons.rs`; `cli.rs` (`export`, `render`, `validate`, `new`, `mcp`), `main.rs` (also the `--sim-worker` entry). |
+| `examples/`, `docs/`, `assets/fonts`, `packaging/` | Sample `.lvstudio` projects, docs, bundled fonts, desktop entry. |
+
+## Core design rules
+
+- **One IR, two backends.** `emit::build_program` lowers a `Project` to a list of `lv_*` calls (`ir.rs`). `codegen.rs` prints them as C; `lvs-sim/engine.rs` executes them against LVGL. A new widget property or action is implemented once in `emit.rs`, never separately for preview and export.
+- **The IR is written against the newest LVGL API (9.6).** `compat::Target::lower` rewrites calls for the project's target version *only when C is printed*. The simulator always runs bundled 9.6 and ignores `export.lvgl_version`. Never hard-code an old name or a version check in `emit.rs`/`ir.rs`.
+- **Pseudo-calls.** Some IR calls aren't real LVGL functions: `ui_flag_add/remove/toggle` (lowered to `lv_obj_set_hidden`… on 9.6 or `lv_obj_add_flag`… before), `ui_state_toggle`, `ui_flex_baseline`, `ui_subject_inc`, `ui_anim_start`. The engine implements them natively (`engine.rs`); in C they are either lowered by `compat` or provided by `ui_helpers.{h,c}` (`ir.rs`, written in newest-API C and ported by `Target::port_source`, with `//@subjects … //@end` blocks only kept when the project has variables). A new pseudo-call needs both the engine arm and the C side.
+- **Registry drives everything.** Widget types, props, style props, enums, events and actions are declared in `lvs-core/src/registry.rs`. The inspector, MCP schemas/validation and docs read from it. Add new widgets/props there first. `core.rs::catalog_is_self_consistent` and `defaults.rs` (registry defaults must equal what LVGL gives a fresh widget) will catch mistakes.
+- **Props are dynamic JSON** (`BTreeMap<String, serde_json::Value>`); validate via `ops::coerce_prop`.
+- **GUI and MCP share one `Session`** (behind a mutex). GUI mutates `session.project` directly and `Session::sync` records undo by diffing; MCP uses `Session::edit` (transactional, one undo step). Keep the lock short; never hold it while rendering.
+- **LVGL is C with global state**: only one `Engine` per process, single thread. The GUI/MCP talk to it through a child process (`--sim-worker`, same executable). Tests that touch the engine must serialize (use the `LOCK` mutex pattern / `--test-threads=1`).
+- **Project files are forward/backward compatible.** New `Project`/`Export` fields need `#[serde(default…)]` so old `.lvstudio` files still load (`bundled_examples_load` checks the examples). Document them in `docs/PROJECT_FORMAT.md`; bump `FORMAT_VERSION` only for breaking changes.
+- Widget names are unique across the project and must be C identifiers (they become `ui_<name>` globals). Use `ops::unique_name`/`rename_widget` (which fixes references).
+- `ui_events.c` is user-owned (`GeneratedFile.overwrite: false`); never overwrite it on export.
+
+## Common tasks
+
+- **Add a widget type:** `registry.rs` (def + props) → `emit.rs` (create call in `widget()`, property calls in `props()`) → icon in `lv-studio/src/outline.rs::kind_icon`. Add it to the kitchen-sink project in `lvs-sim/tests/kitchen_sink.rs`, then run the kitchen-sink and C-compile tests.
+- **Add a widget property:** `registry.rs` prop def (kind/default/enum) → `emit.rs::props()`. The inspector and MCP pick it up automatically; set the registry default to LVGL's real default.
+- **Add a style property:** `registry::style_props()` (key must match `lv_obj_set_style_<key>` / `lv_style_set_<key>`); special value handling goes in `emit::style_value`.
+- **Add an action/event:** `registry::actions()` + `emit::action()`.
+- **Add a project/export option:** field in `model.rs` (with `serde(default)`) → use it in `codegen.rs`/`emit.rs` → control in `lv-studio/src/dialogs.rs` (Code export tab) → `set_export`/`set_display` in `lvs-mcp/src/tools.rs` (validate the value; add to the tool's schema/description) → `docs/MCP.md` + `docs/PROJECT_FORMAT.md` → test in `lvs-mcp/tests/mcp.rs::export_and_display_options` and `lvs-core/tests/core.rs`.
+- **Add an MCP tool:** definition in `tools::tool_defs`, implementation in `tools::apply_edit` (mutating, also reachable through `batch`) or `McpServer::call_tool_inner` (read/session). Update `docs/MCP.md` by hand. The protocol test requires unique names, an object schema and a description.
+- **Change what generated C looks like:** edit `codegen.rs`/`emit.rs`, then check all target versions (below). `codegen_is_deterministic_and_complete` requires stable output, so no maps with random order or timestamps.
+- **Add a device preset / starter project:** `lvs-core/src/templates.rs` (`DEVICES`; presets carry the colour format and dpi).
+
+## Target LVGL version (`compat.rs`)
+
+Each project exports C for one LVGL release (`export.lvgl_version`, 9.0–9.6, default 9.6; GUI: Settings ▸ Code export; MCP: `set_export`). Everything version-dependent is in `lvs-core/src/compat.rs`, data first:
+
+- `RENAMES`: one row per renamed function/constant with the first version that has the new name; chains and prefix rules are supported.
+- `FEATURES`: things missing before some version (the observer/variables do not exist in 9.0; they are dropped with a warning).
+- `*_SINCE` constants: API *shape* changes (per-flag setters, `lv_subject_create` pointer subjects, chart series API, colour-format config) handled in `Target::lower`/`subject_*`/`color_conf`.
+- The doc comment at the top lists the exact steps to add a newer or older release. Follow it.
+- `VERIFIED` lists releases whose real headers were compared (9.1, 9.4, 9.5, 9.6); 9.0, 9.2 and 9.3 are inferred. Say so when making claims about them, and move a version into `VERIFIED` only after compiling against its real headers.
+- Version quirks worth knowing: 9.6 variables are `lv_subject_t *` (user code passes `ui_var_x`, not `&ui_var_x`); `lv_list` is deprecated in 9.6 and the only allowed warning; `lv_api_map_vN.h` lists names that were *valid in N and renamed in N+1* (so a name appearing there is old for N+1).
+
+Checking a version against real headers: get that LVGL release, run the kitchen sink dump (`LVS_DUMP_SINK=/path/sink.lvstudio cargo test -p lvs-sim --test kitchen_sink -- --test-threads=1`), set `export.lvgl_version` in the file, run `cargo run -- export sink.lvstudio -o out`, and compile each `.c` with `cc -fsyntax-only -std=gnu11 -Wall -DLV_CONF_INCLUDE_SIMPLE -I<lvgl root> -I<dir containing a lv_conf.h> -Iout`. Any `error`/`deprecated`/implicit-declaration is a missing `RENAMES` row or `*_SINCE` branch.
+
+## Build & test
+
+```bash
+cargo build                                   # debug (deps are optimized, see Cargo.toml profiles)
+cargo test --workspace -- --test-threads=1    # required: LVGL is not thread safe
+cargo test -p lvs-core                        # fast: no LVGL needed, good inner loop for model/codegen changes
+cargo run -- examples/thermostat.lvstudio     # run the editor
+cargo run -- export examples/thermostat.lvstudio -o /tmp/out   # CLI: export / render / validate / new / mcp
+```
+
+Needs a C compiler and libclang. First build compiles LVGL (a few minutes). `cargo clippy` does not work in this environment (rustc mismatch).
+
+Key tests:
+
+| test | covers |
+|---|---|
+| `lvs-core/tests/core.rs` | model, ops, undo, codegen output (per target version, README, ESP-IDF files, helpers), catalog consistency, bundled examples |
+| `lvs-core/tests/compat.rs` | `RENAMES` vs the vendored `api_map` headers; the IR may only use current names |
+| `lvs-sim/tests/kitchen_sink.rs` | every widget/style property renders without LVGL errors, simulator clicks work, RGB565 preview (`LVS_DUMP_SINK=<file>` saves the project; writes `/tmp/lvs_sink.png`) |
+| `lvs-sim/tests/codegen_c.rs` | generated C compiles with `cc -Wall -Wextra` for every target version (9.6 with deprecation warnings on) |
+| `lvs-sim/tests/defaults.rs` | registry defaults equal LVGL's own |
+| `lvs-mcp/tests/mcp.rs` | protocol, tool behaviour, set_export/set_display |
+| `lv-studio/src/canvas.rs` (bottom) | selection / multi-drag rules |
+
+## Verifying UI changes
+
+The editor can be driven headlessly: run under `xvfb-run` with `unset WAYLAND_DISPLAY LIBGL_ALWAYS_SOFTWARE=1 WINIT_UNIX_BACKEND=x11`, inject input via XTest (ctypes `libXtst`), focus the window with `XSetInputFocus` on the root's children (no window manager, otherwise keys and modifiers such as Shift are ignored), and capture with `import -window root`. Env hooks for screenshots: `LVS_SELECT=<widget>`, `LVS_SCREEN`, `LVS_RIGHT=style|events`, `LVS_LEFT=assets|styles|data|components`, `LVS_CENTER=code`, `LVS_BOTTOM=1`, `LVS_LIGHT=1`, `LVS_DIALOG=new|mcp|settings|shortcuts`, `LVS_CMDK=1`. Pass a project path to skip the welcome dialog. Set `XDG_CONFIG_HOME` to a scratch dir for headless runs: the app saves settings (theme, recent files, panel widths) to `~/.config/lv-studio/` on exit and would otherwise overwrite the developer's real ones. Dialog tabs differ in width between runs, so take a screenshot before clicking by coordinate. Put scripts and screenshots in the scratchpad, not the project.
+
+For canvas interaction bugs, prefer a unit test on the pure helper (see `in_multi_selection` / `movable_selection`) plus one headless repro.
+
+## Pitfalls
+
+- **Rendering without checking.** The preview is the real LVGL, so `render_screen` (MCP) or `lv-studio render` is ground truth. Do not guess how a widget looks.
+- **Colour depth.** The preview renders at the project's `display.color_format` (RGB565 etc.) so gradients/banding match the device; this lives in the engine render path, not in the exported C. The README's required `lv_conf` lines come from `codegen::required_lv_conf` and depend on the target version.
+- **Export build files** are chosen by `export.build_system` (`cmake` | `esp_idf` | `none`); ESP-IDF output is a component whose LVGL dependency name comes from `export.lvgl_component` (default `lvgl__lvgl`).
+- **Hit testing returns the deepest topmost widget** (e.g. a button's label). Anything that reasons about "what was clicked" must consider ancestors that are selected, or multi-selection collapses (this was a real bug). Children of a flex/grid parent are positioned by the layout and are not draggable.
+- **Don't hold the session lock while rendering**; the worker round trip is slow.
+- **Test fixtures:** `core.rs` has `c_of(project, file)` and `file_of(project, path)` helpers to read a generated file; use the printer/example index that actually contains the feature (not every example has a chart or screen-load animation).
+- The first `cargo build` after touching `lvgl-sys`/`lv_conf.h` rebuilds LVGL: avoid editing those needlessly.
+
+## egui 0.38 gotchas (already hit)
+
+- `App::ui(&mut self, ui, frame)` with `egui::Panel::left/right/top/bottom(..).show(ui, ..)`; menus via `egui::MenuBar`.
+- Salts must be `Hash + Debug`: use `fields::sid(&salt)` to turn any hashable into an `Id`.
+- `Frame::show` inherits the parent layout: wrap card contents in `ui.vertical(..)` when the frame sits inside `ui.horizontal`, or content flows sideways and the panel grows without bound.
+- `allocate_ui_with_layout` only advances by used size: call `ui.set_min_size(..)` inside for fixed-width label cells.
+- A quick click never reports `drag_started` on a `Sense::click_and_drag` response. The canvas selects on `primary_pressed()` and arms the drag from there (cleared on release).
+- Text inside `ui.horizontal` never wraps and gets clipped by the panel: use `fields::hint` (indented, wrapping) for help text and `horizontal_wrapped` for rows of labels.
+- `ComboBox::width` is only a *minimum*; the button grows to fit its selected text plus the arrow (~30px). A fixed-width combo in a row overflows the panel by that much, and because the overflow widens the parent's rect, every later row overflows again and the resizable side panel grows each frame until it hits its max (content then looks shifted left and clipped on the right). Give fixed combos room for the longest label and call `.truncate()` on fill-width ones. To debug, print `ui.min_rect().right()` vs `ui.max_rect().right()` per row: min must not exceed max.
+- Icons: Lucide font is first in the Proportional family (Inter has conflicting private-use glyphs). Constants are in `icons.rs` (generated from the Lucide CSS).
+
+## Conventions
+
+- Match the surrounding style (rustfmt-ish, 4 spaces, ~120 columns). Prefer data tables in `registry.rs`/`compat.rs` over scattered `match`es.
+- Don't commit machine-specific state; user settings live in `~/.config/lv-studio/`.
+- Be honest about verification: say what was compiled/run and what was only inferred.
