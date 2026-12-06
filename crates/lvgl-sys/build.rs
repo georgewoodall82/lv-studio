@@ -23,7 +23,9 @@ fn collect_c_files(dir: &Path, out: &mut Vec<PathBuf>) {
 
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
-    let lvgl = manifest.join("../../third_party/lvgl").canonicalize().expect("third_party/lvgl missing");
+    // Not `canonicalize()`: on Windows that returns a `\\?\` verbatim path, which cl.exe (through cc-rs) cannot use.
+    let lvgl = std::path::absolute(manifest.join("../../third_party/lvgl")).expect("third_party/lvgl missing");
+    assert!(lvgl.join("lvgl.h").exists(), "third_party/lvgl is missing: {}", lvgl.display());
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
 
     println!("cargo:rerun-if-changed=lv_conf.h");
