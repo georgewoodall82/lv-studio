@@ -364,9 +364,9 @@ impl Scene {
                 let (DynArg::Ptr(o), DynArg::Int(f)) = (o, f) else { return Err("bad arguments".into()) };
                 unsafe {
                     if c.func == "ui_flag_add" {
-                        lv::lv_obj_add_flag(o as *mut lv::lv_obj_t, f as u32)
+                        lv::lv_obj_add_flag(o as *mut lv::lv_obj_t, f as lv::lv_obj_flag_t)
                     } else {
-                        lv::lv_obj_remove_flag(o as *mut lv::lv_obj_t, f as u32)
+                        lv::lv_obj_remove_flag(o as *mut lv::lv_obj_t, f as lv::lv_obj_flag_t)
                     }
                 }
                 return Ok(());
@@ -378,15 +378,15 @@ impl Scene {
                 unsafe {
                     let obj = o as *mut lv::lv_obj_t;
                     if c.func == "ui_flag_toggle" {
-                        if lv::lv_obj_has_flag(obj, f as u32) {
-                            lv::lv_obj_remove_flag(obj, f as u32)
+                        if lv::lv_obj_has_flag(obj, f as lv::lv_obj_flag_t) {
+                            lv::lv_obj_remove_flag(obj, f as lv::lv_obj_flag_t)
                         } else {
-                            lv::lv_obj_add_flag(obj, f as u32)
+                            lv::lv_obj_add_flag(obj, f as lv::lv_obj_flag_t)
                         }
-                    } else if lv::lv_obj_has_state(obj, f as u32) {
-                        lv::lv_obj_remove_state(obj, f as u32)
+                    } else if lv::lv_obj_has_state(obj, f as lv::lv_state_t) {
+                        lv::lv_obj_remove_state(obj, f as lv::lv_state_t)
                     } else {
-                        lv::lv_obj_add_state(obj, f as u32)
+                        lv::lv_obj_add_state(obj, f as lv::lv_state_t)
                     }
                 }
                 return Ok(());
@@ -408,7 +408,7 @@ impl Scene {
                     let kids: Vec<*mut lv::lv_obj_t> = (0..n).map(|i| lv::lv_obj_get_child(row, i as i32)).collect();
                     let max_b = kids.iter().map(|k| baseline(*k)).max().unwrap_or(0);
                     for k in kids {
-                        lv::lv_obj_set_style_margin_bottom(k, max_b - baseline(k), lv::LV_PART_MAIN);
+                        lv::lv_obj_set_style_margin_bottom(k, max_b - baseline(k), lv::LV_PART_MAIN as lv::lv_style_selector_t);
                     }
                 }
                 return Ok(());
