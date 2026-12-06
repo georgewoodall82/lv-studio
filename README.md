@@ -34,21 +34,8 @@ alternative built around one idea: **the preview must never lie**.
 | **AI** | MCP server: 50+ tools, a design guide, prompts. Agents render screenshots, click through the UI, validate and export |
 | **Quality of life** | Undo/redo, command palette (Ctrl+K), crash isolation (the renderer lives in its own process), recovery snapshots, light & dark editor themes |
 
-<p align="center"><img src="docs/screenshots/gallery.png" alt="Widget gallery rendered by LVGL" width="760"><br>
-<sub>examples/widget-gallery.lvstudio — every widget, rendered by LVGL itself</sub></p>
-
 <p align="center"><img src="docs/screenshots/printer-screens.png" alt="3D printer example, five screens" width="900"><br>
 <sub>examples/printer.lvstudio — five linked screens with live bindings, presets and a pulsing status LED</sub></p>
-
-<p align="center"><img src="docs/screenshots/editor-light.png" alt="Light editor theme" width="900"><br>
-<sub>Light and dark editor themes; the canvas always shows LVGL's own rendering</sub></p>
-
-<p align="center">
-<img src="docs/screenshots/shot2.png" width="440"> <img src="docs/screenshots/shot3.png" width="440">
-</p>
-<p align="center">
-<img src="docs/screenshots/shot5.png" width="440"> <img src="docs/screenshots/shot4.png" width="440">
-</p>
 
 ## Install
 
