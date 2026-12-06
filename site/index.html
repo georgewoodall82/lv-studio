@@ -1,0 +1,393 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LV Studio — a visual UI designer for LVGL</title>
+<meta name="description" content="Design embedded LVGL 9 interfaces on a canvas rendered by the real LVGL library, then export clean C for LVGL 9.0–9.6. Open source, written in Rust, with an MCP server for AI agents.">
+<link rel="canonical" href="https://georgewoodall82.github.io/lv-studio/">
+<meta name="theme-color" content="#0a0b0d">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:title" content="LV Studio — a visual UI designer for LVGL">
+<meta property="og:description" content="The preview is LVGL itself, so what you design is what your device shows. Export clean C for LVGL 9.0–9.6. Open source, MCP-ready.">
+<meta property="og:url" content="https://georgewoodall82.github.io/lv-studio/">
+<meta property="og:image" content="https://georgewoodall82.github.io/lv-studio/assets/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="assets/fonts/inter.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // set the theme before first paint (no flash); the CSS also follows the OS when nothing is stored
+  try { var t = localStorage.getItem("lvs-theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+</script>
+<link rel="stylesheet" href="assets/css/style.css">
+<noscript><style>.rv{opacity:1!important;transform:none!important}</style></noscript>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
+    <symbol id="i-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 8.4 22.9c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.100.8 2.200v3.300c0 .3.2.7.8.6A11.500 11.500 0 0 0 12 .5Z"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.800Z"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-git" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="9" r="2.5"/><path d="M6 8.5v7M18 11.5c0 4-6 3-11 5"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 8V4M9 14h.01M15 14h.01M2 14h2M20 14h2"/></symbol>
+    <symbol id="i-layout" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M9 21V9"/></symbol>
+    <symbol id="i-widgets" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.500"/><rect x="14" y="3" width="7" height="7" rx="3.500"/><rect x="3" y="14" width="18" height="7" rx="2"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="13.500" cy="6.500" r="1"/><circle cx="17.500" cy="10.500" r="1"/><circle cx="8.500" cy="7.500" r="1"/><circle cx="6.500" cy="12.500" r="1"/><path d="M12 22a10 10 0 1 1 10-10c0 3-2 4-4.500 4H15a2 2 0 0 0-1.500 3.300c.6.700.5 2.700-1.500 2.700Z"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8Z"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4Z"/></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.100-3.100a2 2 0 0 0-2.800 0L6 21"/></symbol>
+    <symbol id="i-monitor" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></symbol>
+    <symbol id="i-code" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.500a5.500 5.500 0 0 1 0 11H11"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></symbol>
+    <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></symbol>
+    <symbol id="i-linux" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-apple" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 7c-1-2-3-3-5-2-3 1.500-3 6-1 9 1.200 2 2.500 4 4.500 4 1 0 1.200-.5 2.500-.5s1.500.5 2.500.5c2 0 3.300-2 4.500-4-2.500-1-3-5 0-7-1.500-1.500-4-1.500-5.500-.1"/><path d="M12 7c0-2 1-3.500 3-4"/></symbol>
+    <symbol id="i-windows" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5.500 11 4.400v7H3zM13 4.100 21 3v8.500h-8zM3 13h8v7l-8-1.100zM13 13h8v8l-8-1.200z"/></symbol>
+  </defs>
+</svg>
+
+<header class="nav" id="nav">
+  <div class="wrap nav-in">
+    <a class="brand" href="#top" aria-label="LV Studio home">
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#f2a33a"/><path d="M8.500 8.500v15h6.500" fill="none" stroke="#1b1306" stroke-width="3.200" stroke-linecap="round" stroke-linejoin="round"/><path d="m16.500 8.500 3.800 15 3.800-15" fill="none" stroke="#1b1306" stroke-width="3.200" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span><span class="lv">LV</span> Studio</span>
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#why">Why</a>
+      <a href="#screens">Examples</a>
+      <a href="#features">Features</a>
+      <a href="#export">Export</a>
+      <a href="#ai">AI agents</a>
+      <a href="#install">Install</a>
+    </nav>
+    <div class="nav-r">
+      <button class="icon-btn" id="theme" aria-label="Toggle light and dark theme" title="Toggle theme">
+        <svg class="theme-moon"><use href="#i-moon"/></svg><svg class="theme-sun"><use href="#i-sun"/></svg>
+      </button>
+      <a class="btn sm" href="https://github.com/georgewoodall82/lv-studio"><svg><use href="#i-github"/></svg>GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+<!-- ================= hero ================= -->
+<div class="hero" id="top">
+  <div class="wrap">
+    <span class="pill"><b>Open source</b> MIT · written in Rust</span>
+    <h1>Design LVGL UIs. See <span class="grad">exactly</span> what your device will show.</h1>
+    <p class="lede">LV Studio is a visual designer whose canvas is drawn by the real LVGL library, not an imitation. Lay out screens, wire up behaviour, then export clean C for LVGL 9.0&nbsp;to&nbsp;9.6.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install">Install LV Studio</a>
+      <a class="btn" href="https://github.com/georgewoodall82/lv-studio"><svg><use href="#i-github"/></svg>View on GitHub</a>
+    </div>
+    <div class="meta">
+      <span><i></i>Rendered by LVGL 9.6</span>
+      <span><i></i>Exports LVGL 9.0 – 9.6</span>
+      <span><i></i>Built-in MCP server</span>
+    </div>
+  </div>
+  <div class="shot-wrap rv">
+    <div class="shot">
+      <div class="bar" aria-hidden="true"><i></i><i></i><i></i></div>
+      <img class="shot-dark" src="assets/img/editor-dark.webp" width="1560" height="940" alt="The LV Studio editor open on a 3D printer touchscreen UI, showing the hierarchy, the canvas and the inspector">
+      <img class="shot-light" src="assets/img/editor-light.webp" width="1560" height="940" alt="The LV Studio editor in its light theme, editing a thermostat screen" loading="lazy">
+    </div>
+    <div class="shot-fade" aria-hidden="true"></div>
+  </div>
+</div>
+
+<!-- ================= why ================= -->
+<section id="why">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <div class="eyebrow">Why LV Studio</div>
+      <h2>The preview never lies.</h2>
+      <p>Most designers approximate how a widget will look. LV Studio compiles LVGL itself, so fonts, anti-aliasing, flex and grid layout, themes and gradients come from the same code that runs on your hardware.</p>
+    </div>
+    <div class="three">
+      <div class="card rv">
+        <div class="ico"><svg><use href="#i-eye"/></svg></div>
+        <h3>Real LVGL, in the editor</h3>
+        <p>LVGL 9.6 is vendored and runs in a sandboxed worker process. Press <kbd>F5</kbd> and you can click, drag, type and switch screens in the live runtime.</p>
+      </div>
+      <div class="card rv">
+        <div class="ico"><svg><use href="#i-git"/></svg></div>
+        <h3>One list of calls, two outputs</h3>
+        <p>The preview and the exporter run the same list of <code>lv_*</code> calls. What you see is literally the code that gets written, so the two cannot drift apart.</p>
+      </div>
+      <div class="card rv">
+        <div class="ico"><svg><use href="#i-bot"/></svg></div>
+        <h3>Agents can drive it too</h3>
+        <p>Everything the GUI does is available over MCP, on the document you have open. Agents render real screenshots, test the UI and export code while you watch.</p>
+      </div>
+    </div>
+    <div class="pipeline rv" role="img" aria-label="Diagram: the editor and MCP agents edit a project file. The project is lowered to a list of lv_* calls, which is printed as C files for your firmware and executed by real LVGL to produce the preview.">
+      <svg viewBox="0 0 1000 230" aria-hidden="true">
+        <defs><marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="var(--accent)"/></marker></defs>
+        <rect class="box" x="20" y="6" width="190" height="44" rx="10"/><text class="t-strong" x="115" y="33" text-anchor="middle">Editor · MCP agents</text>
+        <path class="wire flow" d="M115 50V102" marker-end="url(#ah)"/>
+        <rect class="box" x="20" y="102" width="190" height="64" rx="10"/><text class="t-strong" x="115" y="130" text-anchor="middle">Project</text><text x="115" y="150" text-anchor="middle">.lvstudio · JSON</text>
+        <path class="wire flow" d="M210 134H300" marker-end="url(#ah)"/>
+        <rect class="box acc" x="300" y="94" width="230" height="80" rx="12"/><text class="t-strong" x="415" y="126" text-anchor="middle">List of lv_* calls</text><text x="415" y="148" text-anchor="middle">lvs-core · emit</text>
+        <path class="wire flow" d="M530 120C590 120 590 52 650 52" marker-end="url(#ah)"/>
+        <path class="wire flow" d="M530 148C590 148 590 186 650 186" marker-end="url(#ah)"/>
+        <rect class="box" x="650" y="20" width="330" height="64" rx="10"/><text class="t-strong" x="815" y="48" text-anchor="middle">C files for your firmware</text><text x="815" y="68" text-anchor="middle">ui.c · screens/ · CMake or ESP-IDF</text>
+        <rect class="box" x="650" y="154" width="330" height="64" rx="10"/><text class="t-strong" x="815" y="182" text-anchor="middle">Real LVGL 9.6</text><text x="815" y="202" text-anchor="middle">pixels · bounds · live input</text>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- ================= screens ================= -->
+<section id="screens">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <div class="eyebrow">Real renders</div>
+      <h2>Every pixel below came from LVGL.</h2>
+      <p>These are the five screens of the bundled “Forge X1” 3D printer example (800 × 480), rendered by <code>lv-studio render</code>. No mock-ups, no design tool exports.</p>
+    </div>
+    <div class="show rv">
+      <div class="tabs-v" role="tablist" aria-label="Forge X1 screens" id="showTabs">
+        <button class="tab-v" role="tab" aria-selected="true" data-img="forge-home" data-cap="home"><strong>Print</strong><span>Progress ring, live stats and job controls driven by variables.</span></button>
+        <button class="tab-v" role="tab" aria-selected="false" data-img="forge-temps" data-cap="temps"><strong>Heat</strong><span>Arc gauges, preset buttons and a temperature chart.</span></button>
+        <button class="tab-v" role="tab" aria-selected="false" data-img="forge-move" data-cap="move"><strong>Move</strong><span>Jog pad, step selector and sliders in flex and grid layouts.</span></button>
+        <button class="tab-v" role="tab" aria-selected="false" data-img="forge-files" data-cap="files"><strong>Files</strong><span>A scrolling list built from reusable components.</span></button>
+        <button class="tab-v" role="tab" aria-selected="false" data-img="forge-settings" data-cap="settings"><strong>Setup</strong><span>Switches, drop-downs and settings rows.</span></button>
+      </div>
+      <div>
+        <div class="device"><img id="showImg" src="assets/img/forge-home.webp" width="800" height="480" alt="Forge X1 print screen rendered by LVGL"></div>
+        <p class="device-cap">examples/printer.lvstudio · screen <code id="showCap">home</code></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= features ================= -->
+<section id="features">
+  <div class="wrap">
+    <div class="sec-head center rv">
+      <div class="eyebrow">Features</div>
+      <h2>Everything for the day-to-day LVGL workflow.</h2>
+      <p>From the first container to a firmware-ready export, without leaving the editor.</p>
+    </div>
+    <div class="feat">
+      <div class="card rv"><div class="ico"><svg><use href="#i-layout"/></svg></div><h3>A real design surface</h3><p>Rulers, grid, snapping guides, zoom and pan, resize handles, multi-select, align and distribute, and in-place text editing. Drag widgets in from the palette.</p></div>
+      <div class="card rv"><div class="ico"><svg><use href="#i-widgets"/></svg></div><h3><span class="num">27</span> LVGL widgets</h3><p>Container, label, button, switch, slider, dropdown, roller, arc, bar, chart, table, calendar, tab view, keyboard, QR code, message box and more.</p></div>
+      <div class="card rv"><div class="ico"><svg><use href="#i-layout"/></svg></div><h3>Flex, grid, or absolute</h3><p>Nine-point alignment, flex and grid layouts, percent and content sizing, per-child grow and cell placement.</p></div>
+      <div class="card rv"><div class="ico"><svg><use href="#i-palette"/></svg></div><h3><span class="num">69</span> style properties</h3><p>The full LVGL style model for every part and state: gradients, shadows, outlines, transforms. Shared styles, a Material palette and custom TTF fonts.</p></div>
+      <div class="card rv"><div class="ico"><svg><use href="#i-zap"/></svg></div><h3>Behaviour without boilerplate</h3><p>Events trigger actions: change screen with a transition, set values, show or hide, play animations, call your own C function. Variables bind to widgets.</p></div>
+      <div class="card rv"><div class="ico"><svg><use href="#i-play"/></svg></div><h3>Simulate in the editor</h3><p>Press <kbd>F5</kbd> to run the actual LVGL runtime on your design. Click, drag, type, navigate and watch animations.</p></div>
+      <div class="card rv"><div class="ico"><svg><use href="#i-image"/></svg></div><h3>Images and fonts</h3><p>PNG, JPG, BMP, GIF and WebP become LVGL image arrays (ARGB8888, RGB565, RGB565A8, RGB888, L8, A8) or files. TTF and OTF through tiny_ttf.</p></div>
+      <div class="card rv"><div class="ico"><svg><use href="#i-monitor"/></svg></div><h3><span class="num">21</span> display presets</h3><p>Round, portrait, 7-inch and ESP32 panels, or any custom size. The preview renders in your colour format, so RGB565 banding shows up before you flash.</p></div>
+      <div class="card rv"><div class="ico"><svg><use href="#i-undo"/></svg></div><h3>Built to be comfortable</h3><p>Undo and redo, command palette (<kbd>Ctrl</kbd>+<kbd>K</kbd>), recovery snapshots, light and dark editor themes. The renderer lives in its own process, so a crash never costs you work.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= widgets ================= -->
+<section id="widgets">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <div class="eyebrow">Widget gallery</div>
+      <h2>The whole toolbox, as LVGL draws it.</h2>
+      <p>The bundled <code>widget-gallery.lvstudio</code> project puts every widget on four screens. This is what the renderer produces.</p>
+    </div>
+    <div class="bento">
+      <figure class="tile rv"><img src="assets/img/widgets-input.webp" width="800" height="480" loading="lazy" alt="Input widgets: switch, checkbox, slider, dropdown, roller, text area, spinbox, keyboard and number pad"><figcaption><b>Input</b><code>switch · slider · roller · keyboard</code></figcaption></figure>
+      <figure class="tile rv"><img src="assets/img/widgets-display.webp" width="800" height="480" loading="lazy" alt="Display widgets: arc, bar, LED, spinner, scale, chart, table, QR code and calendar"><figcaption><b>Display</b><code>arc · chart · table · qrcode</code></figcaption></figure>
+      <figure class="tile rv"><img src="assets/img/widgets-containers.webp" width="800" height="480" loading="lazy" alt="Container widgets: list, tab view, tile view and message box"><figcaption><b>Containers</b><code>list · tabview · msgbox</code></figcaption></figure>
+      <figure class="tile rv"><img class="contain" src="assets/img/thermo-home.webp" width="480" height="320" loading="lazy" alt="A thermostat UI: an arc dial with the target temperature, plus and minus buttons and a footer of mode buttons"><figcaption><b>Thermostat</b><code>arc · bindings · animation</code></figcaption></figure>
+    </div>
+  </div>
+</section>
+
+<!-- ================= export ================= -->
+<section id="export">
+  <div class="wrap split">
+    <div class="rv">
+      <div class="eyebrow">Code export</div>
+      <h2 style="font-size:clamp(2rem,4.2vw,3.2rem)">Clean C, for the LVGL you actually use.</h2>
+      <p style="color:var(--text-dim);font-size:1.12rem;margin-top:18px">Pick the target LVGL release per project. The exporter writes the right API for it: no deprecated calls on 9.6, the older names on 9.1–9.5.</p>
+      <ul class="ticks">
+        <li><svg><use href="#i-check"/></svg><span><b>Version-aware.</b> LVGL 9.0 to 9.6, switchable per project. Variables and bindings need 9.1+.</span></li>
+        <li><svg><use href="#i-check"/></svg><span><b>Drops into your build.</b> <code>ui.c</code>, one file per screen, styles, images, fonts and a CMake file, or an ESP-IDF component.</span></li>
+        <li><svg><use href="#i-check"/></svg><span><b>Your code stays yours.</b> <code>ui_events.c</code> is created once and never overwritten on re-export.</span></li>
+        <li><svg><use href="#i-check"/></svg><span><b>Tells you what to enable.</b> The generated README lists the <code>lv_conf.h</code> options your project needs.</span></li>
+        <li><svg><use href="#i-check"/></svg><span><b>Tested.</b> The generated C is compiled with <code>-Wall -Wextra</code> against the LVGL headers for every supported target.</span></li>
+      </ul>
+    </div>
+    <div class="rv">
+      <div class="win">
+        <div class="win-bar">
+          <span class="name" id="codeName">ui.c · screens/ui_home.c</span>
+          <div class="seg" role="tablist" aria-label="Target LVGL version" id="verTabs">
+            <button role="tab" aria-selected="true" data-v="96">9.6</button>
+            <button role="tab" aria-selected="false" data-v="95">9.5</button>
+            <button role="tab" aria-selected="false" data-v="91">9.1</button>
+          </div>
+        </div>
+        <pre class="code" id="codeBlock" tabindex="0" aria-live="polite"></pre>
+      </div>
+      <p class="note">Real output from the bundled thermostat example. Lines that differ from 9.6 are highlighted when you switch version.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ================= AI ================= -->
+<section id="ai">
+  <div class="wrap split">
+    <div class="rv">
+      <div class="win">
+        <div class="win-bar"><span class="name">Example session · illustrative</span></div>
+        <div class="term">
+          <div class="row"><span class="who">you</span><span class="msg">Add a large temperature readout with a − / + stepper to the home screen, then check how it looks.</span></div>
+          <div class="row"><span class="who agent">agent</span><span class="msg">get_catalog <span class="arg">{ "kind": "arc" }</span></span></div>
+          <div class="row"><span class="who agent">agent</span><span class="msg">batch <span class="arg">{ "operations": [ add_widget arc, add_widget label, 2 × add_widget button, bind ] }</span></span></div>
+          <div class="row"><span class="who res">result</span><span class="msg">5 widgets added · 1 undo step</span></div>
+          <div class="row"><span class="who agent">agent</span><span class="msg">render_screen <span class="arg">{ "screen": "home" }</span></span></div>
+          <div class="row"><span class="who res">result</span><span class="msg"><img class="thumb" src="assets/img/thermo-home.webp" width="480" height="320" loading="lazy" alt="Screenshot of the thermostat screen returned by render_screen"></span></div>
+          <div class="row"><span class="who agent">agent</span><span class="msg">validate → no problems · export_code</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="rv">
+      <div class="eyebrow">AI agents · MCP</div>
+      <h2 style="font-size:clamp(2rem,4.2vw,3.2rem)">Design alongside an agent.</h2>
+      <p style="color:var(--text-dim);font-size:1.12rem;margin-top:18px">The editor serves the Model Context Protocol on localhost. Any MCP client can read the project, edit it, and look at real LVGL screenshots of its own work. You see every change instantly and can undo it.</p>
+      <div class="cmd" style="margin-top:26px"><pre><code>claude mcp add --transport http lv-studio http://127.0.0.1:7421/mcp</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
+      <p class="note">Or run it headless against a file: <code>lv-studio mcp project.lvstudio</code>. The server only accepts local connections.</p>
+      <div class="stats">
+        <div class="stat"><b>50+</b><span>tools: edit, render, simulate, validate, export</span></div>
+        <div class="stat"><b>1</b><span>undo step per atomic <code>batch</code></span></div>
+        <div class="stat"><b>0</b><span>network exposure: loopback only</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= install ================= -->
+<section id="install">
+  <div class="wrap">
+    <div class="sec-head rv">
+      <div class="eyebrow">Install</div>
+      <h2>Build it in a few minutes.</h2>
+      <p>LV Studio is built from source with Rust. LVGL is vendored and compiled by the build, so there is nothing else to install. You need Git, a Rust toolchain, a C compiler and libclang.</p>
+    </div>
+    <div class="install-grid">
+      <div class="rv">
+        <div class="os-tabs" role="tablist" aria-label="Operating system" id="osTabs">
+          <button role="tab" aria-selected="true" data-os="linux"><svg><use href="#i-linux"/></svg>Linux</button>
+          <button role="tab" aria-selected="false" data-os="mac"><svg><use href="#i-apple"/></svg>macOS</button>
+          <button role="tab" aria-selected="false" data-os="win"><svg><use href="#i-windows"/></svg>Windows</button>
+        </div>
+
+        <div class="panel steps" data-os="linux">
+          <div class="step"><div><h3>Install Rust</h3><p>Skip this if you already have a recent stable toolchain.</p>
+            <div class="cmd"><pre><code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="step"><div><h3>Install build packages</h3><p>Pick your distribution.</p>
+            <div class="cmd" style="margin-bottom:10px"><pre><code># Debian / Ubuntu
+sudo apt install git build-essential pkg-config libclang-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
+            <div class="cmd" style="margin-bottom:10px"><pre><code># Fedora
+sudo dnf install git gcc clang-devel libxkbcommon-devel wayland-devel mesa-libGL-devel libX11-devel libXcursor-devel libXi-devel libXrandr-devel</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
+            <div class="cmd"><pre><code># Arch
+sudo pacman -S git base-devel clang libxkbcommon wayland libx11 libxcursor libxi libxrandr</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="step"><div><h3>Build and install</h3><p>The first build takes a few minutes while LVGL compiles.</p>
+            <div class="cmd"><pre><code>git clone https://github.com/georgewoodall82/lv-studio.git
+cd lv-studio
+cargo install --path crates/lv-studio --locked
+lv-studio</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+        </div>
+
+        <div class="panel steps" data-os="mac" hidden>
+          <div class="step"><div><h3>Install the compiler tools</h3><p>This provides the C compiler and libclang.</p>
+            <div class="cmd"><pre><code>xcode-select --install</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="step"><div><h3>Install Rust</h3>
+            <div class="cmd"><pre><code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="step"><div><h3>Build and install</h3><p>Open a new terminal first so Rust is on your PATH.</p>
+            <div class="cmd"><pre><code>git clone https://github.com/georgewoodall82/lv-studio.git
+cd lv-studio
+cargo install --path crates/lv-studio --locked
+lv-studio</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+        </div>
+
+        <div class="panel steps" data-os="win" hidden>
+          <div class="step"><div><h3>Install the toolchain</h3><p>In PowerShell: Rust, the Visual Studio C++ build tools, LLVM (for libclang) and Git.</p>
+            <div class="cmd"><pre><code>winget install Rustlang.Rustup
+winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
+winget install LLVM.LLVM
+winget install Git.Git</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="step"><div><h3>Point bindgen at libclang</h3><p>Then open a new terminal so the variable is picked up.</p>
+            <div class="cmd"><pre><code>[Environment]::SetEnvironmentVariable("LIBCLANG_PATH", "C:\Program Files\LLVM\bin", "User")</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="step"><div><h3>Build and install</h3>
+            <div class="cmd"><pre><code>git clone https://github.com/georgewoodall82/lv-studio.git
+cd lv-studio
+cargo install --path crates/lv-studio --locked
+lv-studio</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+        </div>
+
+        <div class="callout"><svg><use href="#i-info"/></svg><div><b>Platform status.</b> LV Studio is developed and tested on Linux. The Windows and macOS steps are what the build needs on paper, but they have not been verified on those systems yet. If something fails there, please <a href="https://github.com/georgewoodall82/lv-studio/issues" style="text-decoration:underline">open an issue</a> with the error output.</div></div>
+      </div>
+
+      <aside class="aside-card rv">
+        <h3>Try the examples</h3>
+        <ul>
+          <li><code>thermostat.lvstudio</code> multi-screen dark UI with bindings and an animation</li>
+          <li><code>printer.lvstudio</code> the Forge X1 touch UI, five screens, 800 × 480</li>
+          <li><code>widget-gallery.lvstudio</code> every widget on four screens</li>
+        </ul>
+        <div class="cmd"><pre><code>lv-studio examples/printer.lvstudio</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
+        <h3 style="margin-top:26px">Command line</h3>
+        <div class="cmd"><pre><code>lv-studio export PROJECT -o ui/
+lv-studio render PROJECT -o home.png --scale 2
+lv-studio validate PROJECT</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
+      </aside>
+    </div>
+
+    <div class="band rv">
+      <h2>Design it once. See it as it will be.</h2>
+      <p>LV Studio is free, MIT licensed and young. Issues and pull requests are welcome.</p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/georgewoodall82/lv-studio"><svg><use href="#i-github"/></svg>Star on GitHub</a>
+        <a class="btn" href="https://github.com/georgewoodall82/lv-studio/blob/main/docs/MCP.md">MCP reference</a>
+      </div>
+    </div>
+  </div>
+</section>
+</main>
+
+<footer>
+  <div class="wrap foot">
+    <div>
+      <a class="brand" href="#top"><span><span class="lv">LV</span> Studio</span></a>
+      <p style="margin:12px 0 0;max-width:36ch">A visual UI designer for LVGL 9. Built with Rust, egui and LVGL.</p>
+    </div>
+    <div class="foot-cols">
+      <div><h4>Project</h4><ul>
+        <li><a href="https://github.com/georgewoodall82/lv-studio">Source on GitHub</a></li>
+        <li><a href="https://github.com/georgewoodall82/lv-studio/issues">Issues</a></li>
+        <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/LICENSE">MIT license</a></li>
+      </ul></div>
+      <div><h4>Docs</h4><ul>
+        <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/README.md">README</a></li>
+        <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/docs/MCP.md">MCP reference</a></li>
+        <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/docs/PROJECT_FORMAT.md">Project format</a></li>
+      </ul></div>
+      <div><h4>Credits</h4><ul>
+        <li><a href="https://lvgl.io">LVGL</a></li>
+        <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/THIRD_PARTY.md">Third-party notices</a></li>
+      </ul></div>
+    </div>
+  </div>
+</footer>
+
+<script src="assets/js/main.js"></script>
+</body>
+</html>

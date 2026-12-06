@@ -4,6 +4,8 @@
 Drag, style and wire up embedded UIs on a canvas that is rendered by the <i>real</i> LVGL library,<br>
 then export clean C code. Comes with an MCP server so AI agents can design alongside you.</p>
 
+<p align="center"><a href="https://georgewoodall82.github.io/lv-studio/"><b>Website</b></a> · <a href="#install">Install</a> · <a href="docs/MCP.md">MCP reference</a></p>
+
 <p align="center"><img src="docs/screenshots/editor-dark.png" alt="LV Studio editing a 3D printer UI" width="900"></p>
 
 ## Why

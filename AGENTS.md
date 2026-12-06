@@ -15,6 +15,7 @@ Guidance for AI coding agents working on LV Studio, a Rust visual UI designer fo
 | `crates/lvs-mcp` | MCP server: `tools.rs` (tool defs + mutating impls), `lib.rs` (JSON-RPC, read tools, stdio/HTTP), `guide.rs` (instructions + `lvstudio://guide` text agents see). |
 | `crates/lv-studio` | egui app: `app.rs` (frame, menus, shortcuts), `canvas.rs` (design surface, selection/drag), `inspector.rs`, `outline.rs`, `library.rs` (left panel tabs), `dialogs.rs` (new project, export settings, MCP, …), `bottom.rs`, `codeview.rs`, `fields.rs` (shared widgets), `settings.rs`, `theme.rs`, `icons.rs`; `cli.rs` (`export`, `render`, `validate`, `new`, `mcp`), `main.rs` (also the `--sim-worker` entry). |
 | `examples/`, `docs/`, `assets/fonts`, `packaging/` | Sample `.lvstudio` projects, docs, bundled fonts, desktop entry. |
+| `site/` | The GitHub Pages website (hand-written HTML/CSS/JS, no build step), deployed by `.github/workflows/pages.yml` when `site/**` changes on `main`. Its images are real renders (`lv-studio render`) and screenshots; its code sample is real exporter output. Preview locally with `python3 -m http.server -d site`. |
 
 ## Core design rules
 
