@@ -7,6 +7,12 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      only:
+        description: "Build only one platform (for debugging)"
+        type: choice
+        default: all
+        options: [all, linux, macos, windows]
 
 permissions:
   contents: read
@@ -16,6 +22,7 @@ env:
 
 jobs:
   linux:
+    if: github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'linux'
     name: Linux (AppImage, deb, rpm)
     runs-on: ubuntu-22.04 # old glibc, so the binary runs on most current distributions
     steps:
@@ -60,6 +67,7 @@ jobs:
           if-no-files-found: error
 
   macos:
+    if: github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'macos'
     name: macOS ${{ matrix.arch }} (dmg)
     runs-on: macos-latest
     strategy:
@@ -111,6 +119,7 @@ jobs:
           if-no-files-found: error
 
   windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.only == 'all' || inputs.only == 'windows'
     name: Windows (installer)
     runs-on: windows-latest
     env:
