@@ -272,18 +272,22 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         let g = (cx.set.snap.max(4)) as f32;
         let step = g * zoom;
         if step >= 5.0 {
-            let c = Color32::from_white_alpha(if ui.visuals().dark_mode { 14 } else { 0 }).gamma_multiply(1.0);
-            let c = if ui.visuals().dark_mode { c } else { Color32::from_black_alpha(18) };
+            // The grid sits on the design screen, whose colours have nothing to do with the editor theme.
+            // Each line is a dark and a light hairline side by side so it reads on any background.
+            let dark = Stroke::new(1.0, Color32::from_black_alpha(46));
+            let light = Stroke::new(1.0, Color32::from_white_alpha(46));
             let mut x = 0.0;
             while x <= dw {
                 let sx = origin.x + x * zoom;
-                painter.line_segment([Pos2::new(sx, img_rect.top()), Pos2::new(sx, img_rect.bottom())], Stroke::new(1.0, c));
+                painter.line_segment([Pos2::new(sx, img_rect.top()), Pos2::new(sx, img_rect.bottom())], dark);
+                painter.line_segment([Pos2::new(sx + 1.0, img_rect.top()), Pos2::new(sx + 1.0, img_rect.bottom())], light);
                 x += g;
             }
             let mut y = 0.0;
             while y <= dh {
                 let sy = origin.y + y * zoom;
-                painter.line_segment([Pos2::new(img_rect.left(), sy), Pos2::new(img_rect.right(), sy)], Stroke::new(1.0, c));
+                painter.line_segment([Pos2::new(img_rect.left(), sy), Pos2::new(img_rect.right(), sy)], dark);
+                painter.line_segment([Pos2::new(img_rect.left(), sy + 1.0), Pos2::new(img_rect.right(), sy + 1.0)], light);
                 y += g;
             }
         }
