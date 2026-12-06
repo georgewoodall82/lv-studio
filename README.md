@@ -121,6 +121,8 @@ lv_subject_set_int(ui_var_target_temp, 23); /* variables drive bound widgets (LV
 * **Choose your LVGL version per project** (*Project ▸ Export settings ▸ LVGL version*, 9.0 – 9.6). The exported
   code then uses exactly the API of that release: no deprecated calls on 9.6, the older names on 9.1 – 9.5. Variables and
   bindings need 9.1+. The preview always runs the bundled LVGL 9.6.
+* The first **Export** (Ctrl+E) asks for the output folder and remembers it in the project; after that it writes there
+  directly. Change it any time under *Project ▸ Export settings ▸ Output folder*.
 * Pick the display **colour format** (e.g. RGB565) under *Project ▸ Display & device*: the preview renders in it, so gradients
   show the banding your device will have.
 * `ui_events.c` is created once and then belongs to you: put the bodies of your `Call C function` actions there. Prefer your own files (or a `main.cpp`)? Turn off *Event stubs* in Project settings; the prototypes stay in `ui_events.h`.

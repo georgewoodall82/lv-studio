@@ -340,10 +340,7 @@ impl McpServer {
                 let (p, base, _) = self.resolve_screen(&json!({}))?;
                 let out_dir = match opt_str(args, "out_dir") {
                     Some(d) => PathBuf::from(d),
-                    None => match &base {
-                        Some(b) => b.join(&p.export.out_dir),
-                        None => return Err("the project has no file yet: pass an absolute `out_dir`".into()),
-                    },
+                    None => p.export.resolved_dir(base.as_deref()).ok_or("the project has no file yet: pass an absolute `out_dir`")?,
                 };
                 let (files, warnings) = codegen::generate(&p, base.as_deref())?;
                 let written = codegen::write_files(&files, &out_dir)?;

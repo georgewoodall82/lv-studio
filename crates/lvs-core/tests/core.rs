@@ -465,3 +465,23 @@ fn readme_lists_required_lv_conf() {
         }
     }
 }
+
+#[test]
+fn export_folder_setting() {
+    use lvs_core::model::ExportCfg;
+    use std::path::Path;
+    let mut e = ExportCfg::default();
+    assert!(e.out_dir.is_empty(), "a new project has no export folder chosen yet");
+    // unset falls back to `ui` next to the project; no project file means nothing to resolve against
+    assert_eq!(e.resolved_dir(Some(Path::new("/p"))).unwrap(), Path::new("/p/ui"));
+    assert!(e.resolved_dir(None).is_none());
+    e.out_dir = "firmware/gen".into();
+    assert_eq!(e.resolved_dir(Some(Path::new("/p"))).unwrap(), Path::new("/p/firmware/gen"));
+    e.out_dir = "/abs/out".into();
+    assert_eq!(e.resolved_dir(None).unwrap(), Path::new("/abs/out"));
+    // folders inside the project are stored relative, others absolute
+    assert_eq!(ExportCfg::store_dir(Path::new("/p/firmware/gen"), Some(Path::new("/p"))), "firmware/gen");
+    assert_eq!(ExportCfg::store_dir(Path::new("/p"), Some(Path::new("/p"))), ".");
+    assert_eq!(ExportCfg::store_dir(Path::new("/other/x"), Some(Path::new("/p"))), "/other/x");
+    assert_eq!(ExportCfg::store_dir(Path::new("/other/x"), None), "/other/x");
+}

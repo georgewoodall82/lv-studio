@@ -119,7 +119,7 @@ fn cmd_export(mut args: Vec<String>) -> Result<i32, String> {
     let base = s.project_dir();
     let out_dir = match out {
         Some(o) => PathBuf::from(o),
-        None => base.clone().unwrap_or_default().join(&s.project.export.out_dir),
+        None => s.project.export.resolved_dir(Some(&base.clone().unwrap_or_default())).unwrap_or_default(),
     };
     let (files, warnings) = codegen::generate(&s.project, base.as_deref())?;
     let written = codegen::write_files(&files, &out_dir)?;

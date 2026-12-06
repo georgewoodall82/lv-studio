@@ -410,7 +410,7 @@ Configure code export (out_dir, prefix, lvgl_include, image_mode c_array|file, f
 | `lvgl_version` | string |  |
 | `build_system` | string |  |
 | `lvgl_component` | string |  |
-| `out_dir` | string |  |
+| `out_dir` | string | Export folder, relative to the project file or absolute (the editor remembers its choice here) |
 | `prefix` | string |  |
 | `lvgl_include` | string |  |
 | `image_mode` | string |  |

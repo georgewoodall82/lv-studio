@@ -17,7 +17,7 @@
     "font": "montserrat_14"
   },
   "export": {
-    "out_dir": "ui",
+    "out_dir": "",
     "prefix": "ui",
     "lvgl_include": "lvgl.h",
     "image_mode": "c_array",

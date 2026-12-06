@@ -117,6 +117,7 @@ impl App {
             Some("mcp") => self.ui.dialog = Some(Dialog::Mcp),
             Some("new") => self.ui.dialog = Some(Dialog::NewProject(NewProjectForm::default())),
             Some("settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Display)),
+            Some("export-settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Export)),
             Some("shortcuts") => self.ui.dialog = Some(Dialog::Shortcuts),
             _ => {}
         }
@@ -540,27 +541,30 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
             }
         }
         Action::ExportCode => {
-            let start = cx.s.project_dir().map(|d| d.join(&cx.s.project.export.out_dir)).unwrap_or_default();
-            let mut dlg = rfd::FileDialog::new().set_title("Choose the output folder for the generated code");
-            if start.exists() {
-                dlg = dlg.set_directory(&start);
-            } else if let Some(d) = cx.s.project_dir() {
-                dlg = dlg.set_directory(d);
-            }
-            if let Some(dir) = dlg.pick_folder() {
-                match codegen::generate(&cx.s.project, cx.s.project_dir().as_deref()) {
-                    Ok((files, warnings)) => match codegen::write_files(&files, &dir) {
-                        Ok(written) => {
-                            cx.ui.console.push(format!("export · wrote {} files to {}", written.len(), dir.display()));
-                            for w in &warnings {
-                                cx.ui.console.push(format!("export · warning: {w}"));
-                            }
-                            cx.toast(format!("Exported {} files to {}", written.len(), dir.display()));
+            // The folder is a project setting: ask only the first time (or when it cannot be resolved), then remember it.
+            let base = cx.s.project_dir();
+            let dir = match cx.s.project.export.resolved_dir(base.as_deref()).filter(|_| !cx.s.project.export.out_dir.trim().is_empty()) {
+                Some(d) => d,
+                None => match dialogs::pick_export_dir(base.as_deref(), &cx.s.project.export.out_dir) {
+                    Some(d) => {
+                        cx.s.project.export.out_dir = lvs_core::model::ExportCfg::store_dir(&d, base.as_deref());
+                        d
+                    }
+                    None => return,
+                },
+            };
+            match codegen::generate(&cx.s.project, base.as_deref()) {
+                Ok((files, warnings)) => match codegen::write_files(&files, &dir) {
+                    Ok(written) => {
+                        cx.ui.console.push(format!("export · wrote {} files to {}", written.len(), dir.display()));
+                        for w in &warnings {
+                            cx.ui.console.push(format!("export · warning: {w}"));
                         }
-                        Err(e) => cx.toast_err(e),
-                    },
+                        cx.toast(format!("Exported {} files to {}", written.len(), dir.display()));
+                    }
                     Err(e) => cx.toast_err(e),
-                }
+                },
+                Err(e) => cx.toast_err(e),
             }
         }
         Action::ExportScreenPng => {

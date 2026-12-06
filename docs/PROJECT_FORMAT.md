@@ -8,7 +8,7 @@ A project is one pretty-printed JSON document (`*.lvstudio`, format version 1). 
   "name": "Thermostat",
   "display": { "width": 480, "height": 320, "round": false, "dpi": 130, "color_format": "RGB565", "device": "…" },
   "theme":   { "kind": "default", "dark": true, "primary": "#F2A33A", "secondary": "#4FC3F7", "font": "montserrat_14" },
-  "export":  { "out_dir": "ui", "prefix": "ui", "lvgl_include": "lvgl.h", "image_mode": "c_array", "split_screens": true, "event_stubs": true, "build_system": "cmake", "lvgl_component": "lvgl__lvgl", "lvgl_version": "9.6" },
+  "export":  { "out_dir": "", "prefix": "ui", "lvgl_include": "lvgl.h", "image_mode": "c_array", "split_screens": true, "event_stubs": true, "build_system": "cmake", "lvgl_component": "lvgl__lvgl", "lvgl_version": "9.6" },
   "screens": [ /* widget trees, the root of each is a widget of kind "screen" */ ],
   "styles":  [ { "id": 2, "name": "card", "props": { "bg_color": "#20242B", "radius": 14 } } ],
   "variables": [ { "id": 3, "name": "target_temp", "kind": "int", "value": 21 } ],
@@ -22,6 +22,8 @@ A project is one pretty-printed JSON document (`*.lvstudio`, format version 1). 
 ```
 
 `display.color_format` (`RGB565`, `RGB888`, `ARGB8888`, `XRGB8888`) is the colour format of the target framebuffer. The preview renders in it (RGB565 shows the same gradient banding as a 16-bit panel), images are converted to it, and the exported README lists the matching `LV_COLOR_FORMAT_DEFAULT` / `LV_COLOR_DEPTH` setting together with the other `lv_conf.h` options the UI needs (fonts, `LV_USE_OBSERVER`, ...).
+
+`export.out_dir` is the folder the generated code is written to, relative to the project file or absolute. Empty means not chosen yet: the editor then asks on the first export and stores the answer (relative when the folder is inside the project folder); the CLI and MCP use `ui` next to the project meanwhile.
 
 `export.lvgl_version` (`9.0` … `9.6`, default the newest) is the LVGL release the exported C is written for: renamed functions and constants use that release's spelling (e.g. `lv_chart_set_axis_range` vs `lv_chart_set_range`), 9.6 uses the per-flag setters and `lv_subject_create`, older ones the generic ones, and 9.0 has no variables (they are left out with a warning). The preview always runs the bundled LVGL. The data lives in `crates/lvs-core/src/compat.rs`.
 

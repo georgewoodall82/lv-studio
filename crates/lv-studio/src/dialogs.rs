@@ -8,6 +8,25 @@ use crate::icons;
 use crate::state::*;
 use crate::theme::{self, pal};
 
+/// Folder picker for the export folder. Starts at the current setting when it exists, else at the project folder.
+pub fn pick_export_dir(project_dir: Option<&std::path::Path>, current: &str) -> Option<std::path::PathBuf> {
+    let mut dlg = rfd::FileDialog::new().set_title("Choose the output folder for the generated code");
+    let current = std::path::Path::new(current.trim());
+    let start = if current.as_os_str().is_empty() {
+        None
+    } else if current.is_absolute() {
+        Some(current.to_path_buf())
+    } else {
+        project_dir.map(|b| b.join(current))
+    };
+    match (start, project_dir) {
+        (Some(s), _) if s.exists() => dlg = dlg.set_directory(s),
+        (_, Some(d)) => dlg = dlg.set_directory(d),
+        _ => {}
+    }
+    dlg.pick_folder()
+}
+
 fn window(_ctx: &egui::Context, title: &str, width: f32) -> egui::Window<'static> {
     egui::Window::new(RichText::new(title.to_string()).family(egui::FontFamily::Name(theme::SEMIBOLD.into())).size(14.0))
         .title_bar(!title.is_empty())
@@ -202,10 +221,18 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                         if lvs_core::compat::Target::parse(&e.lvgl_version).map(|t| !t.has("observer")).unwrap_or(false) && !cx.s.project.variables.is_empty() {
                             ui.label(theme::faint(ui, "Variables and bindings need LVGL 9.1+ and are left out of the export.").size(10.5));
                         }
+                        let base = cx.s.project_dir();
                         let e = &mut cx.s.project.export;
                         form_row(ui, "Output folder", |ui| {
-                            ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut e.out_dir));
+                            ui.add_sized([(ui.available_width() - 104.0).max(60.0), 24.0], egui::TextEdit::singleline(&mut e.out_dir).hint_text("Not set: asked on the next export"));
+                            let browse = ui.button(format!("{}  Browse…", icons::FOLDER_OPEN)).on_hover_text("Choose the folder the generated code is written to");
+                            if browse.clicked() {
+                                if let Some(dir) = pick_export_dir(base.as_deref(), &e.out_dir) {
+                                    e.out_dir = lvs_core::model::ExportCfg::store_dir(&dir, base.as_deref());
+                                }
+                            }
                         });
+                        ui.label(theme::faint(ui, "Export (Ctrl+E) writes here without asking. Relative paths are relative to the project file.").size(10.5));
                         form_row(ui, "Symbol prefix", |ui| {
                             let mut p = e.prefix.clone();
                             if ui.add_sized([ui.available_width() - 4.0, 24.0], egui::TextEdit::singleline(&mut p)).changed() && lvs_core::ops::is_c_ident(&p) {

@@ -174,7 +174,8 @@ impl Default for ThemeCfg {
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct ExportCfg {
-    /// Output directory, relative to the project file.
+    /// Output folder for the generated code: relative to the project file, or absolute. Empty = not chosen yet
+    /// (the editor asks on the first export and remembers the answer; the CLI and MCP then use `ui`).
     #[serde(default = "default_out_dir")]
     pub out_dir: String,
     /// Prefix used for every generated C symbol.
@@ -221,7 +222,7 @@ fn default_lvgl_component() -> String {
     "lvgl__lvgl".into()
 }
 fn default_out_dir() -> String {
-    "ui".into()
+    String::new()
 }
 fn default_prefix() -> String {
     "ui".into()
@@ -235,6 +236,34 @@ fn default_image_mode() -> String {
 fn yes() -> bool {
     true
 }
+impl ExportCfg {
+    /// Folder name used when none was chosen.
+    pub const FALLBACK_DIR: &'static str = "ui";
+
+    /// The export folder on disk: `out_dir` (or `ui` when unset) resolved against the project's folder.
+    /// `None` when the path is relative and the project has no file yet.
+    pub fn resolved_dir(&self, project_dir: Option<&std::path::Path>) -> Option<std::path::PathBuf> {
+        let d = if self.out_dir.trim().is_empty() { Self::FALLBACK_DIR } else { self.out_dir.trim() };
+        let p = std::path::Path::new(d);
+        if p.is_absolute() {
+            Some(p.to_path_buf())
+        } else {
+            project_dir.map(|b| b.join(p))
+        }
+    }
+
+    /// How to store a folder picked by the user: relative to the project when it lies inside it (so the project stays
+    /// portable), absolute otherwise. Always uses `/` separators.
+    pub fn store_dir(picked: &std::path::Path, project_dir: Option<&std::path::Path>) -> String {
+        let rel = project_dir.and_then(|b| picked.strip_prefix(b).ok());
+        match rel {
+            Some(r) if r.as_os_str().is_empty() => ".".into(),
+            Some(r) => r.components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect::<Vec<_>>().join("/"),
+            None => picked.to_string_lossy().replace('\\', "/"),
+        }
+    }
+}
+
 impl Default for ExportCfg {
     fn default() -> Self {
         ExportCfg {
