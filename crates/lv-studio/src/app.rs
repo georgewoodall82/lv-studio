@@ -1157,6 +1157,16 @@ fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
     });
 }
 
+/// A clickable item in the status bar: highlights on hover and shows the hand cursor.
+fn status_button(ui: &mut Ui, text: RichText) -> egui::Response {
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding = Vec2::new(6.0, 1.0);
+        let r = ui.add(egui::Button::new(text).frame_when_inactive(false));
+        r.on_hover_cursor(egui::CursorIcon::PointingHand)
+    })
+    .inner
+}
+
 fn status_bar(ui: &mut Ui, cx: &mut Cx, mcp: &(Option<u16>, Option<String>)) {
     let p = pal(ui);
     ui.horizontal_centered(|ui| {
@@ -1180,7 +1190,7 @@ fn status_bar(ui: &mut Ui, cx: &mut Cx, mcp: &(Option<u16>, Option<String>)) {
                 _ => ("MCP off".to_string(), p.text_faint),
             };
             let active = cx.now - cx.ui.ai_pulse < 2.0;
-            let r = ui.add(egui::Label::new(RichText::new(format!("{}  {}", if active { "◉" } else { "●" }, txt)).color(if active { p.accent } else { col }).size(11.5)).sense(Sense::click()));
+            let r = status_button(ui, RichText::new(format!("{}  {}", if active { "◉" } else { "●" }, txt)).color(if active { p.accent } else { col }).size(11.5));
             if r.on_hover_text(match mcp {
                 (Some(_), _) => "An AI agent can connect to this open project. Click for setup.".to_string(),
                 (None, Some(e)) => e.clone(),
@@ -1194,10 +1204,10 @@ fn status_bar(ui: &mut Ui, cx: &mut Cx, mcp: &(Option<u16>, Option<String>)) {
             // problems
             let (errors, warns) = (cx.ui.problems.1.iter().filter(|i| i.level == lvs_core::validate::Level::Error).count(), cx.ui.problems.1.iter().filter(|i| i.level == lvs_core::validate::Level::Warning).count());
             let (glyph, col, txt) = if errors > 0 { (icons::TRIANGLE_ALERT, p.danger, format!("{errors} error{}", if errors == 1 { "" } else { "s" })) } else if warns > 0 { (icons::TRIANGLE_ALERT, p.warn, format!("{warns} warning{}", if warns == 1 { "" } else { "s" })) } else { (icons::CIRCLE_CHECK_BIG, p.ok, "No problems".to_string()) };
-            if ui.add(egui::Label::new(RichText::new(format!("{glyph}  {txt}")).color(col).size(11.5)).sense(Sense::click())).clicked() {
+            if status_button(ui, RichText::new(format!("{glyph}  {txt}")).color(col).size(11.5)).on_hover_text("Check the project for problems").clicked() {
                 cx.acts.push(Action::Validate);
             }
-            if ui.add(egui::Label::new(theme::muted(ui, format!("{}  Console", icons::TERMINAL)).size(11.5)).sense(Sense::click())).clicked() {
+            if status_button(ui, theme::muted(ui, format!("{}  Console", icons::TERMINAL)).size(11.5)).on_hover_text("Show or hide the console and problems panel").clicked() {
                 cx.acts.push(Action::ToggleBottom);
             }
         });

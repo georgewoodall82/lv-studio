@@ -794,7 +794,7 @@ fn simulate(ui: &mut Ui, cx: &mut Cx, resp: &egui::Response, img_rect: Rect, zoo
         if inside && (resp.hovered() || down) {
             let d = (pt - origin) / zoom;
             cx.pv.sim.pointer(d.x.floor() as i32, d.y.floor() as i32, down && resp.is_pointer_button_down_on());
-            ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            ui.ctx().set_cursor_icon(CursorIcon::Default);
         }
     }
     if resp.hovered() {

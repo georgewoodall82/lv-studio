@@ -16,6 +16,6 @@ lvs-mcp = { path = "../lvs-mcp" }
 serde.workspace = true
 serde_json.workspace = true
 image.workspace = true
-eframe = { version = "0.38", default-features = false, features = ["glow", "wayland", "x11", "default_fonts"] }
+eframe = { version = "0.38", default-features = false, features = ["glow", "clipboard", "wayland", "x11", "default_fonts"] }
 rfd = "0.16"
 dirs = "6"

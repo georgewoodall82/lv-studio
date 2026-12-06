@@ -431,7 +431,7 @@ fn snippet(ui: &mut Ui, cx: &mut Cx, text: &str) {
     egui::Frame::NONE.fill(p.bg_input).stroke(egui::Stroke::new(1.0, p.border)).corner_radius(4).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
-            ui.add(egui::Label::new(RichText::new(text).monospace().size(11.5)).wrap());
+            ui.add(egui::Label::new(RichText::new(text).monospace().size(11.5)).wrap().selectable(true));
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
             if ui.small_button(format!("{}  Copy", icons::COPY)).clicked() {

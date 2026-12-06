@@ -168,6 +168,8 @@ pub fn apply(ctx: &egui::Context, dark: bool) {
     ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
 
     ctx.all_styles_mut(|style| {
+        // plain labels are not text fields: no I-beam cursor over headings, logo or status bar (code views opt back in)
+        style.interaction.selectable_labels = false;
         style.spacing.item_spacing = Vec2::new(6.0, 5.0);
         style.spacing.button_padding = Vec2::new(8.0, 3.0);
         style.spacing.interact_size = Vec2::new(28.0, 22.0);
