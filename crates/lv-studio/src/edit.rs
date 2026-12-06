@@ -183,12 +183,24 @@ pub fn add_from_palette(cx: &mut Cx, kind: &str, parent: Option<Id>, at: Option<
     match id {
         Ok(id) => {
             let layout = cx.s.project.find(parent).map(|p| p.layout.kind.clone()).unwrap_or_default();
+            let parent_px = cx.s.project.find(parent).map(|p| {
+                let d = &cx.s.project.display;
+                (if let Dim::Px(v) = p.w { v } else { d.width as i32 }, if let Dim::Px(v) = p.h { v } else { d.height as i32 })
+            }).unwrap_or((cx.s.project.display.width as i32, cx.s.project.display.height as i32));
             if let Some(w) = cx.s.project.find_mut(id) {
                 if layout == "none" {
                     if let Some((x, y)) = at {
-                        let (nw, nh) = registry::nominal_size(registry::base_kind(kind));
+                        let (mut nw, mut nh) = registry::nominal_size(registry::base_kind(kind));
+                        if registry::base_kind(kind) == "keyboard" {
+                            // LVGL sizes a keyboard 100% x 50% of its parent
+                            let (pw, ph) = parent_px;
+                            nw = pw;
+                            nh = ph / 2;
+                        }
                         let wpx = if let Dim::Px(v) = w.w { v } else { nw };
                         let hpx = if let Dim::Px(v) = w.h { v } else { nh };
+                        // dropped by position: top-left coordinates (keyboards / message boxes default to bottom / centre)
+                        w.align = "top_left".into();
                         let snap = cx.set.snap.max(1) as i32;
                         w.x = ((x - wpx / 2) / snap) * snap;
                         w.y = ((y - hpx / 2) / snap) * snap;

@@ -116,6 +116,9 @@ fn make_widget_ex(p: &mut Project, kind: &str, taken: &mut HashSet<String>) -> R
             w.props.insert("title".into(), json!(format!("Tab {}", n + 1)));
         }
         "tile" => {}
+        // where LVGL puts these when created; stored explicitly so x / y mean what they say
+        "keyboard" => w.align = "bottom_mid".into(),
+        "msgbox" => w.align = "center".into(),
         _ => {}
     }
     for (i, ck) in def.default_children.iter().enumerate() {

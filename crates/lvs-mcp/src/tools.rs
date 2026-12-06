@@ -167,7 +167,14 @@ fn build_tree(p: &mut Project, parent: Id, spec: &Value, index: Option<usize>, d
         }
         id
     };
-    let patch = rest_without(spec, &["parent", "kind", "index", "children", "widget"]);
+    let mut patch = rest_without(spec, &["parent", "kind", "index", "children", "widget"]);
+    // x / y given without an alignment are plain top-left coordinates, also for widgets whose default
+    // alignment is bottom / centre (keyboard, message box)
+    if (patch.get("x").is_some() || patch.get("y").is_some()) && patch.get("align").is_none() {
+        if let Some(o) = patch.as_object_mut() {
+            o.insert("align".into(), json!("top_left"));
+        }
+    }
     let mut warnings = vec![];
     if patch.as_object().map(|o| !o.is_empty()).unwrap_or(false) {
         warnings = ops::patch_widget(p, id, &patch).map_err(|e| format!("{kind}: {e}"))?;

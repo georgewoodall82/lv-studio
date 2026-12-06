@@ -431,7 +431,10 @@ impl<'a> Ctx<'a> {
                 (true, false) => out.push(call("lv_obj_set_height", vec![o(), dim_arg(w.h)])),
             }
             if parent_layout == "none" {
-                if w.align != "top_left" {
+                // LVGL's keyboard / message box constructors align themselves (bottom / centre), which makes a
+                // plain set_pos relative to that alignment: always state the alignment for them.
+                let self_aligning = matches!(w.kind.as_str(), "keyboard" | "msgbox");
+                if w.align != "top_left" || self_aligning {
                     out.push(call("lv_obj_align", vec![o(), c(&enum_const("align", &w.align)), i(w.x as i64), i(w.y as i64)]));
                 } else if w.x != 0 || w.y != 0 {
                     out.push(call("lv_obj_set_pos", vec![o(), i(w.x as i64), i(w.y as i64)]));

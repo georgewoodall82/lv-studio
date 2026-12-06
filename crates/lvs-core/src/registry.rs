@@ -440,6 +440,17 @@ pub fn nominal_size(kind: &str) -> (i32, i32) {
     }
 }
 
+/// Whether the editor should offer property `key` of a `kind` widget given its current props.
+/// Some properties only mean something in one mode of the widget (LVGL ignores them otherwise).
+pub fn prop_visible(kind: &str, key: &str, props: &std::collections::BTreeMap<String, Value>) -> bool {
+    let mode = props.get("mode").and_then(|v| v.as_str()).unwrap_or("normal");
+    match (kind, key) {
+        // the second knob / start of the filled range only exists in range mode
+        ("bar", "start_value") | ("slider", "left_value") => mode == "range",
+        _ => true,
+    }
+}
+
 pub fn widget_def(kind: &str) -> Option<&'static WidgetDef> {
     widget_defs().iter().find(|w| w.kind == kind)
 }

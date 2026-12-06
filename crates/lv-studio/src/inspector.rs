@@ -285,6 +285,9 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                     ui.add_space(10.0);
                     ui.vertical(|ui| {
                         for pd in &def.props {
+                            if !registry::prop_visible(&w.kind, pd.key, &w.props) {
+                                continue;
+                            }
                             let mut val = w.props.get(pd.key).cloned().unwrap_or_else(|| pd.default_value());
                             if matches!(pd.kind, PropKind::Json) {
                                 let kind_s = w.kind.clone();
