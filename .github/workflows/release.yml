@@ -1,0 +1,192 @@
+name: Release
+
+# Builds the installers on native runners. Push a tag like v0.1.0 to publish a GitHub release with
+# all of them attached; run it by hand (Actions > Release > Run workflow) to just build and download
+# the artifacts without releasing.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  linux:
+    name: Linux (AppImage, deb, rpm)
+    runs-on: ubuntu-22.04 # old glibc, so the binary runs on most current distributions
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != "v$VERSION" ]]; then
+            echo "tag $GITHUB_REF_NAME does not match the version $VERSION in Cargo.toml" >&2; exit 1
+          fi
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev pkg-config rpm \
+            libxkbcommon-dev libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p lv-studio
+      - name: Smoke test
+        run: |
+          BIN=target/release/lv-studio
+          "$BIN" --version
+          "$BIN" validate examples/thermostat.lvstudio
+          "$BIN" export examples/thermostat.lvstudio -o "$RUNNER_TEMP/out"
+          "$BIN" render examples/thermostat.lvstudio -o "$RUNNER_TEMP/render"
+          test -s "$RUNNER_TEMP/render/home.png"
+      - name: Packages
+        run: packaging/linux/build-packages.sh "${{ steps.v.outputs.version }}" target/release/lv-studio dist
+      - name: Check the packages
+        run: |
+          dpkg-deb --info dist/lv-studio-linux-x86_64.deb
+          rpm -qpl dist/lv-studio-linux-x86_64.rpm
+          sudo dpkg -i dist/lv-studio-linux-x86_64.deb || sudo apt-get install -f -y
+          /usr/bin/lv-studio --version
+          dist/LV-Studio-x86_64.AppImage --appimage-extract-and-run --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: dist/*
+          if-no-files-found: error
+
+  macos:
+    name: macOS ${{ matrix.arch }} (dmg)
+    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            target: aarch64-apple-darwin
+          - arch: x86_64
+            target: x86_64-apple-darwin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+      - run: cargo build --release --locked -p lv-studio --target ${{ matrix.target }}
+      - name: Smoke test
+        run: |
+          BIN=target/${{ matrix.target }}/release/lv-studio
+          file "$BIN"
+          if [ "${{ matrix.arch }}" = "arm64" ] || arch -x86_64 /usr/bin/true 2>/dev/null; then
+            RUN=""; [ "${{ matrix.arch }}" = "x86_64" ] && RUN="arch -x86_64"
+            $RUN "$BIN" --version
+            $RUN "$BIN" validate examples/thermostat.lvstudio
+            $RUN "$BIN" export examples/thermostat.lvstudio -o "$RUNNER_TEMP/out"
+            $RUN "$BIN" render examples/thermostat.lvstudio -o "$RUNNER_TEMP/render"
+            test -s "$RUNNER_TEMP/render/home.png"
+          else
+            echo "Rosetta is not available on this runner: skipping the run of the x86_64 binary"
+          fi
+      - name: Disk image
+        run: packaging/macos/build-dmg.sh "${{ steps.v.outputs.version }}" "target/${{ matrix.target }}/release/lv-studio" "dist/LV-Studio-macOS-${{ matrix.arch }}.dmg"
+      - name: Check the disk image
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/lvs-dmg "dist/LV-Studio-macOS-${{ matrix.arch }}.dmg"
+          ls /tmp/lvs-dmg "/tmp/lvs-dmg/LV Studio.app/Contents/MacOS"
+          codesign --verify --deep --verbose=2 "/tmp/lvs-dmg/LV Studio.app"
+          hdiutil detach /tmp/lvs-dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: dist/*
+          if-no-files-found: error
+
+  windows:
+    name: Windows (installer)
+    runs-on: windows-latest
+    env:
+      # static C runtime: the installed program needs no Visual C++ redistributable
+      RUSTFLAGS: -C target-feature=+crt-static
+      LIBCLANG_PATH: C:\Program Files\LLVM\bin
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version
+        id: v
+        shell: bash
+        run: |
+          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - run: rustup toolchain install stable --profile minimal
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked -p lv-studio
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          # the program is a GUI-subsystem executable: start it with -Wait and redirected output
+          function Run($argList) {
+            $out = Join-Path $env:RUNNER_TEMP "out.txt"
+            $p = Start-Process -FilePath "target\release\lv-studio.exe" -ArgumentList $argList -Wait -PassThru -NoNewWindow -RedirectStandardOutput $out -RedirectStandardError (Join-Path $env:RUNNER_TEMP "err.txt")
+            Get-Content $out; Get-Content (Join-Path $env:RUNNER_TEMP "err.txt")
+            if ($p.ExitCode -ne 0) { throw "lv-studio $argList exited with $($p.ExitCode)" }
+          }
+          Run "--version"
+          Run "validate examples/thermostat.lvstudio"
+          Run "export examples/thermostat.lvstudio -o $env:RUNNER_TEMP\out"
+          Run "render examples/thermostat.lvstudio -o $env:RUNNER_TEMP\render"
+          if (-not (Test-Path "$env:RUNNER_TEMP\render\home.png")) { throw "render produced no image" }
+      - name: Installer
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          New-Item -ItemType Directory -Force dist | Out-Null
+          & "C:\Program Files (x86)\NSIS\makensis.exe" /DVERSION=${{ steps.v.outputs.version }} "/DBINARY=$PWD\target\release\lv-studio.exe" "/DOUTFILE=$PWD\dist\LV-Studio-Windows-x64-setup.exe" packaging\windows\installer.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed" }
+      - name: Check the installer (silent install, run, uninstall)
+        shell: pwsh
+        run: |
+          Start-Process -FilePath "dist\LV-Studio-Windows-x64-setup.exe" -ArgumentList "/S" -Wait
+          $dir = Join-Path $env:LOCALAPPDATA "Programs\LV Studio"
+          Get-ChildItem $dir
+          $out = Join-Path $env:RUNNER_TEMP "v.txt"
+          Start-Process -FilePath "$dir\lv-studio.exe" -ArgumentList "--version" -Wait -NoNewWindow -RedirectStandardOutput $out
+          Get-Content $out
+          Start-Process -FilePath "$dir\Uninstall.exe" -ArgumentList "/S" -Wait
+          Start-Sleep -Seconds 3
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "LV Studio ${GITHUB_REF_NAME#v}" \
+            --notes-file .github/release-notes.md

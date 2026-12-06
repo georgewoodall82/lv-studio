@@ -75,11 +75,17 @@ impl Sim {
             inner.live = false;
         }
         inner.link = None;
-        let mut child = Proc::new(&inner.exe)
-            .args(&inner.args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
+        let mut cmd = Proc::new(&inner.exe);
+        cmd.args(&inner.args).stdin(Stdio::piped()).stdout(Stdio::piped());
+        // the GUI build has no console to inherit on Windows, and the worker must not open a window
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.stderr(Stdio::null()).creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        }
+        #[cfg(not(windows))]
+        cmd.stderr(Stdio::inherit());
+        let mut child = cmd
             .spawn()
             .map_err(|e| format!("could not start the LVGL runtime ({}): {e}", inner.exe.display()))?;
         let stdin = child.stdin.take().unwrap();
