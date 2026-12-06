@@ -101,6 +101,9 @@ impl App {
             Some("components") => self.ui.left_tab = LeftTab::Components,
             _ => {}
         }
+        if let Some(n) = var("LVS_ANIM") {
+            self.ui.selected_anim = Some(n);
+        }
         if var("LVS_CENTER").as_deref() == Some("code") {
             self.ui.center_tab = CenterTab::Code;
         }

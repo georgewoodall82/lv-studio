@@ -533,6 +533,9 @@ fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
                 let st = &mut cx.s.project.animations[idx].steps[si];
                 ui.horizontal(|ui| {
                     ui.label(theme::muted(ui, format!("Step {}", si + 1)));
+                    if !st.target.is_empty() {
+                        ui.label(theme::faint(ui, format!("· {}", st.target)).size(11.0));
+                    }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if theme::tiny_icon(ui, icons::X, "Remove step", p.text_faint).clicked() {
                             remove = Some(si);
@@ -546,19 +549,26 @@ fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
                         st.prop = s;
                     }
                 });
+                let (u, shown) = anim_unit(&st.prop);
                 fields::row(ui, "From → To", |ui| {
                     ui.horizontal(|ui| {
-                        let w = (ui.available_width() - 8.0) / 2.0;
-                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.from));
-                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.to));
+                        ui.spacing_mut().item_spacing.x = 4.0;
+                        let w = (ui.available_width() - 4.0 * 2.0 - 12.0) / 2.0;
+                        unit_drag(ui, w, &mut st.from, &u);
+                        ui.label(theme::faint(ui, "→"));
+                        unit_drag(ui, w, &mut st.to, &u);
                     });
                 });
-                fields::row(ui, "Time / delay", |ui| {
-                    ui.horizontal(|ui| {
-                        let w = (ui.available_width() - 8.0) / 2.0;
-                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.duration).suffix(" ms").speed(10.0));
-                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.delay).suffix(" ms").speed(10.0));
-                    });
+                if let Some(t) = shown {
+                    crate::fields::hint(ui, theme::faint(ui, t).size(11.0));
+                }
+                fields::row(ui, "Duration", |ui| {
+                    let w = (ui.available_width() - 2.0).max(40.0);
+                    ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.duration).suffix(" ms").speed(10.0).range(0..=600_000));
+                });
+                fields::row(ui, "Delay", |ui| {
+                    let w = (ui.available_width() - 2.0).max(40.0);
+                    ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.delay).suffix(" ms").speed(10.0).range(0..=600_000));
                 });
                 fields::row(ui, "Easing", |ui| {
                     let mut s = st.easing.clone();
@@ -566,13 +576,40 @@ fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
                         st.easing = s;
                     }
                 });
-                fields::row(ui, "Repeat / back", |ui| {
-                    ui.horizontal(|ui| {
-                        let w = (ui.available_width() - 8.0) / 2.0;
-                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.repeat).range(-1..=1000)).on_hover_text("0 = once, -1 = forever");
-                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.playback).suffix(" ms").speed(10.0)).on_hover_text("Reverse duration, 0 = no playback");
+                // repeat: 0 = once, -1 = forever, n = play n times
+                fields::row(ui, "Repeat", |ui| {
+                    let w = (ui.available_width() - 2.0).max(40.0);
+                    let label = if st.repeat < 0 { "Forever" } else if st.repeat == 0 { "Once" } else { "A set number of times" };
+                    egui::ComboBox::from_id_salt(fields::sid(&("anim-r", idx, si))).width(w - 4.0).truncate().selected_text(label).show_ui(ui, |ui| {
+                        if ui.selectable_label(st.repeat == 0, "Once").clicked() {
+                            st.repeat = 0;
+                        }
+                        if ui.selectable_label(st.repeat < 0, "Forever").clicked() {
+                            st.repeat = -1;
+                        }
+                        if ui.selectable_label(st.repeat > 0, "A set number of times").clicked() && st.repeat <= 0 {
+                            st.repeat = 2;
+                        }
                     });
                 });
+                if st.repeat > 0 {
+                    fields::row(ui, "Play", |ui| {
+                        let w = (ui.available_width() - 2.0).max(40.0);
+                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.repeat).suffix(" times").range(1..=1000));
+                    });
+                }
+                fields::row(ui, "Reverse", |ui| {
+                    let mut on = st.playback > 0;
+                    if ui.checkbox(&mut on, "Then play back").changed() {
+                        st.playback = if on { st.duration.max(1) } else { 0 };
+                    }
+                });
+                if st.playback > 0 {
+                    fields::row(ui, "Back time", |ui| {
+                        let w = (ui.available_width() - 2.0).max(40.0);
+                        ui.add_sized([w, 22.0], egui::DragValue::new(&mut st.playback).suffix(" ms").speed(10.0).range(1..=600_000));
+                    });
+                }
             });
             ui.add_space(3.0);
         }
@@ -585,6 +622,38 @@ fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
         }
     });
     ui.add_space(6.0);
+}
+
+/// How an animation property's raw integer is shown to the user: `display = raw * factor`.
+struct AnimUnit {
+    factor: f64,
+    suffix: &'static str,
+    min: f64,
+    max: f64,
+    speed: f64,
+}
+
+/// Unit for an animation property plus an optional note explaining the unit.
+fn anim_unit(prop: &str) -> (AnimUnit, Option<&'static str>) {
+    match prop {
+        "opacity" => (AnimUnit { factor: 100.0 / 255.0, suffix: " %", min: 0.0, max: 100.0, speed: 0.5 }, None),
+        "rotation" => (AnimUnit { factor: 0.1, suffix: "°", min: -3600.0, max: 3600.0, speed: 1.0 }, None),
+        "scale" => (AnimUnit { factor: 100.0 / 256.0, suffix: " %", min: 0.0, max: 1000.0, speed: 1.0 }, None),
+        "value" => (AnimUnit { factor: 1.0, suffix: "", min: -100_000.0, max: 100_000.0, speed: 0.5 }, Some("Uses the widget's own value range.")),
+        _ => (AnimUnit { factor: 1.0, suffix: " px", min: -10_000.0, max: 10_000.0, speed: 0.5 }, None),
+    }
+}
+
+/// Drag field that edits a raw integer through a unit conversion. The raw value is only rewritten on change.
+fn unit_drag(ui: &mut Ui, w: f32, raw: &mut i64, u: &AnimUnit) -> bool {
+    let mut d = *raw as f64 * u.factor;
+    let r = ui.add_sized([w.max(30.0), 22.0], egui::DragValue::new(&mut d).suffix(u.suffix).range(u.min..=u.max).max_decimals(0).speed(u.speed));
+    if r.changed() {
+        *raw = (d / u.factor).round() as i64;
+        true
+    } else {
+        false
+    }
 }
 
 pub fn rename_variable_refs(p: &mut Project, old: &str, new: &str) {

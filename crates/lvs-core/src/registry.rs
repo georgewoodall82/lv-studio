@@ -195,8 +195,8 @@ pub static ENUMS: &[EnumDef] = &[
         ("overshoot", "Overshoot"), ("bounce", "Bounce"), ("step", "Step"),
     ]),
     enum_def!("anim_prop", "", [
-        ("x", "X"), ("y", "Y"), ("width", "Width"), ("height", "Height"), ("opacity", "Opacity"),
-        ("rotation", "Rotation (0.1°)"), ("scale", "Scale (256 = 100%)"), ("value", "Value (arc / slider / bar)"),
+        ("x", "X position"), ("y", "Y position"), ("width", "Width"), ("height", "Height"), ("opacity", "Opacity"),
+        ("rotation", "Rotation"), ("scale", "Scale"), ("value", "Value (arc / slider / bar)"),
     ]),
     enum_def!("state", "LV_STATE_", [
         ("default", "Default"), ("checked", "Checked"), ("focused", "Focused"), ("focus_key", "Focus (key)"),
