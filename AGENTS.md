@@ -94,6 +94,15 @@ For canvas interaction bugs, prefer a unit test on the pure helper (see `in_mult
 - **Test fixtures:** `core.rs` has `c_of(project, file)` and `file_of(project, path)` helpers to read a generated file; use the printer/example index that actually contains the feature (not every example has a chart or screen-load animation).
 - The first `cargo build` after touching `lvgl-sys`/`lv_conf.h` rebuilds LVGL: avoid editing those needlessly.
 
+## Releases and platforms
+
+- **Installers** come from `.github/workflows/release.yml` (native runners: Ubuntu 22.04, `macos-latest` for arm64 and a cross-built x86_64, `windows-latest`). Pushing a tag `vX.Y.Z` (must equal the workspace `version`) builds everything, smoke-tests it and publishes the GitHub release; *Actions > Release > Run workflow* builds without releasing, and its `only` input limits it to one platform when debugging. Asset names are fixed (`LV-Studio-Windows-x64-setup.exe`, `LV-Studio-macOS-{arm64,x86_64}.dmg`, `LV-Studio-x86_64.AppImage`, `lv-studio-linux-x86_64.{deb,rpm}`): the README and website link to `releases/latest/download/<name>`, so do not rename them.
+- Packaging lives in `packaging/` (`linux/build-packages.sh`, `macos/build-dmg.sh`, `windows/installer.nsi`, `icons/`). The deb/rpm/AppImage script runs locally; the others need their own OS. See `docs/BUILDING.md`.
+- The macOS app is only ad-hoc signed and the Windows installer is unsigned: the docs tell users how to get past Gatekeeper / SmartScreen. Keep that text in sync if signing is ever added.
+- **Windows gotchas (already hit):** the executable uses the GUI subsystem, so `winconsole::attach()` reconnects stdout/stderr to the parent terminal and the worker is spawned with `CREATE_NO_WINDOW`. Do not `canonicalize()` paths handed to the C compiler (`\\?\` verbatim paths break `cl.exe`). C enums are `i32` with MSVC but `u32` with gcc/clang, so cast LVGL enum arguments through the bindgen typedefs (`lv::lv_obj_flag_t`, `lv::lv_state_t`, `lv::lv_style_selector_t`), never `as u32`. `lv_conf.h` must not define the deprecated `LV_COLOR_DEPTH` (LVGL 9.6 then emits a `#warning`, a hard error for MSVC). The release build links the C runtime statically (`-C target-feature=+crt-static`).
+- Only Linux was available while developing; CI proves that Windows and macOS compile, run the command line (`validate`, `export`, `render`) and install. The graphical editor on those systems has not been tried by a person.
+- `site/` is deployed by `.github/workflows/pages.yml` on pushes that touch `site/**`.
+
 ## egui 0.38 gotchas (already hit)
 
 - `App::ui(&mut self, ui, frame)` with `egui::Panel::left/right/top/bottom(..).show(ui, ..)`; menus via `egui::MenuBar`.

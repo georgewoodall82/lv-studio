@@ -61,7 +61,11 @@
   // warm the cache so switching is instant
   $$("#showTabs [data-img]").forEach(function (t) { var i = new Image(); i.src = "assets/img/" + t.getAttribute("data-img") + ".webp"; });
 
-  /* ---------- OS tabs ---------- */
+  /* ---------- OS tabs (start on the visitor's system) ---------- */
+  var ua = (navigator.userAgent || "") + " " + (navigator.platform || "");
+  var mine = /Android|iPhone|iPad/i.test(ua) ? "linux" : /Win/i.test(ua) ? "win" : /Mac/i.test(ua) ? "mac" : "linux";
+  $$("#osTabs [data-os]").forEach(function (t) { t.setAttribute("aria-selected", t.getAttribute("data-os") === mine ? "true" : "false"); });
+  $$(".panel[data-os]").forEach(function (p) { p.hidden = p.getAttribute("data-os") !== mine; });
   tabs($("#osTabs"), function (tab) {
     var os = tab.getAttribute("data-os");
     $$(".panel[data-os]").forEach(function (p) { p.hidden = p.getAttribute("data-os") !== os; });

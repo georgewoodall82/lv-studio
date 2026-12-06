@@ -29,6 +29,7 @@
 
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <defs>
+    <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12M7 10l5 5 5-5M4 21h16"/></symbol>
     <symbol id="i-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></symbol>
     <symbol id="i-github" viewBox="0 0 24 24" fill="currentColor"><path d="M12 .5A11.5 11.5 0 0 0 8.4 22.9c.6.1.8-.3.8-.6v-2c-3.2.7-3.9-1.5-3.9-1.5-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.2.1 1.8 1.2 1.8 1.2 1 1.8 2.7 1.3 3.4 1 .1-.8.4-1.3.7-1.6-2.6-.3-5.3-1.3-5.3-5.7 0-1.3.5-2.3 1.2-3.1-.1-.3-.5-1.5.1-3.1 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.8.1 3.1.7.8 1.2 1.8 1.2 3.1 0 4.4-2.7 5.4-5.3 5.7.4.4.8 1.100.8 2.200v3.300c0 .3.2.7.8.6A11.500 11.500 0 0 0 12 .5Z"/></symbol>
@@ -278,62 +279,45 @@
   <div class="wrap">
     <div class="sec-head rv">
       <div class="eyebrow">Install</div>
-      <h2>Build it in a few minutes.</h2>
-      <p>LV Studio is built from source with Rust. LVGL is vendored and compiled by the build, so there is nothing else to install. You need Git, a Rust toolchain, a C compiler and libclang.</p>
+      <h2>Download, open, design.</h2>
+      <p>Installers for Windows, macOS and Linux, built from the same source on every release. LV Studio is free and open source, and LVGL is bundled, so there is nothing else to set up.</p>
     </div>
     <div class="install-grid">
       <div class="rv">
         <div class="os-tabs" role="tablist" aria-label="Operating system" id="osTabs">
-          <button role="tab" aria-selected="true" data-os="linux"><svg><use href="#i-linux"/></svg>Linux</button>
-          <button role="tab" aria-selected="false" data-os="mac"><svg><use href="#i-apple"/></svg>macOS</button>
           <button role="tab" aria-selected="false" data-os="win"><svg><use href="#i-windows"/></svg>Windows</button>
-        </div>
-
-        <div class="panel steps" data-os="linux">
-          <div class="step"><div><h3>Install Rust</h3><p>Skip this if you already have a recent stable toolchain.</p>
-            <div class="cmd"><pre><code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
-          <div class="step"><div><h3>Install build packages</h3><p>Pick your distribution.</p>
-            <div class="cmd" style="margin-bottom:10px"><pre><code># Debian / Ubuntu
-sudo apt install git build-essential pkg-config libclang-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
-            <div class="cmd" style="margin-bottom:10px"><pre><code># Fedora
-sudo dnf install git gcc clang-devel libxkbcommon-devel wayland-devel mesa-libGL-devel libX11-devel libXcursor-devel libXi-devel libXrandr-devel</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
-            <div class="cmd"><pre><code># Arch
-sudo pacman -S git base-devel clang libxkbcommon wayland libx11 libxcursor libxi libxrandr</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
-          <div class="step"><div><h3>Build and install</h3><p>The first build takes a few minutes while LVGL compiles.</p>
-            <div class="cmd"><pre><code>git clone https://github.com/georgewoodall82/lv-studio.git
-cd lv-studio
-cargo install --path crates/lv-studio --locked
-lv-studio</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
-        </div>
-
-        <div class="panel steps" data-os="mac" hidden>
-          <div class="step"><div><h3>Install the compiler tools</h3><p>This provides the C compiler and libclang.</p>
-            <div class="cmd"><pre><code>xcode-select --install</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
-          <div class="step"><div><h3>Install Rust</h3>
-            <div class="cmd"><pre><code>curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
-          <div class="step"><div><h3>Build and install</h3><p>Open a new terminal first so Rust is on your PATH.</p>
-            <div class="cmd"><pre><code>git clone https://github.com/georgewoodall82/lv-studio.git
-cd lv-studio
-cargo install --path crates/lv-studio --locked
-lv-studio</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <button role="tab" aria-selected="false" data-os="mac"><svg><use href="#i-apple"/></svg>macOS</button>
+          <button role="tab" aria-selected="true" data-os="linux"><svg><use href="#i-linux"/></svg>Linux</button>
         </div>
 
         <div class="panel steps" data-os="win" hidden>
-          <div class="step"><div><h3>Install the toolchain</h3><p>In PowerShell: Rust, the Visual Studio C++ build tools, LLVM (for libclang) and Git.</p>
-            <div class="cmd"><pre><code>winget install Rustlang.Rustup
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-winget install LLVM.LLVM
-winget install Git.Git</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
-          <div class="step"><div><h3>Point bindgen at libclang</h3><p>Then open a new terminal so the variable is picked up.</p>
-            <div class="cmd"><pre><code>[Environment]::SetEnvironmentVariable("LIBCLANG_PATH", "C:\Program Files\LLVM\bin", "User")</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
-          <div class="step"><div><h3>Build and install</h3>
-            <div class="cmd"><pre><code>git clone https://github.com/georgewoodall82/lv-studio.git
-cd lv-studio
-cargo install --path crates/lv-studio --locked
-lv-studio</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="dl-row"><a class="btn primary dl" href="https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-Windows-x64-setup.exe"><svg><use href="#i-download"/></svg><span>Download for Windows<small>Installer · 64-bit · Windows 10 and 11</small></span></a></div>
+          <div class="step"><div><h3>Run the setup program</h3><p>It installs for your user only, so no administrator rights are needed. You get a Start menu entry, and <code>.lvstudio</code> files open in LV Studio.</p></div></div>
+          <div class="step"><div><h3>If Windows warns you</h3><p>The installer is not code-signed yet, so SmartScreen may say <b>“Windows protected your PC”</b>. Click <b>More info</b>, then <b>Run anyway</b>.</p></div></div>
+          <div class="step"><div><h3>Start LV Studio</h3><p>From the Start menu. The command line tool is the same program: <code>"%LOCALAPPDATA%\Programs\LV Studio\lv-studio.exe" export …</code></p></div></div>
         </div>
 
-        <div class="callout"><svg><use href="#i-info"/></svg><div><b>Platform status.</b> LV Studio is developed and tested on Linux. The Windows and macOS steps are what the build needs on paper, but they have not been verified on those systems yet. If something fails there, please <a href="https://github.com/georgewoodall82/lv-studio/issues" style="text-decoration:underline">open an issue</a> with the error output.</div></div>
+        <div class="panel steps" data-os="mac" hidden>
+          <div class="dl-row"><a class="btn primary dl" href="https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-macOS-arm64.dmg"><svg><use href="#i-download"/></svg><span>Apple silicon<small>M1 and later · .dmg</small></span></a><a class="btn dl" href="https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-macOS-x86_64.dmg"><svg><use href="#i-download"/></svg><span>Intel<small>Intel Macs · .dmg</small></span></a></div>
+          <p class="hint">Not sure which one you have? Apple menu ▸ About This Mac: a chip named “Apple M…” means Apple silicon.</p>
+          <div class="step"><div><h3>Drag it to Applications</h3><p>Open the disk image and drag <b>LV Studio</b> onto the <b>Applications</b> folder.</p></div></div>
+          <div class="step"><div><h3>Open it the first time</h3><p>The app is not signed with an Apple developer certificate, so macOS says it cannot check it for malicious software. Right-click the app, choose <b>Open</b>, then <b>Open</b> again. Or use <b>System Settings ▸ Privacy &amp; Security ▸ Open Anyway</b>. From a terminal:</p>
+            <div class="cmd"><pre><code>xattr -dr com.apple.quarantine "/Applications/LV Studio.app"</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+        </div>
+
+        <div class="panel steps alt" data-os="linux">
+          <div class="dl-row"><a class="btn primary dl" href="https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-x86_64.AppImage"><svg><use href="#i-download"/></svg><span>AppImage<small>Any distribution</small></span></a><a class="btn dl" href="https://github.com/georgewoodall82/lv-studio/releases/latest/download/lv-studio-linux-x86_64.deb"><svg><use href="#i-download"/></svg><span>.deb<small>Debian · Ubuntu · Mint</small></span></a><a class="btn dl" href="https://github.com/georgewoodall82/lv-studio/releases/latest/download/lv-studio-linux-x86_64.rpm"><svg><use href="#i-download"/></svg><span>.rpm<small>Fedora · RHEL · openSUSE</small></span></a></div>
+          <div class="step"><div><h3>AppImage</h3><p>Nothing to install. On Ubuntu 22.04 and newer, AppImages need <code>libfuse2</code>.</p>
+            <div class="cmd"><pre><code>chmod +x LV-Studio-x86_64.AppImage
+./LV-Studio-x86_64.AppImage</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="step"><div><h3>Debian, Ubuntu, Mint</h3>
+            <div class="cmd"><pre><code>sudo apt install ./lv-studio-linux-x86_64.deb</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <div class="step"><div><h3>Fedora, RHEL, openSUSE</h3>
+            <div class="cmd"><pre><code>sudo dnf install ./lv-studio-linux-x86_64.rpm</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div></div></div>
+          <p class="hint">Built on Ubuntu 22.04, so it needs glibc 2.35 or newer. The deb and rpm add a launcher, an icon and the <code>lv-studio</code> command.</p>
+        </div>
+
+        <div class="callout"><svg><use href="#i-info"/></svg><div><b>Platform status.</b> LV Studio is developed and tested on Linux. The Windows and macOS builds are compiled and smoke-tested on every release (command line export and render), but they have had little testing with the graphical editor on real machines. If something misbehaves, please <a href="https://github.com/georgewoodall82/lv-studio/issues" style="text-decoration:underline">open an issue</a>.</div></div>
       </div>
 
       <aside class="aside-card rv">
@@ -343,11 +327,15 @@ lv-studio</code></pre><button class="copy" aria-label="Copy command"><svg><use h
           <li><code>printer.lvstudio</code> the Forge X1 touch UI, five screens, 800 × 480</li>
           <li><code>widget-gallery.lvstudio</code> every widget on four screens</li>
         </ul>
-        <div class="cmd"><pre><code>lv-studio examples/printer.lvstudio</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
+        <p style="font-size:15px;color:var(--text-dim);margin:0">They are on the welcome screen when you start LV Studio, and in the <a href="https://github.com/georgewoodall82/lv-studio/tree/main/examples" style="text-decoration:underline">repository</a>.</p>
         <h3 style="margin-top:26px">Command line</h3>
         <div class="cmd"><pre><code>lv-studio export PROJECT -o ui/
 lv-studio render PROJECT -o home.png --scale 2
 lv-studio validate PROJECT</code></pre><button class="copy" aria-label="Copy command"><svg><use href="#i-copy"/></svg></button></div>
+        <h3 style="margin-top:26px">Build from source</h3>
+        <p style="font-size:15px;color:var(--text-dim);margin:0 0 12px">Want to hack on it, or run an unreleased version? You need Rust, a C compiler and libclang.</p>
+        <a class="btn sm" href="https://github.com/georgewoodall82/lv-studio/blob/main/docs/BUILDING.md"><svg><use href="#i-code"/></svg>Build instructions</a>
+        <p class="note" style="margin-top:18px">Checksums are attached to each <a href="https://github.com/georgewoodall82/lv-studio/releases/latest" style="text-decoration:underline">release</a> as <code>SHA256SUMS.txt</code>.</p>
       </aside>
     </div>
 
@@ -372,6 +360,7 @@ lv-studio validate PROJECT</code></pre><button class="copy" aria-label="Copy com
     <div class="foot-cols">
       <div><h4>Project</h4><ul>
         <li><a href="https://github.com/georgewoodall82/lv-studio">Source on GitHub</a></li>
+        <li><a href="https://github.com/georgewoodall82/lv-studio/releases/latest">Latest release</a></li>
         <li><a href="https://github.com/georgewoodall82/lv-studio/issues">Issues</a></li>
         <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/LICENSE">MIT license</a></li>
       </ul></div>
@@ -379,6 +368,7 @@ lv-studio validate PROJECT</code></pre><button class="copy" aria-label="Copy com
         <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/README.md">README</a></li>
         <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/docs/MCP.md">MCP reference</a></li>
         <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/docs/PROJECT_FORMAT.md">Project format</a></li>
+        <li><a href="https://github.com/georgewoodall82/lv-studio/blob/main/docs/BUILDING.md">Building from source</a></li>
       </ul></div>
       <div><h4>Credits</h4><ul>
         <li><a href="https://lvgl.io">LVGL</a></li>

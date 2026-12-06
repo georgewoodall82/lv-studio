@@ -41,70 +41,57 @@ alternative built around one idea: **the preview must never lie**.
 
 ## Install
 
-LV Studio is built from source with Rust; there is nothing else to install, because LVGL is vendored and compiled
-by the build. The first build takes a few minutes. You need three things on every platform: a **Rust toolchain**, a
-**C compiler**, and **libclang** (used by `bindgen`).
+Download the installer for your system from the [latest release](https://github.com/georgewoodall82/lv-studio/releases/latest).
+
+| System | Download |
+|---|---|
+| **Windows** 10/11 (64-bit) | [`LV-Studio-Windows-x64-setup.exe`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-Windows-x64-setup.exe) |
+| **macOS** Apple silicon (M1 and later) | [`LV-Studio-macOS-arm64.dmg`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-macOS-arm64.dmg) |
+| **macOS** Intel | [`LV-Studio-macOS-x86_64.dmg`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-macOS-x86_64.dmg) |
+| **Linux** any distribution | [`LV-Studio-x86_64.AppImage`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/LV-Studio-x86_64.AppImage) |
+| **Linux** Debian, Ubuntu, Mint | [`lv-studio-linux-x86_64.deb`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/lv-studio-linux-x86_64.deb) |
+| **Linux** Fedora, RHEL, openSUSE | [`lv-studio-linux-x86_64.rpm`](https://github.com/georgewoodall82/lv-studio/releases/latest/download/lv-studio-linux-x86_64.rpm) |
+
+### Windows
+
+Run the setup program. It installs for your user only (no administrator rights), adds a Start menu entry and opens
+`.lvstudio` files. The installer is not code-signed, so Windows SmartScreen may say *"Windows protected your PC"*:
+click **More info**, then **Run anyway**.
+
+### macOS
+
+Open the disk image and drag **LV Studio** onto **Applications**. The app is not signed with an Apple developer
+certificate, so the first launch is blocked with a message that Apple cannot check it. To open it anyway, either
+right-click the app and choose **Open** (then **Open** again), or go to **System Settings ▸ Privacy & Security** and
+click **Open Anyway**. From a terminal: `xattr -dr com.apple.quarantine "/Applications/LV Studio.app"`.
 
 ### Linux
 
 ```bash
-# Rust (any distro)
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
+# AppImage: runs anywhere, nothing to install (Ubuntu 22.04+ needs libfuse2: sudo apt install libfuse2)
+chmod +x LV-Studio-x86_64.AppImage && ./LV-Studio-x86_64.AppImage
 
-# Debian / Ubuntu
-sudo apt install build-essential pkg-config libclang-dev libxkbcommon-dev libwayland-dev libgl1-mesa-dev libx11-dev libxcursor-dev libxi-dev libxrandr-dev
-# Fedora
-sudo dnf install gcc clang-devel libxkbcommon-devel wayland-devel mesa-libGL-devel libX11-devel libXcursor-devel libXi-devel libXrandr-devel
-# Arch
-sudo pacman -S base-devel clang libxkbcommon wayland libx11 libxcursor libxi libxrandr
+# Debian / Ubuntu / Mint
+sudo apt install ./lv-studio-linux-x86_64.deb
+
+# Fedora / RHEL / openSUSE
+sudo dnf install ./lv-studio-linux-x86_64.rpm
 ```
 
-### macOS
+The packages are built on Ubuntu 22.04 and need glibc 2.35 or newer. Your distribution's `.desktop` launcher, icon and
+`.lvstudio` file association are installed with the deb and rpm.
 
-```bash
-xcode-select --install                 # compiler + libclang
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-```
+> **Platform status:** developed and tested on Linux. The Windows and macOS builds are compiled and smoke-tested on
+> every release (command line export and render), but they have had little testing with the graphical editor on real
+> machines. Please open an issue for anything that misbehaves.
 
-### Windows
-
-In PowerShell:
-
-```powershell
-winget install Rustlang.Rustup                       # Rust (MSVC toolchain)
-winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"
-winget install LLVM.LLVM                             # libclang
-[Environment]::SetEnvironmentVariable("LIBCLANG_PATH", "C:\Program Files\LLVM\bin", "User")
-```
-
-Open a new terminal afterwards so the environment variable is picked up.
-
-### Build and run
-
-```bash
-git clone https://github.com/georgewoodall82/lv-studio.git
-cd lv-studio
-cargo install --path crates/lv-studio --locked    # installs `lv-studio` into ~/.cargo/bin (Windows: %USERPROFILE%\.cargo\bin)
-lv-studio                                         # open the editor
-```
-
-Or run it straight from the checkout without installing:
-
-```bash
-cargo run --release                                      # open the editor
-cargo run --release -- examples/thermostat.lvstudio      # multi-screen dark UI with bindings & animation
-cargo run --release -- examples/printer.lvstudio         # 3D printer touch UI: 5 screens, 800 × 480
-cargo run --release -- examples/widget-gallery.lvstudio  # every widget on four screens
-```
-
-The editor is an [egui](https://github.com/emilk/egui) app (X11 or Wayland on Linux). The command line and the MCP
-server also run headless. LVGL v9.6.0 (MIT) lives in `third_party/lvgl`, so no system LVGL is needed.
-
-> **Platform status:** developed and tested on Linux. The Windows and macOS steps above are what the build needs on
-> paper, but they have not been verified on those systems yet. If something fails there, please open an issue with
-> the error output.
+**Building from source** (to hack on LV Studio or run an unreleased version): see [docs/BUILDING.md](docs/BUILDING.md).
 
 ### Command line
+
+The same program is the command line tool. With the deb/rpm or a source build it is on your `PATH` as `lv-studio`; with the AppImage run
+`./LV-Studio-x86_64.AppImage export ...`; on macOS it is `"/Applications/LV Studio.app/Contents/MacOS/lv-studio"`; on Windows it is
+`"$env:LOCALAPPDATA\Programs\LV Studio\lv-studio.exe"`.
 
 ```bash
 lv-studio                                    # editor
@@ -177,7 +164,7 @@ The project file is plain JSON, see [docs/PROJECT_FORMAT.md](docs/PROJECT_FORMAT
 ## Tests
 
 ```bash
-cargo test --workspace -- --test-threads=1
+cargo test --workspace -- --test-threads=1    # more in docs/BUILDING.md
 ```
 
 includes end-to-end checks that every widget renders without LVGL errors, that every call the generator can emit exists
@@ -188,7 +175,7 @@ change state and navigate, and a scripted MCP session.
 
 LV Studio is young. It covers the day-to-day LVGL design workflow end to end, but a few things are not there yet:
 LVGL's `menu`, `win`, `span`, `canvas`, `animimg` and `imagebutton` widgets, styling of sub-objects such as the drop-down
-list popup, translations and MicroPython output. Windows and macOS builds have not been verified yet. Issues and pull
+list popup, translations and MicroPython output. The Windows and macOS builds have had little testing with the graphical editor so far. Issues and pull
 requests are welcome.
 
 ## License
