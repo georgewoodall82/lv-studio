@@ -7,7 +7,9 @@
 #include "board_pins.h"
 #include "lgfx_config.h"
 
-// Rows of pixels LVGL draws at a time. Two buffers of this size are kept in PSRAM.
+// Rows of pixels LVGL draws at a time. The drawing buffer is kept in the chip's fast internal memory: the screen's frame
+// buffer is in PSRAM and is read out constantly, and if LVGL drew in PSRAM as well the picture would jitter sideways
+// whenever something changes. If there is not enough internal memory the number of rows is halved until it fits.
 #define LVGL_BUFFER_ROWS 40
 
 static LGFX gfx;
@@ -38,16 +40,23 @@ void display_init()
 
     lv_display_t *disp = lv_display_create(DISPLAY_WIDTH, DISPLAY_HEIGHT);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
-    size_t buf_size = DISPLAY_WIDTH * LVGL_BUFFER_ROWS * 2;
-    void *buf1 = heap_caps_malloc(buf_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    void *buf2 = heap_caps_malloc(buf_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    if (!buf1 || !buf2) {
-        Serial.println("Not enough PSRAM for the drawing buffers. In the Arduino IDE set Tools > PSRAM to the setting in the README.");
+    uint32_t rows = LVGL_BUFFER_ROWS;
+    size_t buf_size = 0;
+    void *buf = NULL;
+    while (rows >= 4 && !buf) {
+        buf_size = DISPLAY_WIDTH * rows * 2;
+        buf = heap_caps_malloc(buf_size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+        if (!buf) {
+            rows /= 2;
+        }
+    }
+    if (!buf) {
+        Serial.println("Not enough memory for the drawing buffer. Lower LVGL_BUFFER_ROWS in display.cpp.");
         while (true) {
             delay(1000);
         }
     }
-    lv_display_set_buffers(disp, buf1, buf2, buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
+    lv_display_set_buffers(disp, buf, NULL, buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(disp, flush_cb);
 
     touch_add();

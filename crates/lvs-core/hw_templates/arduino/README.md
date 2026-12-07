@@ -67,7 +67,7 @@ calls: the screen only updates while `loop()` keeps running. Backlight: `display
 | "Not enough PSRAM" in the Serial Monitor | Set *Tools > PSRAM* as in the table above and upload again. |
 | Upload fails or "Failed to connect" | Hold **BOOT**, press **RESET**, release **BOOT**, then upload again. Check the port. |
 | Black screen, nothing happens | Check the Tools settings above and the board notes (hardware revision). Read the Serial Monitor. |
-| The screen flickers or shimmers | Lower the pixel clock in `{{PINS_FILE}}`. |
+| The screen flickers, shimmers or jumps sideways when it changes | Lower the pixel clock in `{{PINS_FILE}}` (try 8 MHz). Check the Tools settings above, especially PSRAM, *Flash Mode* and *CPU Frequency*. |
 | Touch does not respond | Check the touch settings in `{{PINS_FILE}}` and the Serial Monitor. |
 
 ## More
