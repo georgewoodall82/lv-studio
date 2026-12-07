@@ -19,6 +19,8 @@ pub struct Settings {
     pub left_width: f32,
     pub right_width: f32,
     pub autosave_secs: u32,
+    /// Parent folder of the last starter project (ESP-IDF / Arduino) that was created.
+    pub last_starter_dir: String,
 }
 
 impl Default for Settings {
@@ -36,6 +38,7 @@ impl Default for Settings {
             left_width: 270.0,
             right_width: 330.0,
             autosave_secs: 60,
+            last_starter_dir: String::new(),
         }
     }
 }

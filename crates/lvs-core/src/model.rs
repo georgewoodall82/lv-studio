@@ -126,6 +126,9 @@ pub struct Display {
     pub color_format: String,
     #[serde(default)]
     pub device: String,
+    /// Id of the catalog board this project was made for (`boards::BOARDS`); empty for a custom display.
+    #[serde(default)]
+    pub board: String,
 }
 fn default_dpi() -> u32 {
     130
@@ -135,7 +138,7 @@ fn default_cf() -> String {
 }
 impl Default for Display {
     fn default() -> Self {
-        Display { width: 480, height: 320, round: false, dpi: 130, color_format: "RGB565".into(), device: "Generic 480x320".into() }
+        Display { width: 480, height: 320, round: false, dpi: 130, color_format: "RGB565".into(), device: "Generic 480x320".into(), board: String::new() }
     }
 }
 

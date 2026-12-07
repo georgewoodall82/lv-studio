@@ -1,6 +1,8 @@
 //! LV Studio core: document model, LVGL knowledge base, code generation and editing operations.
 
 pub mod assets;
+pub mod board_project;
+pub mod boards;
 pub mod codegen;
 pub mod compat;
 pub mod emit;

@@ -1,0 +1,162 @@
+//! The display / board catalog shown on the "New project" screen.
+//!
+//! Adding a display: append a [`Board`] to [`BOARDS`] (and a [`Vendor`] to [`VENDORS`] when it is the first from
+//! that manufacturer), put its photo in `crates/lv-studio/assets/boards/` and register it in
+//! `crates/lv-studio/src/boardimg.rs`. Everything the dialog offers (resolution, colour format, DPI, the LVGL version
+//! the exported code targets) comes from the entry, so a new display needs no GUI code. Boards that carry a
+//! non-empty `frameworks` list can also create a ready-to-build ESP-IDF / Arduino project from the folders under
+//! `crates/lvs-core/board_templates/<board id>/<espidf|arduino>/` (see `board_project.rs`).
+
+use crate::model::{Dim, Project};
+
+/// A manufacturer, shown as a tab.
+pub struct Vendor {
+    pub id: &'static str,
+    pub name: &'static str,
+}
+
+pub const VENDORS: &[Vendor] = &[Vendor { id: "custom", name: "Custom" }, Vendor { id: "elecrow", name: "Elecrow" }];
+
+/// Which project layout a generated starter project uses.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Framework {
+    EspIdf,
+    Arduino,
+}
+
+impl Framework {
+    pub const ALL: [Framework; 2] = [Framework::EspIdf, Framework::Arduino];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Framework::EspIdf => "ESP-IDF",
+            Framework::Arduino => "Arduino",
+        }
+    }
+}
+
+/// A display or display board.
+pub struct Board {
+    /// Stable id, stored in the project file (`display.board`).
+    pub id: &'static str,
+    pub vendor: &'static str,
+    pub name: &'static str,
+    /// One or two sentences for the details panel.
+    pub summary: &'static str,
+    /// Key of the photo (see `crates/lv-studio/src/boardimg.rs`).
+    pub image: &'static str,
+    pub width: u32,
+    pub height: u32,
+    pub round: bool,
+    /// `true` for the "Custom display" entry: the user types the resolution.
+    pub custom_size: bool,
+    /// Colour formats the panel / framebuffer can use. The first one is the default.
+    pub color_formats: &'static [&'static str],
+    pub dpi: u32,
+    /// The LVGL release the exported C targets by default (the starter projects pin this release).
+    pub lvgl_version: &'static str,
+    /// Label / value pairs for the details panel.
+    pub specs: &'static [(&'static str, &'static str)],
+    pub url: &'static str,
+    /// Starter projects available for this board (each needs a template folder, a test checks).
+    pub frameworks: &'static [Framework],
+}
+
+pub const CUSTOM: &str = "custom";
+
+pub const BOARDS: &[Board] = &[
+    Board {
+        id: CUSTOM,
+        vendor: "custom",
+        name: "Custom display",
+        summary: "Any display. Type the resolution, pick a colour format and start designing.",
+        image: "custom",
+        width: 480,
+        height: 320,
+        round: false,
+        custom_size: true,
+        color_formats: &["RGB565", "RGB888", "ARGB8888"],
+        dpi: 130,
+        lvgl_version: "9.6",
+        specs: &[],
+        url: "",
+        frameworks: &[],
+    },
+    Board {
+        id: "elecrow-crowpanel-advance-7",
+        vendor: "elecrow",
+        name: "CrowPanel Advance 7.0\" HMI",
+        summary: "7-inch 800 × 480 IPS capacitive touch display with an ESP32-S3 (16 MB flash, 8 MB PSRAM).",
+        image: "elecrow-crowpanel-advance-7",
+        width: 800,
+        height: 480,
+        round: false,
+        custom_size: false,
+        color_formats: &["RGB565"],
+        dpi: 133,
+        lvgl_version: "9.1",
+        specs: &[
+            ("Display", "7.0\" IPS, 800 × 480, capacitive touch"),
+            ("Colours", "RGB565 (16-bit RGB interface)"),
+            ("Chip", "ESP32-S3-WROOM-1, 240 MHz dual core"),
+            ("Memory", "16 MB flash, 8 MB octal PSRAM"),
+            ("Revision", "V1.3 to V1.5 (printed on the back)"),
+            ("Starter", "ESP-IDF and Arduino projects"),
+        ],
+        url: "https://www.elecrow.com/crowpanel-advance-7-hmi-esp32-ai-display-800x480-ai-ips-touch-screen.html",
+        frameworks: &[Framework::EspIdf, Framework::Arduino],
+    },
+];
+
+pub fn vendor(id: &str) -> Option<&'static Vendor> {
+    VENDORS.iter().find(|v| v.id == id)
+}
+
+pub fn board(id: &str) -> Option<&'static Board> {
+    BOARDS.iter().find(|b| b.id == id)
+}
+
+pub fn boards_of(vendor: &str) -> impl Iterator<Item = &'static Board> + '_ {
+    BOARDS.iter().filter(move |b| b.vendor == vendor)
+}
+
+/// Boards that can create a starter project.
+pub fn with_templates() -> impl Iterator<Item = &'static Board> {
+    BOARDS.iter().filter(|b| !b.frameworks.is_empty())
+}
+
+/// What the user can adjust on the "New project" screen. Starts from [`Choices::for_board`].
+#[derive(Clone, PartialEq, Debug)]
+pub struct Choices {
+    pub width: u32,
+    pub height: u32,
+    pub round: bool,
+    pub color_format: String,
+    pub dpi: u32,
+}
+
+impl Choices {
+    /// The best defaults for a board.
+    pub fn for_board(b: &Board) -> Choices {
+        Choices { width: b.width, height: b.height, round: b.round, color_format: b.color_formats[0].to_string(), dpi: b.dpi }
+    }
+}
+
+/// Apply a board and the user's choices to a project: display settings, screen sizes, export target version.
+pub fn apply_board(p: &mut Project, b: &Board, c: &Choices) {
+    let (w, h) = if b.custom_size { (c.width.clamp(16, 4096), c.height.clamp(16, 4096)) } else { (b.width, b.height) };
+    p.display.width = w;
+    p.display.height = h;
+    p.display.round = c.round;
+    p.display.color_format = c.color_format.clone();
+    p.display.dpi = c.dpi.clamp(40, 600);
+    p.display.board = if b.custom_size { String::new() } else { b.id.to_string() };
+    p.display.device = if b.custom_size { format!("Custom {w}x{h}") } else { b.name.to_string() };
+    if !b.custom_size {
+        p.export.lvgl_version = b.lvgl_version.to_string();
+    }
+    for s in p.screens.iter_mut() {
+        s.w = Dim::Px(w as i32);
+        s.h = Dim::Px(h as i32);
+    }
+}

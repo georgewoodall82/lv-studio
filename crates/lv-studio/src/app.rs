@@ -118,6 +118,12 @@ impl App {
             Some("new") => self.ui.dialog = Some(Dialog::NewProject(NewProjectForm::default())),
             Some("settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Display)),
             Some("export-settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Export)),
+            Some("starter") => self.ui.dialog = Some(Dialog::StarterProject(StarterForm {
+                framework: lvs_core::boards::Framework::EspIdf,
+                board: "elecrow-crowpanel-advance-7",
+                parent: dirs::document_dir().unwrap_or_default(),
+                prompt: true,
+            })),
             Some("shortcuts") => self.ui.dialog = Some(Dialog::Shortcuts),
             _ => {}
         }
@@ -162,20 +168,13 @@ impl App {
 }
 
 pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
-    let (w, h) = (form.width.max(16), form.height.max(16));
+    let Some(board) = lvs_core::boards::board(form.board) else { return };
+    let (w, h) = if board.custom_size { (form.choices.width.max(16), form.choices.height.max(16)) } else { (board.width, board.height) };
     let mut p = match form.template {
         1 => templates::hello(&form.name, w, h),
         2 => {
             let mut p = templates::thermostat();
             p.name = form.name.clone();
-            if (w, h) != (480, 320) {
-                p.display.width = w;
-                p.display.height = h;
-                for s in p.screens.iter_mut() {
-                    s.w = lvs_core::Dim::Px(w as i32);
-                    s.h = lvs_core::Dim::Px(h as i32);
-                }
-            }
             p
         }
         3 => {
@@ -185,13 +184,8 @@ pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
         }
         _ => templates::blank(&form.name, w, h),
     };
-    if form.template == 3 {
-        // the example is designed for its own display; keep it
-    } else if !form.custom {
-        templates::apply_device(&mut p, &templates::DEVICES[form.device]);
-    } else {
-        p.display.device = format!("Custom {w}x{h}");
-    }
+    // the examples are designed for their own display size; apply_board resizes the screens, the widgets keep their size
+    lvs_core::boards::apply_board(&mut p, board, &form.choices);
     if form.template < 2 {
         p.theme.dark = form.dark;
     }
@@ -201,6 +195,35 @@ pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
     cx.ui.view_pages.clear();
     if let Some(f) = cx.s.project.screens.first().map(|s| s.id) {
         cx.s.select(f);
+    }
+    // a board with hardware support offers a ready-to-build project
+    if !board.frameworks.is_empty() {
+        cx.ui.dialog = Some(Dialog::StarterProject(starter_form(cx, board.id, true)));
+    }
+}
+
+fn starter_form(cx: &Cx, board: &'static str, prompt: bool) -> StarterForm {
+    let last = std::path::PathBuf::from(&cx.set.last_starter_dir);
+    let parent = if !cx.set.last_starter_dir.is_empty() && last.is_dir() { last } else { dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default() };
+    let framework = lvs_core::boards::board(board).and_then(|b| lvs_core::board_project::available(b).first().copied()).unwrap_or(lvs_core::boards::Framework::EspIdf);
+    StarterForm { framework, board, parent, prompt }
+}
+
+/// Create the starter project on disk: the board support files, the project file and the exported UI.
+pub fn create_starter(cx: &mut Cx, form: &StarterForm) {
+    let Some(board) = lvs_core::boards::board(form.board) else { return };
+    match lvs_core::board_project::create_on_disk(cx.s, board, form.framework, &form.parent) {
+        Ok(c) => {
+            cx.set.add_recent(&c.project_path);
+            cx.set.last_starter_dir = form.parent.to_string_lossy().into_owned();
+            cx.ui.console.push(format!("starter · created {} project in {}", form.framework.label(), c.dir.display()));
+            cx.ui.console.push(format!("export · wrote {} files to {}", c.ui_files, c.ui_dir.display()));
+            for w in &c.warnings {
+                cx.ui.console.push(format!("export · warning: {w}"));
+            }
+            cx.toast(format!("Created the {} project in {}. Open its README.md to get started.", form.framework.label(), c.dir.display()));
+        }
+        Err(e) => cx.toast_err(e),
     }
 }
 
@@ -472,6 +495,15 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 cx.ui.dialog = Some(Dialog::NewProject(form));
             }
         }
+        Action::StarterProject => {
+            let board = {
+                let cur = lvs_core::boards::board(&cx.s.project.display.board).filter(|b| !b.frameworks.is_empty());
+                cur.or_else(|| lvs_core::boards::with_templates().next())
+            };
+            if let Some(b) = board {
+                cx.ui.dialog = Some(Dialog::StarterProject(starter_form(cx, b.id, false)));
+            }
+        }
         Action::OpenDialog => {
             if let Some(path) = rfd::FileDialog::new().add_filter("LV Studio project", &["lvstudio", "json"]).pick_file() {
                 if cx.s.dirty {
@@ -668,23 +700,7 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
 fn relocate_assets(cx: &mut Cx, new_file: &std::path::Path) {
     let Some(new_dir) = new_file.parent() else { return };
     let old_dir = cx.s.project_dir();
-    if old_dir.as_deref() == Some(new_dir) {
-        return;
-    }
-    let target_dir = new_dir.join("assets");
-    let mut failed = vec![];
-    for i in 0..cx.s.project.assets.len() {
-        let src = lvs_core::assets::resolve_path(old_dir.as_deref(), &cx.s.project.assets[i].path);
-        let Some(fname) = src.file_name().map(|f| f.to_os_string()) else { continue };
-        if src.exists() && std::fs::create_dir_all(&target_dir).is_ok() {
-            let dst = target_dir.join(&fname);
-            if dst == src || std::fs::copy(&src, &dst).is_ok() {
-                cx.s.project.assets[i].path = format!("assets/{}", fname.to_string_lossy());
-                continue;
-            }
-        }
-        failed.push(cx.s.project.assets[i].name.clone());
-    }
+    let failed = lvs_core::assets::relocate(&mut cx.s.project, old_dir.as_deref(), new_dir);
     if !failed.is_empty() {
         cx.toast_err(format!("Could not copy asset{}: {}", if failed.len() == 1 { "" } else { "s" }, failed.join(", ")));
     }
@@ -904,6 +920,10 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
             }
             if ui.button(format!("{}  Export screen as PNG…", icons::IMAGE)).clicked() {
                 cx.acts.push(Action::ExportScreenPng);
+                ui.close();
+            }
+            if ui.button(format!("{}  Create starter project…", icons::FOLDER_PLUS)).on_hover_text("An ESP-IDF or Arduino project with the display and touch working").clicked() {
+                cx.acts.push(Action::StarterProject);
                 ui.close();
             }
             ui.separator();
@@ -1266,6 +1286,7 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
         a("Open example: Widget gallery", "", Action::OpenExample(2)),
         a("Export C code…", "Ctrl+E", Action::ExportCode),
         a("Export screen as PNG…", "", Action::ExportScreenPng),
+        a("Create starter project (ESP-IDF / Arduino)…", "", Action::StarterProject),
         a("Run simulator", "F5", Action::ToggleSim),
         a("Undo", "Ctrl+Z", Action::Undo),
         a("Redo", "Ctrl+Shift+Z", Action::Redo),

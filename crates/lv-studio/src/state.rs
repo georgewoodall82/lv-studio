@@ -56,6 +56,8 @@ pub struct Toast {
 #[derive(Clone, Debug)]
 pub enum Dialog {
     NewProject(NewProjectForm),
+    /// Create a starter project (ESP-IDF / Arduino) for the current board.
+    StarterProject(StarterForm),
     ProjectSettings(SettingsTab),
     Mcp,
     Shortcuts,
@@ -80,18 +82,38 @@ pub enum Pending {
 #[derive(Clone, Debug)]
 pub struct NewProjectForm {
     pub name: String,
-    pub device: usize,
+    /// Vendor tab.
+    pub vendor: &'static str,
+    /// Selected catalog board.
+    pub board: &'static str,
+    pub choices: lvs_core::boards::Choices,
     pub template: usize,
-    pub width: u32,
-    pub height: u32,
-    pub custom: bool,
     pub dark: bool,
+}
+
+impl NewProjectForm {
+    pub fn for_board(name: &str, b: &'static lvs_core::boards::Board) -> NewProjectForm {
+        NewProjectForm { name: name.into(), vendor: b.vendor, board: b.id, choices: lvs_core::boards::Choices::for_board(b), template: 0, dark: false }
+    }
 }
 
 impl Default for NewProjectForm {
     fn default() -> Self {
-        NewProjectForm { name: "My UI".into(), device: 1, template: 0, width: 480, height: 320, custom: false, dark: false }
+        // first start on a real board: that is what most people are here for
+        let b = lvs_core::boards::with_templates().next().unwrap_or(&lvs_core::boards::BOARDS[0]);
+        NewProjectForm::for_board("My UI", b)
     }
+}
+
+/// The "create a starter project" dialog.
+#[derive(Clone, Debug)]
+pub struct StarterForm {
+    pub framework: lvs_core::boards::Framework,
+    pub board: &'static str,
+    /// Parent folder; the project gets its own sub-folder named after it.
+    pub parent: PathBuf,
+    /// `true` right after creating a project (offers "No thanks"), `false` when opened from the menu.
+    pub prompt: bool,
 }
 
 pub struct InlineEdit {
@@ -204,6 +226,7 @@ impl Default for UiState {
 #[derive(Clone, Debug)]
 pub enum Action {
     NewProject,
+    StarterProject,
     OpenDialog,
     OpenPath(PathBuf),
     OpenExample(usize),

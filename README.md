@@ -32,7 +32,8 @@ alternative built around one idea: **the preview must never lie**.
 | **Assets** | PNG/JPG/BMP/GIF/WebP → LVGL image arrays (ARGB8888, RGB565, RGB565A8, RGB888, L8, A8) or files; TTF/OTF via tiny_ttf |
 | **Simulate** | Press **F5**: the real LVGL runtime runs inside the editor — click, drag, type, switch screens, watch animations |
 | **Export** | LVGL 9 C: `ui.c/h`, one file per screen, styles, images, fonts, helpers, CMake, and a user-owned `ui_events.c` that is never overwritten |
-| **Devices** | 21 display presets (round, portrait, 7″ …) or any custom size, light/dark LVGL theme, RGB565/ARGB preview formats |
+| **Devices** | A display catalog on the *New project* screen (tabs per manufacturer; picking a display fills in resolution, colour format and pixel density), 21 generic size presets, any custom size, light/dark LVGL theme, RGB565/ARGB preview formats |
+| **Starter projects** | For supported boards: a ready-to-flash **ESP-IDF** or **Arduino** project with the screen and touch working, your UI exported into it, and a beginner README. Offered after creating a project, or any time via *File ▸ Create starter project* (`lv-studio starter`) |
 | **AI** | MCP server: 50+ tools, a design guide, prompts. Agents render screenshots, click through the UI, validate and export |
 | **Quality of life** | Undo/redo, command palette (Ctrl+K), crash isolation (the renderer lives in its own process), recovery snapshots, light & dark editor themes |
 
@@ -102,6 +103,23 @@ lv-studio validate PROJECT
 lv-studio new "My UI" --size 800x480 --template thermostat   # or: blank, hello, printer
 lv-studio mcp [PROJECT] [--http 7421]        # MCP over stdio (headless)
 ```
+
+## Boards and starter projects
+
+*File ▸ New project* shows a catalog of displays, grouped by manufacturer. Pick one and its options are filled in with
+the best values for that display. Pick **Custom display** for any other screen.
+
+For boards with hardware support LV Studio then offers to create a **starter project**: a folder with the display and
+touch screen already working, your UI exported into it, and a `README.md` that explains how to build and flash it. Choose
+**ESP-IDF** or **Arduino**. Your own code goes into the one `main.c` / `.ino` file; the display code lives apart. The
+export folder is set for you, so pressing **Export** updates the UI inside the starter project. You can create one
+at any time from the *File* menu, or with `lv-studio starter project.lvstudio --framework espidf -o DIR`.
+
+| Display | Starter projects |
+|---|---|
+| Elecrow CrowPanel Advance 7.0″ HMI (ESP32-S3, 800 × 480) | ESP-IDF, Arduino (hardware revisions V1.3 – V1.5) |
+
+Adding a display is a matter of data and a template folder: see `AGENTS.md`.
 
 ## Using the generated code
 

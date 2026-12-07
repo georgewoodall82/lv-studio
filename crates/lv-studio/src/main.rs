@@ -5,6 +5,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod app;
+mod boardimg;
 mod bottom;
 mod canvas;
 mod cli;
@@ -16,6 +17,7 @@ mod gui;
 mod icons;
 mod inspector;
 mod library;
+mod newproject;
 mod outline;
 mod preview;
 mod settings;

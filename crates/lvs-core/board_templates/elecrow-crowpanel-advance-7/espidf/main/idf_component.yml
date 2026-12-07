@@ -1,0 +1,6 @@
+dependencies:
+  idf: ">=5.2.0"
+  # The LVGL version your UI was exported for (see the README).
+  lvgl/lvgl:
+    version: "~{{LVGL_VERSION}}.0"
+    public: true

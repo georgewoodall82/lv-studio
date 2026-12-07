@@ -195,3 +195,26 @@ pub fn kind_for_path(path: &Path) -> &'static str {
         _ => "image",
     }
 }
+
+/// Copy the project's asset files into `<new_dir>/assets` and point the assets at the copies, so they keep working
+/// when the project file moves from `old_dir` to `new_dir`. Returns the names of assets that could not be copied.
+pub fn relocate(project: &mut crate::model::Project, old_dir: Option<&Path>, new_dir: &Path) -> Vec<String> {
+    let mut failed = vec![];
+    if old_dir == Some(new_dir) {
+        return failed;
+    }
+    let target_dir = new_dir.join("assets");
+    for i in 0..project.assets.len() {
+        let src = resolve_path(old_dir, &project.assets[i].path);
+        let Some(fname) = src.file_name().map(|f| f.to_os_string()) else { continue };
+        if src.exists() && std::fs::create_dir_all(&target_dir).is_ok() {
+            let dst = target_dir.join(&fname);
+            if dst == src || std::fs::copy(&src, &dst).is_ok() {
+                project.assets[i].path = format!("assets/{}", fname.to_string_lossy());
+                continue;
+            }
+        }
+        failed.push(project.assets[i].name.clone());
+    }
+    failed
+}

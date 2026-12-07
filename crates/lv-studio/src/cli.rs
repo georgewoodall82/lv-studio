@@ -16,7 +16,10 @@ USAGE:
     lv-studio export PROJECT [-o DIR]       generate LVGL C code
     lv-studio render PROJECT [--screen NAME] [--scale N] [-o FILE.png]
     lv-studio validate PROJECT              check a project for problems
-    lv-studio new NAME [--size WxH] [--template blank|hello|thermostat|printer] [-o FILE]
+    lv-studio new NAME [--size WxH] [--template blank|hello|thermostat|printer] [--board ID] [-o FILE]
+    lv-studio starter PROJECT --framework espidf|arduino [--board ID] [-o PARENT_DIR]
+                                            create an ESP-IDF / Arduino project for a board, with the UI exported into it
+    lv-studio boards                        list the display boards
 
 OPTIONS:
     -h, --help       show this help
@@ -77,6 +80,11 @@ pub fn run(mut args: Vec<String>) -> i32 {
             args.remove(0);
             cmd_new(args)
         }
+        "starter" => {
+            args.remove(0);
+            cmd_starter(args)
+        }
+        "boards" => cmd_boards(),
         _ => {
             let path = args.first().map(PathBuf::from);
             return gui(path);
@@ -190,7 +198,8 @@ fn cmd_new(mut args: Vec<String>) -> Result<i32, String> {
         .and_then(|s| s.split_once('x'))
         .and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))
         .unwrap_or((480, 320));
-    let p = match template.as_str() {
+    let board = take_opt(&mut args, &["--board"]);
+    let mut p = match template.as_str() {
         "thermostat" => {
             let mut p = templates::thermostat();
             p.name = name.clone();
@@ -204,8 +213,47 @@ fn cmd_new(mut args: Vec<String>) -> Result<i32, String> {
         "hello" => templates::hello(&name, w, h),
         _ => templates::blank(&name, w, h),
     };
+    if let Some(id) = board {
+        let b = lvs_core::boards::board(&id).ok_or_else(|| format!("unknown board `{id}` (see `lv-studio boards`)"))?;
+        lvs_core::boards::apply_board(&mut p, b, &lvs_core::boards::Choices::for_board(b));
+    }
     let path = PathBuf::from(out.unwrap_or_else(|| format!("{}.lvstudio", name.to_lowercase().replace(' ', "_"))));
     std::fs::write(&path, p.to_json()).map_err(|e| e.to_string())?;
     println!("created {}", path.display());
+    Ok(0)
+}
+
+fn cmd_boards() -> Result<i32, String> {
+    for v in lvs_core::boards::VENDORS {
+        for b in lvs_core::boards::boards_of(v.id) {
+            let fws: Vec<&str> = lvs_core::board_project::available(b).iter().map(|f| f.label()).collect();
+            let size = if b.custom_size { "any size".to_string() } else { format!("{}x{}", b.width, b.height) };
+            println!("{:<30} {:<10} {:<10} {}  [{}]", b.id, v.name, size, b.name, if fws.is_empty() { "no starter project".to_string() } else { fws.join(", ") });
+        }
+    }
+    Ok(0)
+}
+
+fn cmd_starter(mut args: Vec<String>) -> Result<i32, String> {
+    use lvs_core::boards::Framework;
+    let fw = match take_opt(&mut args, &["--framework", "-f"]).as_deref() {
+        Some("espidf") | Some("esp-idf") => Framework::EspIdf,
+        Some("arduino") => Framework::Arduino,
+        _ => return Err("usage: lv-studio starter PROJECT --framework espidf|arduino [--board ID] [-o PARENT_DIR]".into()),
+    };
+    let parent = PathBuf::from(take_opt(&mut args, &["-o", "--out"]).unwrap_or_else(|| ".".into()));
+    let board_id = take_opt(&mut args, &["--board"]);
+    let path = args.first().ok_or("usage: lv-studio starter PROJECT --framework espidf|arduino")?;
+    let mut s = load(path)?;
+    let id = board_id.filter(|b| !b.is_empty()).unwrap_or_else(|| s.project.display.board.clone());
+    let b = if id.is_empty() { lvs_core::boards::with_templates().next() } else { lvs_core::boards::board(&id) }.ok_or_else(|| format!("unknown board `{id}` (see `lv-studio boards`)"))?;
+    if !lvs_core::board_project::available(b).contains(&fw) {
+        return Err(format!("{} has no {} starter project", b.name, fw.label()));
+    }
+    let c = lvs_core::board_project::create_on_disk(&mut s, b, fw, &parent)?;
+    println!("created {} project in {} ({} files + {} UI files in {})", fw.label(), c.dir.display(), c.template_files, c.ui_files, c.ui_dir.display());
+    for w in &c.warnings {
+        eprintln!("warning: {w}");
+    }
     Ok(0)
 }

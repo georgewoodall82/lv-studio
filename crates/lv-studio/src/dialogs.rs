@@ -52,64 +52,25 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
     let mut close = false;
     match dialog {
         Dialog::NewProject(mut form) => {
-            let mut create = false;
-            window(ctx, "New project", 460.0).show(ctx, |ui| {
-                ui.add_space(4.0);
-                ui.spacing_mut().item_spacing.y = 8.0;
-                form_row(ui, "Name", |ui| {
-                    ui.add_sized([ui.available_width(), 24.0], egui::TextEdit::singleline(&mut form.name));
-                });
-                form_row(ui, "Display", |ui| {
-                    let label = if form.custom { "Custom size".to_string() } else { templates::DEVICES[form.device].name.to_string() };
-                    egui::ComboBox::from_id_salt("np-device").width(ui.available_width() - 4.0).truncate().selected_text(label).show_ui(ui, |ui| {
-                        for (i, d) in templates::DEVICES.iter().enumerate() {
-                            if ui.selectable_label(!form.custom && form.device == i, d.name).clicked() {
-                                form.device = i;
-                                form.custom = false;
-                                form.width = d.width;
-                                form.height = d.height;
-                            }
-                        }
-                        if ui.selectable_label(form.custom, "Custom size…").clicked() {
-                            form.custom = true;
-                        }
-                    });
-                });
-                if form.custom {
-                    form_row(ui, "Size", |ui| {
-                        ui.add(egui::DragValue::new(&mut form.width).range(16..=4096).suffix(" px"));
-                        ui.label("×");
-                        ui.add(egui::DragValue::new(&mut form.height).range(16..=4096).suffix(" px"));
-                    });
-                }
-                form_row(ui, "Start from", |ui| {
-                    egui::ComboBox::from_id_salt("np-template").width(ui.available_width() - 4.0).truncate().selected_text(["Blank screen", "Hello world", "Example: thermostat", "Example: 3D printer"][form.template]).show_ui(ui, |ui| {
-                        for (i, l) in ["Blank screen", "Hello world", "Example: thermostat (480 × 320)", "Example: 3D printer (800 × 480)"].iter().enumerate() {
-                            ui.selectable_value(&mut form.template, i, *l);
-                        }
-                    });
-                });
-                form_row(ui, "Theme", |ui| {
-                    ui.selectable_value(&mut form.dark, false, "Light");
-                    ui.selectable_value(&mut form.dark, true, "Dark");
-                });
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if theme::text_button(ui, "Create project", true).clicked() {
-                            create = true;
-                        }
-                        if ui.button("Cancel").clicked() {
-                            close = true;
-                        }
-                    });
-                });
-            });
+            let (create, cancel) = crate::newproject::new_project(ctx, cx, &mut form);
             if create {
                 crate::app::create_project(cx, &form);
                 close = true;
-            } else if !close {
+            } else if cancel {
+                close = true;
+            } else {
                 cx.ui.dialog = Some(Dialog::NewProject(form));
+            }
+        }
+        Dialog::StarterProject(mut form) => {
+            let (create, cancel) = crate::newproject::starter(ctx, cx, &mut form);
+            if create {
+                close = true;
+                crate::app::create_starter(cx, &form);
+            } else if cancel {
+                close = true;
+            } else {
+                cx.ui.dialog = Some(Dialog::StarterProject(form));
             }
         }
         Dialog::ProjectSettings(mut tab) => {

@@ -485,3 +485,45 @@ fn export_folder_setting() {
     assert_eq!(ExportCfg::store_dir(Path::new("/other/x"), Some(Path::new("/p"))), "/other/x");
     assert_eq!(ExportCfg::store_dir(Path::new("/other/x"), None), "/other/x");
 }
+
+#[test]
+fn board_templates_are_complete() {
+    use lvs_core::{board_project, boards};
+    board_project::check_all().unwrap();
+    // every board id is unique and every vendor tab exists
+    let mut ids = std::collections::BTreeSet::new();
+    for b in boards::BOARDS {
+        assert!(ids.insert(b.id), "duplicate board id {}", b.id);
+        assert!(boards::vendor(b.vendor).is_some(), "{}: unknown vendor {}", b.id, b.vendor);
+        assert!(!b.color_formats.is_empty());
+    }
+    // a starter project: files are named after the project, no placeholder is left over, the UI folder is not part of it
+    let b = boards::board("elecrow-crowpanel-advance-7").unwrap();
+    for fw in boards::Framework::ALL {
+        let mut p = lvs_core::templates::blank("My Cool UI!", 800, 480);
+        board_project::configure(&mut p, b, fw).unwrap();
+        assert_eq!(p.display.board, b.id);
+        let out = board_project::generate(b, fw, &p).unwrap();
+        assert_eq!(out.project_file, "my_cool_ui.lvstudio");
+        for f in &out.files {
+            assert!(!f.path.contains("{{"), "{}", f.path);
+            if let Ok(t) = std::str::from_utf8(&f.content) {
+                assert!(!t.contains("{{"), "placeholder left in {}", f.path);
+            }
+            assert!(!f.path.starts_with(&out.manifest.ui_dir), "{} is inside the UI folder", f.path);
+        }
+        assert!(out.files.iter().any(|f| f.path.ends_with("README.md")));
+        // the exported UI lands in the manifest's folder and the export config follows the template
+        assert_eq!(p.export.out_dir, out.manifest.ui_dir);
+        assert_eq!(p.export.lvgl_version, out.manifest.lvgl_version);
+    }
+    let p = lvs_core::templates::blank("x", 800, 480);
+    assert_eq!(board_project::generate(b, boards::Framework::Arduino, &p).unwrap().files.iter().filter(|f| f.path == "x.ino").count(), 1);
+    assert_eq!(board_project::slug("3D printer"), "ui_3d_printer");
+    assert_eq!(board_project::slug("  "), "my_ui");
+    // applying a board sets the display
+    let mut p = lvs_core::templates::blank("x", 480, 320);
+    boards::apply_board(&mut p, b, &boards::Choices::for_board(b));
+    assert_eq!((p.display.width, p.display.height, p.display.color_format.as_str()), (800, 480, "RGB565"));
+    assert_eq!(p.screens[0].w, lvs_core::Dim::Px(800));
+}
