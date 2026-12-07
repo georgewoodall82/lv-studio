@@ -108,8 +108,9 @@ impl Default for NewProjectForm {
 /// The "create a starter project" dialog.
 #[derive(Clone, Debug)]
 pub struct StarterForm {
-    pub framework: lvs_core::boards::Framework,
-    pub board: &'static str,
+    pub framework: lvs_core::hw::Framework,
+    /// Catalog board id; empty when the project carries its own hardware description.
+    pub board: String,
     /// Parent folder; the project gets its own sub-folder named after it.
     pub parent: PathBuf,
     /// `true` right after creating a project (offers "No thanks"), `false` when opened from the menu.

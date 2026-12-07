@@ -3,6 +3,7 @@
 pub mod assets;
 pub mod board_project;
 pub mod boards;
+pub mod hw;
 pub mod codegen;
 pub mod compat;
 pub mod emit;

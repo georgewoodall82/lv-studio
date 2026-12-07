@@ -119,8 +119,8 @@ impl App {
             Some("settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Display)),
             Some("export-settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Export)),
             Some("starter") => self.ui.dialog = Some(Dialog::StarterProject(StarterForm {
-                framework: lvs_core::boards::Framework::EspIdf,
-                board: "elecrow-crowpanel-advance-7",
+                framework: lvs_core::hw::Framework::EspIdf,
+                board: "elecrow-crowpanel-advance-7".into(),
                 parent: dirs::document_dir().unwrap_or_default(),
                 prompt: true,
             })),
@@ -197,22 +197,24 @@ pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
         cx.s.select(f);
     }
     // a board with hardware support offers a ready-to-build project
-    if !board.frameworks.is_empty() {
+    if board.hardware.is_some() {
         cx.ui.dialog = Some(Dialog::StarterProject(starter_form(cx, board.id, true)));
     }
 }
 
-fn starter_form(cx: &Cx, board: &'static str, prompt: bool) -> StarterForm {
+fn starter_form(cx: &Cx, board: &str, prompt: bool) -> StarterForm {
     let last = std::path::PathBuf::from(&cx.set.last_starter_dir);
     let parent = if !cx.set.last_starter_dir.is_empty() && last.is_dir() { last } else { dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default() };
-    let framework = lvs_core::boards::board(board).and_then(|b| lvs_core::board_project::available(b).first().copied()).unwrap_or(lvs_core::boards::Framework::EspIdf);
-    StarterForm { framework, board, parent, prompt }
+    let framework = lvs_core::board_project::target(board, &cx.s.project.display)
+        .and_then(|t| lvs_core::board_project::available(&t.hw).first().copied())
+        .unwrap_or(lvs_core::hw::Framework::EspIdf);
+    StarterForm { framework, board: board.to_string(), parent, prompt }
 }
 
-/// Create the starter project on disk: the board support files, the project file and the exported UI.
+/// Create the starter project on disk: the generated project, the project file and the exported UI.
 pub fn create_starter(cx: &mut Cx, form: &StarterForm) {
-    let Some(board) = lvs_core::boards::board(form.board) else { return };
-    match lvs_core::board_project::create_on_disk(cx.s, board, form.framework, &form.parent) {
+    let Some(target) = lvs_core::board_project::target(&form.board, &cx.s.project.display) else { return cx.toast_err("No hardware description for this project") };
+    match lvs_core::board_project::create_on_disk(cx.s, &target, form.framework, &form.parent) {
         Ok(c) => {
             cx.set.add_recent(&c.project_path);
             cx.set.last_starter_dir = form.parent.to_string_lossy().into_owned();
@@ -496,12 +498,15 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
             }
         }
         Action::StarterProject => {
-            let board = {
-                let cur = lvs_core::boards::board(&cx.s.project.display.board).filter(|b| !b.frameworks.is_empty());
-                cur.or_else(|| lvs_core::boards::with_templates().next())
+            // the project's own hardware, else its catalog board, else the first board that has a starter project
+            let id = if cx.s.project.display.hw.is_some() {
+                Some(String::new())
+            } else {
+                let cur = lvs_core::boards::board(&cx.s.project.display.board).filter(|b| b.hardware.is_some());
+                cur.or_else(|| lvs_core::boards::with_templates().next()).map(|b| b.id.to_string())
             };
-            if let Some(b) = board {
-                cx.ui.dialog = Some(Dialog::StarterProject(starter_form(cx, b.id, false)));
+            if let Some(id) = id {
+                cx.ui.dialog = Some(Dialog::StarterProject(starter_form(cx, &id, false)));
             }
         }
         Action::OpenDialog => {

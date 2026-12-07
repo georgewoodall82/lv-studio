@@ -1,11 +1,10 @@
 # {{NAME}}
 
-A ready-to-run **Arduino** sketch for the **{{BOARD}}** (ESP32-S3, 800 x 480 touch screen), made by LV Studio.
-The screen and touch panel already work, and the user interface you designed in LV Studio is part of the sketch.
+A ready-to-run **Arduino** sketch for the **{{BOARD}}**, made by LV Studio. The screen and touch panel already work,
+and the user interface you designed in LV Studio is part of the sketch.
 
-> This sketch is for the CrowPanel Advance 7.0" **hardware version V1.3, V1.4 or V1.5** (the version is printed on
-> the back of the board; V1.4 is the one being sold now). Older V1.0 and V1.2 boards need a different start-up
-> sequence for the backlight and touch: see the Troubleshooting section.
+{{HW_SUMMARY}}
+{{BOARD_NOTES}}
 
 ## Where do I put my code?
 
@@ -17,6 +16,7 @@ The screen and touch panel already work, and the user interface you designed in 
 ├── lv_conf.h               LVGL settings: copy it once to your Arduino "libraries" folder (step 2 below)
 ├── src/
 │   ├── display/            screen + touch + LVGL set-up. You can ignore this folder.
+│   │   └── board_pins.h    the wiring and timing of the screen, in one place
 │   └── ui/                 the UI exported by LV Studio. Do not edit, except ui_events.c (see below).
 └── {{SLUG}}.lvstudio       your LV Studio project: open it to change the design
 ```
@@ -25,9 +25,11 @@ The screen and touch panel already work, and the user interface you designed in 
 
 1. **Arduino IDE** (2.x): install it from <https://www.arduino.cc/en/software>. Then add the ESP32 boards:
    *Tools > Board > Boards Manager*, search for **esp32** (by Espressif Systems) and install version **3.3.8**
-   (what Elecrow recommends for this board).
-2. **Install LVGL** version **{{LVGL_VERSION}}.0**: *Tools > Manage Libraries*, search for **lvgl** and install
-   `{{LVGL_VERSION}}.0` (use the version drop-down; newer versions may not match the exported UI).
+   (the version this project was compile-checked with).
+2. **Install the libraries** (*Tools > Manage Libraries*, use the version drop-down):
+   * **lvgl** version **{{LVGL_VERSION}}.0** (newer versions may not match the exported UI)
+   * **LovyanGFX** version **{{LOVYAN_VERSION}}** (draws on the screen and reads the touch panel)
+
    Then **copy the file `lv_conf.h` from this folder into your Arduino `libraries` folder** (the folder that
    contains the `lvgl` folder):
    * Windows: `Documents\Arduino\libraries`
@@ -37,15 +39,15 @@ The screen and touch panel already work, and the user interface you designed in 
 
    | Setting | Value |
    |---|---|
-   | Board | **ESP32S3 Dev Module** |
-   | Flash Size | **16MB (128Mb)** |
-   | PSRAM | **OPI PSRAM** |
+   | Board | **{{ARDUINO_BOARD}}** |
+   | Flash Size | **{{ARDUINO_FLASH}}** |
+   | PSRAM | **{{ARDUINO_PSRAM}}** |
    | Partition Scheme | **Huge APP (3MB No OTA/1MB SPIFFS)** |
    | Port | the board's serial port |
 
    Leave everything else as it is.
-4. Connect the board with a USB-C cable (to its USB-C port) and press **Upload**. If no port shows up, install the
-   CH340 USB driver. Open the Serial Monitor at **115200** baud to read what the board prints.
+4. Connect the board with a USB cable and press **Upload**. If no port shows up, you may need the USB driver for the
+   board's USB chip (often CH340 or CP210x). Open the Serial Monitor at **115200** baud to read what the board prints.
 
 The board should start with your UI. Touch it: buttons react.
 
@@ -77,16 +79,14 @@ calls: the screen only updates while `loop()` keeps running. Backlight: `display
 | Problem | What to try |
 |---|---|
 | `lv_conf.h` / "LV_..." errors while compiling | The file is not in the `libraries` folder yet (step 2), or LVGL is not version {{LVGL_VERSION}}.0. Restart the Arduino IDE after copying. |
-| "Not enough PSRAM" in the Serial Monitor | Set *Tools > PSRAM* to **OPI PSRAM** and upload again. |
+| "Not enough PSRAM" in the Serial Monitor | Set *Tools > PSRAM* as in the table above and upload again. |
 | Upload fails or "Failed to connect" | Hold **BOOT**, press **RESET**, release **BOOT**, then upload again. Check the port. |
-| Black screen, nothing happens | Check you have a V1.3 / V1.4 / V1.5 board and the Tools settings above. Read the Serial Monitor. |
-| The screen flickers or shimmers | Lower `LCD_PIXEL_CLOCK_HZ` in `src/display/board_pins.h` (try 12 MHz). |
-| Touch does not respond | The touch controller needs the board's helper chip to wake it; keep the 50 ms wait in `display_init()`. |
-| Boards older than V1.3 (V1.0, V1.2) | Their backlight and touch reset are driven differently (V1.0: an I2C expander at 0x18; V1.2: other command codes to the chip at 0x30). Adjust `i2c_and_power_up()` in `src/display/display.cpp`; Elecrow's GitHub examples show the sequence for each version. |
+| Black screen, nothing happens | Check the Tools settings above and the board notes (hardware revision). Read the Serial Monitor. |
+| The screen flickers or shimmers | Lower the pixel clock in `src/display/board_pins.h` (try 12 MHz). |
+| Touch does not respond | Check the touch settings in `src/display/board_pins.h` and the Serial Monitor. |
 
 ## More
 
 * LV Studio: <https://github.com/georgewoodall82/lv-studio>
-* The board's wiring and Elecrow's own examples: <https://github.com/Elecrow-RD/CrowPanel-Advance-7-HMI-ESP32-S3-AI-Powered-IPS-Touch-Screen-800x480>
 * The UI is exported for LVGL **{{LVGL_VERSION}}**. If you use another LVGL version, also change
   *Project > Export settings > LVGL version* in LV Studio.

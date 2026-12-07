@@ -4,10 +4,13 @@
 //! that manufacturer), put its photo in `crates/lv-studio/assets/boards/` and register it in
 //! `crates/lv-studio/src/boardimg.rs`. Everything the dialog offers (resolution, colour format, DPI, the LVGL version
 //! the exported code targets) comes from the entry, so a new display needs no GUI code. Boards that carry a
-//! non-empty `frameworks` list can also create a ready-to-build ESP-IDF / Arduino project from the folders under
-//! `crates/lvs-core/board_templates/<board id>/<espidf|arduino>/` (see `board_project.rs`).
+//! [`Board::hardware`] description (`hw.rs`: microcontroller, display and touch drivers, pins) can also create a
+//! ready-to-build ESP-IDF / Arduino project (see `board_project/`).
 
+use crate::hw::*;
 use crate::model::{Dim, Project};
+
+pub use crate::hw::Framework;
 
 /// A manufacturer, shown as a tab.
 pub struct Vendor {
@@ -16,24 +19,6 @@ pub struct Vendor {
 }
 
 pub const VENDORS: &[Vendor] = &[Vendor { id: "custom", name: "Custom" }, Vendor { id: "elecrow", name: "Elecrow" }];
-
-/// Which project layout a generated starter project uses.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Framework {
-    EspIdf,
-    Arduino,
-}
-
-impl Framework {
-    pub const ALL: [Framework; 2] = [Framework::EspIdf, Framework::Arduino];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Framework::EspIdf => "ESP-IDF",
-            Framework::Arduino => "Arduino",
-        }
-    }
-}
 
 /// A display or display board.
 pub struct Board {
@@ -58,8 +43,10 @@ pub struct Board {
     /// Label / value pairs for the details panel.
     pub specs: &'static [(&'static str, &'static str)],
     pub url: &'static str,
-    /// Starter projects available for this board (each needs a template folder, a test checks).
-    pub frameworks: &'static [Framework],
+    /// What the board is made of; enables starter projects. `None`: no starter project for this board.
+    pub hardware: Option<fn() -> Hw>,
+    /// Markdown for the starter project's README: revisions, quirks, anything a beginner should know about this board.
+    pub starter_notes: &'static str,
 }
 
 pub const CUSTOM: &str = "custom";
@@ -80,7 +67,8 @@ pub const BOARDS: &[Board] = &[
         lvgl_version: "9.6",
         specs: &[],
         url: "",
-        frameworks: &[],
+        hardware: None,
+        starter_notes: "",
     },
     Board {
         id: "elecrow-crowpanel-advance-7",
@@ -104,7 +92,8 @@ pub const BOARDS: &[Board] = &[
             ("Starter", "ESP-IDF and Arduino projects"),
         ],
         url: "https://www.elecrow.com/crowpanel-advance-7-hmi-esp32-ai-display-800x480-ai-ips-touch-screen.html",
-        frameworks: &[Framework::EspIdf, Framework::Arduino],
+        hardware: Some(crowpanel_advance_7),
+        starter_notes: "This project is for the CrowPanel Advance 7.0\" **hardware version V1.3, V1.4 or V1.5** (the version is printed on the back of the board; V1.4 is the one being sold now). Older V1.0 and V1.2 boards drive the backlight and touch reset differently (V1.0: an I2C expander at address 0x18; V1.2: other command codes to the helper chip at 0x30). If you have one, change the `power-up` code in the display folder; Elecrow's GitHub examples show the sequence for each version.",
     },
 ];
 
@@ -122,7 +111,44 @@ pub fn boards_of(vendor: &str) -> impl Iterator<Item = &'static Board> + '_ {
 
 /// Boards that can create a starter project.
 pub fn with_templates() -> impl Iterator<Item = &'static Board> {
-    BOARDS.iter().filter(|b| !b.frameworks.is_empty())
+    BOARDS.iter().filter(|b| b.hardware.is_some())
+}
+
+/// Elecrow CrowPanel Advance 7.0" (hardware revisions V1.3 - V1.5): ESP32-S3, 16-bit RGB panel, GT911 touch on I2C.
+/// The backlight and the touch reset go through a helper chip (STC8H1K28) at I2C address 0x30.
+/// Source: Elecrow's schematics and example code (github.com/Elecrow-RD).
+fn crowpanel_advance_7() -> Hw {
+    Hw {
+        mcu: "esp32s3".into(),
+        display: DisplayHw {
+            driver: "rgb16".into(),
+            width: 800,
+            height: 480,
+            bus: Bus::Rgb16(RgbBus {
+                de: 42,
+                vsync: 41,
+                hsync: 40,
+                pclk: 39,
+                data: [21, 47, 48, 45, 38, 9, 10, 11, 12, 13, 14, 7, 17, 18, 3, 46],
+                pclk_hz: 16_000_000,
+                hsync_pulse: 4,
+                hsync_back: 8,
+                hsync_front: 8,
+                vsync_pulse: 4,
+                vsync_back: 8,
+                vsync_front: 8,
+                pclk_active_neg: true,
+            }),
+        },
+        touch: Some(TouchHw {
+            driver: "gt911".into(),
+            bus: TouchBus::I2c { port: 0, sda: 15, scl: 16, freq_hz: 400_000, addr: 0x5D },
+            int_pin: 1,
+            reset: TouchReset::I2cByte { helper_addr: 0x30, value: 250, int_pin: 1 },
+        }),
+        backlight: Backlight::I2cByte { helper_addr: 0x30, full: 0, dimmest: 244, off: 245 },
+        memory: Memory { flash_mb: 16, psram: Some("octal".into()) },
+    }
 }
 
 /// What the user can adjust on the "New project" screen. Starts from [`Choices::for_board`].

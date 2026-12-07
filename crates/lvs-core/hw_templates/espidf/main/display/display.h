@@ -1,5 +1,5 @@
 /*
- * Display, touch screen and LVGL for the Elecrow CrowPanel Advance 7.0" (800 x 480, ESP32-S3).
+ * Display, touch screen and LVGL for {{BOARD}} ({{WIDTH}} x {{HEIGHT}}).
  *
  * You normally never need to edit the files in this folder. Put your own code in main.c.
  */
@@ -14,8 +14,8 @@
 extern "C" {
 #endif
 
-#define DISPLAY_WIDTH  800
-#define DISPLAY_HEIGHT 480
+#define DISPLAY_WIDTH  {{WIDTH}}
+#define DISPLAY_HEIGHT {{HEIGHT}}
 
 /* Starts the backlight, the screen, the touch controller and LVGL (including the task that redraws the screen).
  * Call it once, first thing in app_main(). */

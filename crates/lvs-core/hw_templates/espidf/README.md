@@ -1,11 +1,10 @@
 # {{NAME}}
 
-A ready-to-run **ESP-IDF** project for the **{{BOARD}}** (ESP32-S3, 800 x 480 touch screen), made by LV Studio.
-The screen and touch panel already work, and the user interface you designed in LV Studio is part of the project.
+A ready-to-run **ESP-IDF** project for the **{{BOARD}}**, made by LV Studio. The screen and touch panel already work,
+and the user interface you designed in LV Studio is part of the project.
 
-> This project is for the CrowPanel Advance 7.0" **hardware version V1.3, V1.4 or V1.5** (the version is printed on
-> the back of the board; V1.4 is the one being sold now). Older V1.0 and V1.2 boards need a different start-up
-> sequence for the backlight and touch: see the Troubleshooting section.
+{{HW_SUMMARY}}
+{{BOARD_NOTES}}
 
 ## Where do I put my code?
 
@@ -16,9 +15,10 @@ The screen and touch panel already work, and the user interface you designed in 
 ├── main/
 │   ├── main.c              <-- YOUR CODE GOES HERE (app_main)
 │   └── display/            screen + touch + LVGL set-up. You can ignore this folder.
+│       └── board_pins.h    the wiring and timing of the screen, in one place
 ├── components/ui/          the UI exported by LV Studio. Do not edit, except ui_events.c (see below).
 ├── {{SLUG}}.lvstudio       your LV Studio project: open it to change the design
-├── sdkconfig.defaults      settings for this board (16 MB flash, PSRAM, LVGL fonts ...)
+├── sdkconfig.defaults      settings for this board (flash, PSRAM, LVGL fonts ...)
 ├── partitions.csv          how the flash memory is divided
 └── CMakeLists.txt
 ```
@@ -29,15 +29,15 @@ the rest to you.
 ## First build
 
 1. **Install ESP-IDF** version 5.2 or newer (this project was built with 5.5): follow Espressif's "Get Started" guide
-   for your system, <https://docs.espressif.com/projects/esp-idf/en/stable/esp32s3/get-started/>. In a terminal,
+   for your system, <https://docs.espressif.com/projects/esp-idf/en/stable/get-started/>. In a terminal,
    run the ESP-IDF environment script (`export.sh` / `export.ps1`) so that `idf.py` works. You can also use the
    ESP-IDF extension for VS Code.
-2. **Connect the board** with a USB-C cable to the USB-C port. It appears as a serial port (on Windows `COM3` or
-   similar, on Linux `/dev/ttyUSB0`). If no port appears, install the CH340 USB driver.
+2. **Connect the board** with a USB cable. It appears as a serial port (on Windows `COM3` or similar, on Linux
+   `/dev/ttyUSB0`). If no port appears, you may need the USB driver for the board's USB chip (often CH340 or CP210x).
 3. In the project folder run:
 
    ```bash
-   idf.py set-target esp32s3
+   idf.py set-target {{IDF_TARGET}}
    idf.py -p PORT build flash monitor
    ```
 
@@ -76,16 +76,14 @@ Code in `ui_events.c` already runs inside LVGL and must **not** take the lock. B
 | Problem | What to try |
 |---|---|
 | Upload fails or "Failed to connect" | Hold **BOOT**, press **RESET**, release **BOOT**, then upload again. Check the port name. |
-| Black screen, nothing happens | Check you have a V1.3 / V1.4 / V1.5 board. Watch `idf.py monitor` for errors. |
-| "not enough PSRAM" in the log | Delete `sdkconfig` and run `idf.py set-target esp32s3` again so `sdkconfig.defaults` is applied. |
-| The screen flickers or shimmers | Lower `LCD_PIXEL_CLOCK_HZ` in `main/display/board_pins.h` (try 12 MHz). |
-| Touch does not respond | The touch controller needs the board's helper chip to wake it; keep the 50 ms wait in `display_init()`. |
+| Black screen, nothing happens | Watch `idf.py monitor` for errors. Check the board notes above (hardware revision). |
+| "not enough PSRAM" in the log | Delete `sdkconfig` and run `idf.py set-target {{IDF_TARGET}}` again so `sdkconfig.defaults` is applied. |
+| The screen flickers or shimmers | Lower the pixel clock in `main/display/board_pins.h` (try 12 MHz). |
+| Touch does not respond | Check the touch settings in `main/display/board_pins.h` and watch the monitor for I2C errors. |
 | LVGL font / widget missing at build | Run `idf.py menuconfig`, open *Component config > LVGL configuration* and enable it. |
-| Boards older than V1.3 (V1.0, V1.2) | Their backlight and touch reset are driven differently (V1.0: an I2C expander at 0x18; V1.2: other command codes to the chip at 0x30). Adjust `i2c_and_power_up()` in `main/display/display.c`; Elecrow's GitHub examples show the sequence for each version. |
 
 ## More
 
 * LV Studio: <https://github.com/georgewoodall82/lv-studio>
-* The board's wiring and Elecrow's own examples: <https://github.com/Elecrow-RD/CrowPanel-Advance-7-HMI-ESP32-S3-AI-Powered-IPS-Touch-Screen-800x480>
 * The UI is exported for LVGL **{{LVGL_VERSION}}** and this project uses that version (`main/idf_component.yml`).
   If you change the version there, also change *Project > Export settings > LVGL version* in LV Studio.

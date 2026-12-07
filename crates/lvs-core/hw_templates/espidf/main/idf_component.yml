@@ -4,3 +4,4 @@ dependencies:
   lvgl/lvgl:
     version: "~{{LVGL_VERSION}}.0"
     public: true
+{{HW_DEPENDENCIES}}

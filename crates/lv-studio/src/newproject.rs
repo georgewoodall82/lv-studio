@@ -2,7 +2,8 @@
 
 use eframe::egui::{self, Align, Align2, Layout, RichText, Sense, Stroke, Ui, Vec2};
 
-use lvs_core::boards::{self, Board, Choices, Framework};
+use lvs_core::boards::{self, Board, Choices};
+use lvs_core::hw::Framework;
 use lvs_core::templates;
 
 use crate::boardimg;
@@ -227,29 +228,34 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
     let (mut create, mut close) = (false, false);
     window("Create a starter project", 560.0).show(ctx, |ui| {
         ui.spacing_mut().item_spacing.y = 8.0;
-        let board = boards::board(form.board);
+        let target = lvs_core::board_project::target(&form.board, &cx.s.project.display);
         if form.prompt {
             ui.add(egui::Label::new(theme::muted(ui, "Want a ready-to-build project for this display? It has the screen and touch working and your exported UI wired in, so you can flash it straight away.").size(12.0)).wrap());
         } else {
             ui.add(egui::Label::new(theme::muted(ui, "Creates a ready-to-build project with the screen and touch working and this UI wired in. The UI is exported into it, and later exports go there too.").size(12.0)).wrap());
         }
-        if cx.s.project.display.board.is_empty() || cx.s.project.display.board != form.board {
+        // a project for a catalog board offers only that board; any other project picks the hardware here
+        if cx.s.project.display.hw.is_none() && cx.s.project.display.board != form.board {
             row(ui, "Hardware", |ui| {
-                egui::ComboBox::from_id_salt("sp-board").width(ui.available_width() - 4.0).truncate().selected_text(board.map(|b| b.name).unwrap_or("—")).show_ui(ui, |ui| {
+                let label = boards::board(&form.board).map(|b| b.name).unwrap_or("—");
+                egui::ComboBox::from_id_salt("sp-board").width(ui.available_width() - 4.0).truncate().selected_text(label).show_ui(ui, |ui| {
                     for b in boards::with_templates() {
-                        ui.selectable_value(&mut form.board, b.id, b.name);
+                        if ui.selectable_label(form.board == b.id, b.name).clicked() {
+                            form.board = b.id.to_string();
+                        }
                     }
                 });
             });
-            if let Some(b) = board {
-                if (b.width, b.height) != (cx.s.project.display.width, cx.s.project.display.height) {
-                    ui.label(theme::faint(ui, format!("This project is {} × {} but the {} is {} × {}: the UI will not fill the screen.", cx.s.project.display.width, cx.s.project.display.height, b.name, b.width, b.height)).size(11.0).color(pal(ui).warn));
-                }
+        }
+        if let Some(t) = &target {
+            let (w, h) = (t.hw.display.width, t.hw.display.height);
+            if (w, h) != (cx.s.project.display.width, cx.s.project.display.height) {
+                ui.label(theme::faint(ui, format!("This project is {} × {} but the {} is {} × {}: the UI will not fill the screen.", cx.s.project.display.width, cx.s.project.display.height, t.name, w, h)).size(11.0).color(pal(ui).warn));
             }
         }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            let avail = board.map(lvs_core::board_project::available).unwrap_or_default();
+            let avail = target.as_ref().map(|t| lvs_core::board_project::available(&t.hw)).unwrap_or_default();
             if !avail.contains(&form.framework) {
                 if let Some(f) = avail.first() {
                     form.framework = *f;

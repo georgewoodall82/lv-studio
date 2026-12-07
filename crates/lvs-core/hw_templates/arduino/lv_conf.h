@@ -14,7 +14,7 @@
 #define LV_USE_STDLIB_STRING  LV_STDLIB_CLIB
 #define LV_USE_STDLIB_SPRINTF LV_STDLIB_CLIB
 
-#define LV_DPI_DEF 133
+#define LV_DPI_DEF {{DPI}}
 
 /* print LVGL warnings and errors to the Serial Monitor */
 #define LV_USE_LOG 1

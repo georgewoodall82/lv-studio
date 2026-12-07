@@ -119,7 +119,10 @@ at any time from the *File* menu, or with `lv-studio starter project.lvstudio --
 |---|---|
 | Elecrow CrowPanel Advance 7.0″ HMI (ESP32-S3, 800 × 480) | ESP-IDF, Arduino (hardware revisions V1.3 – V1.5) |
 
-Adding a display is a matter of data and a template folder: see `AGENTS.md`.
+Starter projects are generated from a description of the hardware (microcontroller, display driver, touch driver, pins):
+the Arduino ones use LovyanGFX, the ESP-IDF ones `esp_lcd`. Adding a display is a few lines of data; a custom board can be
+described in a JSON file (`lv-studio boards --hw elecrow-crowpanel-advance-7` prints an example, then
+`lv-studio starter project.lvstudio --framework arduino --hw my_board.json`). See `AGENTS.md`.
 
 ## Using the generated code
 

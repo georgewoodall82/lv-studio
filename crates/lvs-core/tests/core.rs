@@ -487,40 +487,81 @@ fn export_folder_setting() {
 }
 
 #[test]
-fn board_templates_are_complete() {
+fn board_catalog_and_starter_projects() {
+    use lvs_core::hw::*;
     use lvs_core::{board_project, boards};
     board_project::check_all().unwrap();
-    // every board id is unique and every vendor tab exists
     let mut ids = std::collections::BTreeSet::new();
     for b in boards::BOARDS {
         assert!(ids.insert(b.id), "duplicate board id {}", b.id);
         assert!(boards::vendor(b.vendor).is_some(), "{}: unknown vendor {}", b.id, b.vendor);
         assert!(!b.color_formats.is_empty());
     }
-    // a starter project: files are named after the project, no placeholder is left over, the UI folder is not part of it
     let b = boards::board("elecrow-crowpanel-advance-7").unwrap();
-    for fw in boards::Framework::ALL {
+    let hw = (b.hardware.unwrap())();
+    assert_eq!(board_project::available(&hw), vec![Framework::EspIdf, Framework::Arduino]);
+    // a starter project: files are named after the project, no placeholder is left over, the UI folder is not part of it
+    let display = lvs_core::Display::default();
+    for fw in Framework::ALL {
+        let t = board_project::target(b.id, &display).unwrap();
         let mut p = lvs_core::templates::blank("My Cool UI!", 800, 480);
-        board_project::configure(&mut p, b, fw).unwrap();
+        board_project::configure(&mut p, &t, fw);
         assert_eq!(p.display.board, b.id);
-        let out = board_project::generate(b, fw, &p).unwrap();
+        let out = board_project::generate(&t, fw, &p).unwrap();
         assert_eq!(out.project_file, "my_cool_ui.lvstudio");
+        let pins = out.files.iter().find(|f| f.path.ends_with("board_pins.h")).expect("pin header");
+        assert!(pins.as_str().contains("#define LCD_PIN_DE      42"));
+        assert!(pins.as_str().contains("#define HELPER_I2C_ADDR  0x30"));
         for f in &out.files {
             assert!(!f.path.contains("{{"), "{}", f.path);
             if let Ok(t) = std::str::from_utf8(&f.content) {
                 assert!(!t.contains("{{"), "placeholder left in {}", f.path);
             }
-            assert!(!f.path.starts_with(&out.manifest.ui_dir), "{} is inside the UI folder", f.path);
+            assert!(!f.path.starts_with(out.manifest.ui_dir), "{} is inside the UI folder", f.path);
         }
-        assert!(out.files.iter().any(|f| f.path.ends_with("README.md")));
-        // the exported UI lands in the manifest's folder and the export config follows the template
+        // the exported UI lands in the manifest's folder and the export config follows the starter project
         assert_eq!(p.export.out_dir, out.manifest.ui_dir);
         assert_eq!(p.export.lvgl_version, out.manifest.lvgl_version);
     }
     let p = lvs_core::templates::blank("x", 800, 480);
-    assert_eq!(board_project::generate(b, boards::Framework::Arduino, &p).unwrap().files.iter().filter(|f| f.path == "x.ino").count(), 1);
+    let t = board_project::target(b.id, &display).unwrap();
+    assert_eq!(board_project::generate(&t, Framework::Arduino, &p).unwrap().files.iter().filter(|f| f.path == "x.ino").count(), 1);
     assert_eq!(board_project::slug("3D printer"), "ui_3d_printer");
     assert_eq!(board_project::slug("  "), "my_ui");
+
+    // the hardware description is data: it round-trips through JSON, and a changed pin shows up in the output
+    let json = serde_json::to_string(&hw).unwrap();
+    let mut custom: Hw = serde_json::from_str(&json).unwrap();
+    assert_eq!(custom, hw);
+    if let Bus::Rgb16(b) = &mut custom.display.bus {
+        b.de = 5;
+    }
+    custom.touch = None;
+    custom.backlight = Backlight::Gpio { pin: 2, active_high: true };
+    let mut dp = lvs_core::Display::default();
+    dp.hw = Some(custom);
+    let t = board_project::target("", &dp).expect("custom hardware");
+    let out = board_project::generate(&t, Framework::EspIdf, &p).unwrap();
+    let pins = out.files.iter().find(|f| f.path.ends_with("board_pins.h")).unwrap().as_str();
+    assert!(pins.contains("#define LCD_PIN_DE      5"));
+    assert!(pins.contains("#define BACKLIGHT_PIN          2"));
+    assert!(!pins.contains("HELPER_I2C_ADDR"));
+    let disp = out.files.iter().find(|f| f.path == "main/display/display.c").unwrap().as_str();
+    assert!(disp.contains("touch: this board has none"));
+
+    // unsupported combinations say why instead of generating something broken
+    let mut spi = hw.clone();
+    spi.display.driver = "rgb16".into();
+    spi.display.bus = Bus::Spi(SpiBus { sclk: 1, mosi: 2, miso: -1, cs: 3, dc: 4, rst: 5, freq_hz: 40_000_000, host: 0 });
+    assert!(board_project::supported(&spi, Framework::Arduino).is_err());
+    let mut bad = hw.clone();
+    bad.touch.as_mut().unwrap().driver = "nope".into();
+    assert!(bad.problems().iter().any(|p| p.contains("unknown touch driver")));
+    // helper chips need an I2C touch bus
+    let mut nohelper = hw.clone();
+    nohelper.touch = None;
+    assert!(board_project::supported(&nohelper, Framework::EspIdf).is_err());
+
     // applying a board sets the display
     let mut p = lvs_core::templates::blank("x", 480, 320);
     boards::apply_board(&mut p, b, &boards::Choices::for_board(b));

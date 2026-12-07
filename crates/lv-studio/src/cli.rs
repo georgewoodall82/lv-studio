@@ -17,9 +17,9 @@ USAGE:
     lv-studio render PROJECT [--screen NAME] [--scale N] [-o FILE.png]
     lv-studio validate PROJECT              check a project for problems
     lv-studio new NAME [--size WxH] [--template blank|hello|thermostat|printer] [--board ID] [-o FILE]
-    lv-studio starter PROJECT --framework espidf|arduino [--board ID] [-o PARENT_DIR]
+    lv-studio starter PROJECT --framework espidf|arduino [--board ID | --hw FILE.json] [-o PARENT_DIR]
                                             create an ESP-IDF / Arduino project for a board, with the UI exported into it
-    lv-studio boards                        list the display boards
+    lv-studio boards [--hw ID]              list the display boards (or print a board's hardware description as JSON)
 
 OPTIONS:
     -h, --help       show this help
@@ -84,7 +84,10 @@ pub fn run(mut args: Vec<String>) -> i32 {
             args.remove(0);
             cmd_starter(args)
         }
-        "boards" => cmd_boards(),
+        "boards" => {
+            args.remove(0);
+            cmd_boards(args)
+        }
         _ => {
             let path = args.first().map(PathBuf::from);
             return gui(path);
@@ -223,34 +226,51 @@ fn cmd_new(mut args: Vec<String>) -> Result<i32, String> {
     Ok(0)
 }
 
-fn cmd_boards() -> Result<i32, String> {
+fn cmd_boards(mut args: Vec<String>) -> Result<i32, String> {
+    // `boards --hw ID` prints a board's hardware description as JSON: the starting point for a custom `--hw FILE`
+    if let Some(id) = take_opt(&mut args, &["--hw"]) {
+        let b = lvs_core::boards::board(&id).ok_or_else(|| format!("unknown board `{id}`"))?;
+        let hw = b.hardware.ok_or_else(|| format!("{} has no hardware description", b.name))?;
+        println!("{}", serde_json::to_string_pretty(&hw()).map_err(|e| e.to_string())?);
+        return Ok(0);
+    }
     for v in lvs_core::boards::VENDORS {
         for b in lvs_core::boards::boards_of(v.id) {
-            let fws: Vec<&str> = lvs_core::board_project::available(b).iter().map(|f| f.label()).collect();
+            let fws: Vec<&str> = b.hardware.map(|h| lvs_core::board_project::available(&h())).unwrap_or_default().iter().map(|f| f.label()).collect();
             let size = if b.custom_size { "any size".to_string() } else { format!("{}x{}", b.width, b.height) };
             println!("{:<30} {:<10} {:<10} {}  [{}]", b.id, v.name, size, b.name, if fws.is_empty() { "no starter project".to_string() } else { fws.join(", ") });
         }
     }
+    println!("\nmicrocontrollers: {}", lvs_core::hw::MCUS.iter().map(|m| m.id).collect::<Vec<_>>().join(", "));
+    println!("display drivers:  {}", lvs_core::hw::DISPLAY_DRIVERS.iter().map(|d| d.id).collect::<Vec<_>>().join(", "));
+    println!("touch drivers:    {}", lvs_core::hw::TOUCH_DRIVERS.iter().map(|d| d.id).collect::<Vec<_>>().join(", "));
     Ok(0)
 }
 
 fn cmd_starter(mut args: Vec<String>) -> Result<i32, String> {
-    use lvs_core::boards::Framework;
+    use lvs_core::hw::Framework;
     let fw = match take_opt(&mut args, &["--framework", "-f"]).as_deref() {
         Some("espidf") | Some("esp-idf") => Framework::EspIdf,
         Some("arduino") => Framework::Arduino,
-        _ => return Err("usage: lv-studio starter PROJECT --framework espidf|arduino [--board ID] [-o PARENT_DIR]".into()),
+        _ => return Err("usage: lv-studio starter PROJECT --framework espidf|arduino [--board ID | --hw FILE.json] [-o PARENT_DIR]".into()),
     };
     let parent = PathBuf::from(take_opt(&mut args, &["-o", "--out"]).unwrap_or_else(|| ".".into()));
-    let board_id = take_opt(&mut args, &["--board"]);
+    let board_id = take_opt(&mut args, &["--board"]).unwrap_or_default();
+    let hw_file = take_opt(&mut args, &["--hw"]);
     let path = args.first().ok_or("usage: lv-studio starter PROJECT --framework espidf|arduino")?;
     let mut s = load(path)?;
-    let id = board_id.filter(|b| !b.is_empty()).unwrap_or_else(|| s.project.display.board.clone());
-    let b = if id.is_empty() { lvs_core::boards::with_templates().next() } else { lvs_core::boards::board(&id) }.ok_or_else(|| format!("unknown board `{id}` (see `lv-studio boards`)"))?;
-    if !lvs_core::board_project::available(b).contains(&fw) {
-        return Err(format!("{} has no {} starter project", b.name, fw.label()));
-    }
-    let c = lvs_core::board_project::create_on_disk(&mut s, b, fw, &parent)?;
+    let target = if let Some(f) = hw_file {
+        let hw: lvs_core::hw::Hw = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?).map_err(|e| format!("{f}: {e}"))?;
+        s.project.display.width = hw.display.width;
+        s.project.display.height = hw.display.height;
+        s.project.display.hw = Some(hw.clone());
+        lvs_core::board_project::Target { hw, board_id: String::new(), name: if s.project.display.device.is_empty() { "Custom hardware".into() } else { s.project.display.device.clone() }, notes: String::new() }
+    } else {
+        let id = if board_id.is_empty() && s.project.display.board.is_empty() { lvs_core::boards::with_templates().next().map(|b| b.id.to_string()).unwrap_or_default() } else { board_id };
+        lvs_core::board_project::target(&id, &s.project.display).ok_or_else(|| format!("no hardware description: pass --board ID (see `lv-studio boards`) or --hw FILE.json"))?
+    };
+    lvs_core::board_project::supported(&target.hw, fw).map_err(|e| format!("no {} starter project for {}: {e}", fw.label(), target.name))?;
+    let c = lvs_core::board_project::create_on_disk(&mut s, &target, fw, &parent)?;
     println!("created {} project in {} ({} files + {} UI files in {})", fw.label(), c.dir.display(), c.template_files, c.ui_files, c.ui_dir.display());
     for w in &c.warnings {
         eprintln!("warning: {w}");
