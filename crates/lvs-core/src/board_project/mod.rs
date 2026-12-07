@@ -149,7 +149,28 @@ pub fn configure(p: &mut Project, t: &Target, fw: Framework) {
 }
 
 /// Replace `{{KEY}}` with its value. One pass: inserted text is not scanned again, unknown keys stay as they are.
+/// A line that starts with `{{?FLAG}}` is only kept (without the marker) when the variable `FLAG` is not empty.
 pub(crate) fn fill(s: &str, vars: &[(String, String)]) -> String {
+    let conditional;
+    let s = if s.contains("{{?") {
+        let mut kept = String::with_capacity(s.len());
+        for line in s.split_inclusive('\n') {
+            if let Some(rest) = line.strip_prefix("{{?") {
+                if let Some(j) = rest.find("}}") {
+                    let on = vars.iter().any(|(k, v)| k == &rest[..j] && !v.is_empty());
+                    if on {
+                        kept.push_str(&rest[j + 2..]);
+                    }
+                    continue;
+                }
+            }
+            kept.push_str(line);
+        }
+        conditional = kept;
+        conditional.as_str()
+    } else {
+        s
+    };
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find("{{") {
@@ -219,6 +240,7 @@ fn summary(t: &Target, mcu: &McuDef) -> String {
     let backlight = match &hw.backlight {
         Backlight::None => "always on".to_string(),
         Backlight::Gpio { .. } => "on/off with a GPIO pin".to_string(),
+        Backlight::Pwm { .. } => "brightness set with PWM on a GPIO pin".to_string(),
         Backlight::I2cByte { .. } => "brightness set through a helper chip over I2C".to_string(),
     };
     format!(
@@ -250,6 +272,12 @@ pub fn generate(t: &Target, fw: Framework, p: &Project) -> Result<StarterOutput,
         ("DPI".into(), p.display.dpi.to_string()),
         ("WIDTH".into(), t.hw.display.width.to_string()),
         ("HEIGHT".into(), t.hw.display.height.to_string()),
+        // switches for `{{?FLAG}}` lines (and a few README phrases) that depend on the hardware
+        ("HAS_TOUCH".into(), if t.hw.touch.is_some() { "1" } else { "" }.into()),
+        ("TOUCH_INTRO".into(), if t.hw.touch.is_some() { " and touch panel already work" } else { " already works" }.into()),
+        ("TOUCH_TRY".into(), if t.hw.touch.is_some() { " Touch it: buttons react." } else { "" }.into()),
+        ("RGB_PANEL".into(), if matches!(t.hw.display.bus, Bus::Rgb16(_)) { "1" } else { "" }.into()),
+        ("SPI_PANEL".into(), if matches!(t.hw.display.bus, Bus::Spi(_)) { "1" } else { "" }.into()),
     ];
     vars.extend(built.vars);
     let d = TEMPLATES.get_dir(dir).ok_or_else(|| format!("template folder `{dir}` is missing"))?;
@@ -333,8 +361,12 @@ pub(crate) fn pins_header(hw: &Hw) -> String {
         Bus::Spi(b) => {
             s.push_str("/* ---- SPI display ---- */\n");
             s.push_str(&format!(
-                "#define LCD_SPI_HOST   {}\n#define LCD_PIN_SCLK   {}\n#define LCD_PIN_MOSI   {}\n#define LCD_PIN_MISO   {}\n#define LCD_PIN_CS     {}\n#define LCD_PIN_DC     {}\n#define LCD_PIN_RST    {}\n#define LCD_SPI_HZ     ({}UL)\n",
+                "#define LCD_SPI_HOST   {}  /* 0 = the first SPI controller you may use (SPI2 on the ESP32 family) */\n#define LCD_PIN_SCLK   {}\n#define LCD_PIN_MOSI   {}\n#define LCD_PIN_MISO   {}\n#define LCD_PIN_CS     {}\n#define LCD_PIN_DC     {}\n#define LCD_PIN_RST    {}\n#define LCD_SPI_HZ     ({}UL)\n",
                 b.host, b.sclk, b.mosi, b.miso, b.cs, b.dc, b.rst, b.freq_hz
+            ));
+            s.push_str(&format!(
+                "#define LCD_INVERT     {}  /* 1: the panel shows inverted colours unless told otherwise (wrong colours? flip this) */\n#define LCD_BGR        {}  /* 1: red and blue are swapped (blue where red should be? flip this) */\n",
+                hw.display.invert as u8, hw.display.bgr as u8
             ));
         }
     }
@@ -364,7 +396,7 @@ pub(crate) fn pins_header(hw: &Hw) -> String {
             s.push_str(&format!("#define HELPER_TOUCH_RESET_VALUE    {value}  /* byte that resets the touch controller */\n#define HELPER_TOUCH_RESET_INT_PIN  {int_pin}  /* pin held low during the reset (-1: none) */\n"));
         }
     }
-    if let Backlight::Gpio { pin, active_high } = &hw.backlight {
+    if let Backlight::Gpio { pin, active_high } | Backlight::Pwm { pin, active_high } = &hw.backlight {
         s.push_str(&format!("\n/* ---- backlight ---- */\n#define BACKLIGHT_PIN          {pin}\n#define BACKLIGHT_ACTIVE_HIGH  {}\n", *active_high as u8));
     }
     s

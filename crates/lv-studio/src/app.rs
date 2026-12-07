@@ -118,6 +118,7 @@ impl App {
             Some("new") => self.ui.dialog = Some(Dialog::NewProject(NewProjectForm::default())),
             Some("settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Display)),
             Some("new-custom") => self.ui.dialog = Some(Dialog::NewProject(NewProjectForm::for_board("My UI", &lvs_core::boards::BOARDS[0]))),
+            Some("new-waveshare") => self.ui.dialog = Some(Dialog::NewProject(NewProjectForm::for_board("My UI", lvs_core::boards::board("waveshare-esp32-c6-lcd-1-3").expect("catalog board")))),
             Some("hardware") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Hardware)),
             Some("export-settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Export)),
             Some("starter") => self.ui.dialog = Some(Dialog::StarterProject(StarterForm {

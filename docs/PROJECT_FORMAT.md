@@ -23,7 +23,7 @@ A project is one pretty-printed JSON document (`*.lvstudio`, format version 1). 
 
 `display.color_format` (`RGB565`, `RGB888`, `ARGB8888`, `XRGB8888`) is the colour format of the target framebuffer. The preview renders in it (RGB565 shows the same gradient banding as a 16-bit panel), images are converted to it, and the exported README lists the matching `LV_COLOR_FORMAT_DEFAULT` / `LV_COLOR_DEPTH` setting together with the other `lv_conf.h` options the UI needs (fonts, `LV_USE_OBSERVER`, ...).
 
-`display.board` is the id of the catalog board the project was made for (`crates/lvs-core/src/boards.rs`), empty for a custom display. `display.hw` (optional) is a hardware description for starter projects of boards that are not in the catalog: microcontroller, display and touch driver ids, pins, backlight (`crates/lvs-core/src/hw.rs`; `lv-studio boards --hw <board id>` prints one).
+`display.board` is the id of the catalog board the project was made for (`crates/lvs-core/src/boards.rs`), empty for a custom display. `display.hw` (optional) is a hardware description for starter projects of boards that are not in the catalog: microcontroller, display and touch driver ids, pins, backlight (`none`, `gpio`, `pwm` or an I2C helper chip), and for SPI panels `invert` / `bgr` (inverted colours, swapped red and blue) (`crates/lvs-core/src/hw.rs`; `lv-studio boards --hw <board id>` prints one).
 
 `export.out_dir` is the folder the generated code is written to, relative to the project file or absolute. Empty means not chosen yet: the editor then asks on the first export and stores the answer (relative when the folder is inside the project folder); the CLI and MCP use `ui` next to the project meanwhile.
 

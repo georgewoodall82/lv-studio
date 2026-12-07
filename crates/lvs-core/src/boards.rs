@@ -18,7 +18,7 @@ pub struct Vendor {
     pub name: &'static str,
 }
 
-pub const VENDORS: &[Vendor] = &[Vendor { id: "custom", name: "Custom" }, Vendor { id: "elecrow", name: "Elecrow" }];
+pub const VENDORS: &[Vendor] = &[Vendor { id: "custom", name: "Custom" }, Vendor { id: "elecrow", name: "Elecrow" }, Vendor { id: "waveshare", name: "Waveshare" }];
 
 /// A display or display board.
 pub struct Board {
@@ -95,6 +95,32 @@ pub const BOARDS: &[Board] = &[
         hardware: Some(crowpanel_advance_7),
         starter_notes: "This project is for the CrowPanel Advance 7.0\" **hardware version V1.3, V1.4 or V1.5** (the version is printed on the back of the board; V1.4 is the one being sold now). Older V1.0 and V1.2 boards drive the backlight and touch reset differently (V1.0: an I2C expander at address 0x18; V1.2: other command codes to the helper chip at 0x30). If you have one, change the `power-up` code in the display folder; Elecrow's GitHub examples show the sequence for each version.",
     },
+    Board {
+        id: "waveshare-esp32-c6-lcd-1-3",
+        vendor: "waveshare",
+        name: "ESP32-C6-LCD-1.3",
+        summary: "1.3-inch 240 × 240 IPS display board with an ESP32-C6 (4 MB flash, Wi-Fi 6, Bluetooth LE). No touch panel.",
+        image: "waveshare-esp32-c6-lcd-1-3",
+        width: 240,
+        height: 240,
+        round: false,
+        custom_size: false,
+        color_formats: &["RGB565"],
+        dpi: 261,
+        lvgl_version: "9.1",
+        specs: &[
+            ("Display", "1.3\" IPS, 240 × 240, ST7789V2 over SPI"),
+            ("Colours", "RGB565"),
+            ("Chip", "ESP32-C6FH4, 160 MHz RISC-V, Wi-Fi 6, Bluetooth 5 LE"),
+            ("Memory", "4 MB flash, 320 KB SRAM (no PSRAM)"),
+            ("Touch", "none"),
+            ("Also on board", "TF card slot, RGB LED, BOOT and RESET buttons"),
+            ("Starter", "ESP-IDF and Arduino projects"),
+        ],
+        url: "https://www.waveshare.com/esp32-c6-lcd-1.3.htm",
+        hardware: Some(waveshare_c6_lcd_13),
+        starter_notes: "This board has **no touch panel**: the UI is display-only. Read the BOOT button (GPIO 9) or the pins on the header from your own code to control it. The TF card slot shares the screen's SPI pins (SCLK 7, MOSI 6, MISO 5); this starter project does not use the card or the RGB LED. The board has 4 MB of flash and no PSRAM, so keep the UI modest: LVGL draws into a small buffer in the chip's own memory.",
+    },
 ];
 
 pub fn vendor(id: &str) -> Option<&'static Vendor> {
@@ -139,6 +165,8 @@ fn crowpanel_advance_7() -> Hw {
                 vsync_front: 8,
                 pclk_active_neg: true,
             }),
+            invert: false,
+            bgr: false,
         },
         touch: Some(TouchHw {
             driver: "gt911".into(),
@@ -148,6 +176,26 @@ fn crowpanel_advance_7() -> Hw {
         }),
         backlight: Backlight::I2cByte { helper_addr: 0x30, full: 0, dimmest: 244, off: 245 },
         memory: Memory { flash_mb: 16, psram: Some("octal".into()) },
+    }
+}
+
+/// Waveshare ESP32-C6-LCD-1.3: ESP32-C6FH4 (4 MB flash, no PSRAM), 240 × 240 ST7789V2 on SPI, no touch.
+/// The backlight is a PWM-capable GPIO. The TF card shares the SPI bus (MISO is GPIO 5).
+/// Source: Waveshare's wiki and example code (github.com/waveshareteam/ESP32-C6-LCD-1.3).
+fn waveshare_c6_lcd_13() -> Hw {
+    Hw {
+        mcu: "esp32c6".into(),
+        display: DisplayHw {
+            driver: "st7789".into(),
+            width: 240,
+            height: 240,
+            bus: Bus::Spi(SpiBus { sclk: 7, mosi: 6, miso: -1, cs: 14, dc: 15, rst: 21, freq_hz: 40_000_000, host: 0 }),
+            invert: true,
+            bgr: false,
+        },
+        touch: None,
+        backlight: Backlight::Pwm { pin: 22, active_high: true },
+        memory: Memory { flash_mb: 4, psram: None },
     }
 }
 

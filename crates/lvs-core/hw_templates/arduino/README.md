@@ -1,6 +1,6 @@
 # {{NAME}}
 
-A ready-to-run **Arduino** sketch for the **{{BOARD}}**, made by LV Studio. The screen and touch panel already work,
+A ready-to-run **Arduino** sketch for the **{{BOARD}}**, made by LV Studio. The screen{{TOUCH_INTRO}},
 and the user interface you designed in LV Studio is part of the sketch.
 
 {{HW_SUMMARY}}
@@ -15,7 +15,7 @@ and the user interface you designed in LV Studio is part of the sketch.
 ├── {{SLUG}}.ino            <-- YOUR CODE GOES HERE (setup and loop)
 ├── lv_conf.h               LVGL settings: copy it once to your Arduino "libraries" folder (step 2 below)
 {{ARDUINO_EXTRA_TREE}}├── src/
-│   ├── display/            screen + touch + LVGL set-up. You can ignore this folder.
+│   ├── display/            screen + LVGL set-up (and touch, if the board has it). You can ignore this folder.
 {{PINS_TREE}}│   └── ui/                 the UI exported by LV Studio. Do not edit, except ui_events.c (see below).
 └── {{SLUG}}.lvstudio       your LV Studio project: open it to change the design
 ```
@@ -34,7 +34,7 @@ and the user interface you designed in LV Studio is part of the sketch.
    Leave everything else as it is.
 4. {{ARDUINO_USB_NOTE}} Open the Serial Monitor at **115200** baud to read what the board prints.
 
-The board should start with your UI. Touch it: buttons react.
+The board should start with your UI.{{TOUCH_TRY}}
 
 ## Changing the design
 
@@ -64,11 +64,13 @@ calls: the screen only updates while `loop()` keeps running. Backlight: `display
 | Problem | What to try |
 |---|---|
 | `lv_conf.h` / "LV_..." errors while compiling | The file is not in the `libraries` folder yet (step 2), or LVGL is not version {{LVGL_VERSION}}.0. Restart the Arduino IDE after copying. |
-| "Not enough PSRAM" in the Serial Monitor | Set *Tools > PSRAM* as in the table above and upload again. |
+{{?RGB_PANEL}}| "Not enough PSRAM" in the Serial Monitor | Set *Tools > PSRAM* as in the table above and upload again. |
 | Upload fails or "Failed to connect" | Hold **BOOT**, press **RESET**, release **BOOT**, then upload again. Check the port. |
 | Black screen, nothing happens | Check the Tools settings above and the board notes (hardware revision). Read the Serial Monitor. |
-| The screen flickers, shimmers or jumps sideways when it changes | Lower the pixel clock in `{{PINS_FILE}}` a little (for example from 16 to 12 MHz), at the cost of a slower refresh. Check the Tools settings above, especially PSRAM, *Flash Mode* and *CPU Frequency*. |
-| Touch does not respond | Check the touch settings in `{{PINS_FILE}}` and the Serial Monitor. |
+{{?RGB_PANEL}}| The screen flickers, shimmers or jumps sideways when it changes | Lower the pixel clock in `{{PINS_FILE}}` a little (for example from 16 to 12 MHz), at the cost of a slower refresh. Check the Tools settings above, especially PSRAM, *Flash Mode* and *CPU Frequency*. |
+{{?SPI_PANEL}}| The screen shows garbage or flickers | Lower the SPI speed in `{{PINS_FILE}}` (for example to 20 MHz) and check the wiring. |
+{{?SPI_PANEL}}| Colours look inverted, or red and blue are swapped | Look for the invert and the BGR / RGB order settings in `{{PINS_FILE}}` and flip them. |
+{{?HAS_TOUCH}}| Touch does not respond | Check the touch settings in `{{PINS_FILE}}` and the Serial Monitor. |
 
 ## More
 

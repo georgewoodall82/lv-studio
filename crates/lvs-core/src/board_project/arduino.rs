@@ -23,20 +23,22 @@ pub(super) fn check(hw: &Hw) -> Result<Library, String> {
         Some(t) => Some(touch_driver(&t.driver).ok_or("unknown touch driver")?),
         None => None,
     };
-    let lovyan_ok = dd.lovyan.is_some() && td.map(|t| t.lovyan.is_some()).unwrap_or(true);
+    // LovyanGFX: RGB panels, and SPI panels on the ESP32 family (the Pico's SPI goes through TFT_eSPI, which is what was checked there)
+    let spi_on_pico = matches!(hw.display.bus, Bus::Spi(_)) && mcu(&hw.mcu).map(|m| m.family == Family::Rp2040).unwrap_or(false);
+    let lovyan_ok = dd.lovyan.is_some() && td.map(|t| t.lovyan.is_some()).unwrap_or(true) && !spi_on_pico;
     if lovyan_ok {
-        match &hw.display.bus {
-            Bus::Rgb16(_) => {
-                if hw.mcu != "esp32s3" {
-                    return Err("the RGB panel interface needs an ESP32-S3".into());
-                }
+        if let Bus::Rgb16(_) = &hw.display.bus {
+            if hw.mcu != "esp32s3" {
+                return Err("the RGB panel interface needs an ESP32-S3".into());
             }
-            Bus::Spi(_) => return Err("LovyanGFX starter projects for SPI displays are not implemented yet".into()),
         }
         return Ok(Library::LovyanGfx);
     }
     let tft_ok = dd.tft_espi.is_some() && td.map(|t| t.tft_espi.is_some()).unwrap_or(true);
     if tft_ok {
+        if hw.mcu == "esp32c6" {
+            return Err("TFT_eSPI does not support the ESP32-C6 (LovyanGFX does, but it has no driver for this display)".into());
+        }
         if !matches!(hw.display.bus, Bus::Spi(_)) {
             return Err("TFT_eSPI starter projects only support SPI displays".into());
         }
@@ -103,8 +105,9 @@ fn readme_values(ctx: &Ctx, lib: Library) -> Vec<(String, String)> {
     // step 2: libraries and where the configuration files go
     let libs = match lib {
         Library::LovyanGfx => format!(
-            "   * **lvgl** version **{}.0** (newer versions may not match the exported UI)\n   * **LovyanGFX** version **{LOVYAN_VERSION}** (draws on the screen and reads the touch panel)\n\n   Then **copy the file `lv_conf.h` from this folder into your Arduino `libraries` folder** (the folder that\n   contains the `lvgl` folder). It is:",
-            super::STARTER_LVGL
+            "   * **lvgl** version **{}.0** (newer versions may not match the exported UI)\n   * **LovyanGFX** version **{LOVYAN_VERSION}** (draws on the screen{})\n\n   Then **copy the file `lv_conf.h` from this folder into your Arduino `libraries` folder** (the folder that\n   contains the `lvgl` folder). It is:",
+            super::STARTER_LVGL,
+            if hw.touch.is_some() { " and reads the touch panel" } else { "" }
         ),
         _ => format!(
             "   * **lvgl** version **{}.0** (newer versions may not match the exported UI)\n   * **TFT_eSPI** by Bodmer, version **{TFT_ESPI_VERSION}** (draws on the screen)\n\n   Then **copy the file `lv_conf.h` from this folder into your Arduino `libraries` folder** (the folder that\n   contains the `lvgl` folder), and **copy `User_Setup.h` from this folder into `libraries/TFT_eSPI/`**, replacing\n   the file of the same name (it tells TFT_eSPI which display you have and how it is wired). Your `libraries` folder is:",
@@ -120,16 +123,21 @@ fn readme_values(ctx: &Ctx, lib: Library) -> Vec<(String, String)> {
     match m.family {
         Family::Esp32 => {
             rows.push(("Flash Size".to_string(), flash_label(hw.memory.flash_mb)));
-            rows.push((
-                "PSRAM".to_string(),
-                match hw.memory.psram.as_deref() {
-                    Some("octal") => "OPI PSRAM".to_string(),
-                    Some("quad") => "QSPI PSRAM".to_string(),
-                    _ => "Disabled".to_string(),
-                },
-            ));
+            if m.arduino_psram_menu {
+                rows.push((
+                    "PSRAM".to_string(),
+                    match hw.memory.psram.as_deref() {
+                        Some("octal") => "OPI PSRAM".to_string(),
+                        Some("quad") => "QSPI PSRAM".to_string(),
+                        _ => "Disabled".to_string(),
+                    },
+                ));
+            }
             rows.push(("Flash Mode".to_string(), "QIO 80MHz".to_string()));
-            rows.push(("CPU Frequency".to_string(), "240MHz (WiFi)".to_string()));
+            rows.push(("CPU Frequency".to_string(), format!("{}MHz (WiFi)", m.cpu_mhz)));
+            if m.arduino_usb_cdc_on_boot {
+                rows.push(("USB CDC On Boot".to_string(), "Enabled".to_string()));
+            }
             rows.push(("Partition Scheme".to_string(), "Huge APP (3MB No OTA/1MB SPIFFS)".to_string()));
         }
         Family::Rp2040 => {
@@ -146,6 +154,7 @@ fn readme_values(ctx: &Ctx, lib: Library) -> Vec<(String, String)> {
     v.push((
         "ARDUINO_USB_NOTE".to_string(),
         match m.family {
+            Family::Esp32 if m.arduino_usb_cdc_on_boot => "Connect the board with a USB cable and press **Upload**. If no port shows up, hold **BOOT**, press **RESET**, release **BOOT**, and choose the port that appears. (*USB CDC On Boot* must be *Enabled*, or the Serial Monitor stays empty.)".to_string(),
             Family::Esp32 => "Connect the board with a USB cable and press **Upload**. If no port shows up, you may need the USB driver for the board's USB chip (often CH340 or CP210x).".to_string(),
             Family::Rp2040 => "Hold the **BOOTSEL** button on the Pico while plugging it in, then press **Upload**; the Pico shows up as a drive for the first upload and as a serial port afterwards.".to_string(),
         },
@@ -163,23 +172,42 @@ fn build_lovyan(ctx: &Ctx) -> Result<Built, String> {
 
     // ---- LovyanGFX device -----------------------------------------------------------------------------------------
     let dd = display_driver(&hw.display.driver).ok_or("display driver")?;
-    let Bus::Rgb16(_) = &hw.display.bus else { return Err("only RGB panels are generated for LovyanGFX so far".into()) };
     let panel_class = dd.lovyan.ok_or("display driver")?;
-    let mut g = String::new();
-    g.push_str("// LovyanGFX device for the display and touch controller. Generated by LV Studio from the board's hardware\n// description; the wiring and timing come from board_pins.h.\n#pragma once\n\n#define LGFX_USE_V1\n#include <LovyanGFX.hpp>\n#include <lgfx/v1/platforms/esp32s3/Panel_RGB.hpp>\n#include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>\n#include <driver/i2c.h>\n\n#include \"board_pins.h\"\n\n");
-    g.push_str(&format!("class LGFX : public lgfx::LGFX_Device {{\npublic:\n    lgfx::Bus_RGB _bus_instance;\n    lgfx::{panel_class} _panel_instance;\n"));
     let touch_class = match &hw.touch {
         Some(t) => Some(touch_driver(&t.driver).and_then(|d| d.lovyan).ok_or("touch driver")?),
         None => None,
     };
+    let i2c = matches!(hw.touch.as_ref().map(|t| &t.bus), Some(TouchBus::I2c { .. }));
+    let mut g = String::new();
+    g.push_str("// LovyanGFX device for the display and touch controller. Generated by LV Studio from the board's hardware\n// description; the wiring and timing come from board_pins.h.\n#pragma once\n\n#define LGFX_USE_V1\n#include <LovyanGFX.hpp>\n");
+    if let Bus::Rgb16(_) = &hw.display.bus {
+        g.push_str("#include <lgfx/v1/platforms/esp32s3/Panel_RGB.hpp>\n#include <lgfx/v1/platforms/esp32s3/Bus_RGB.hpp>\n");
+    }
+    if i2c {
+        g.push_str("#include <driver/i2c.h>\n");
+    }
+    g.push_str("\n#include \"board_pins.h\"\n\n");
+    let bus_class = if let Bus::Rgb16(_) = &hw.display.bus { "Bus_RGB" } else { "Bus_SPI" };
+    g.push_str(&format!("class LGFX : public lgfx::LGFX_Device {{\npublic:\n    lgfx::{bus_class} _bus_instance;\n    lgfx::{panel_class} _panel_instance;\n"));
     if let Some(tc) = touch_class {
         g.push_str(&format!("    lgfx::{tc} _touch_instance;\n"));
     }
-    g.push_str("\n    LGFX(void) {\n        {\n            auto cfg = _panel_instance.config();\n            cfg.memory_width = DISPLAY_WIDTH;\n            cfg.memory_height = DISPLAY_HEIGHT;\n            cfg.panel_width = DISPLAY_WIDTH;\n            cfg.panel_height = DISPLAY_HEIGHT;\n            cfg.offset_x = 0;\n            cfg.offset_y = 0;\n            _panel_instance.config(cfg);\n        }\n        {\n            auto cfg = _panel_instance.config_detail();\n            cfg.use_psram = 1; // frame buffer in PSRAM\n            _panel_instance.config_detail(cfg);\n        }\n        {\n            auto cfg = _bus_instance.config();\n            cfg.panel = &_panel_instance;\n");
-    for i in 0..16 {
-        g.push_str(&format!("            cfg.pin_d{i} = LCD_PIN_D{i};\n"));
+    g.push_str("\n    LGFX(void) {\n");
+    match &hw.display.bus {
+        Bus::Rgb16(_) => {
+            g.push_str("        {\n            auto cfg = _panel_instance.config();\n            cfg.memory_width = DISPLAY_WIDTH;\n            cfg.memory_height = DISPLAY_HEIGHT;\n            cfg.panel_width = DISPLAY_WIDTH;\n            cfg.panel_height = DISPLAY_HEIGHT;\n            cfg.offset_x = 0;\n            cfg.offset_y = 0;\n            _panel_instance.config(cfg);\n        }\n        {\n            auto cfg = _panel_instance.config_detail();\n            cfg.use_psram = 1; // frame buffer in PSRAM\n            _panel_instance.config_detail(cfg);\n        }\n        {\n            auto cfg = _bus_instance.config();\n            cfg.panel = &_panel_instance;\n");
+            for i in 0..16 {
+                g.push_str(&format!("            cfg.pin_d{i} = LCD_PIN_D{i};\n"));
+            }
+            g.push_str("            cfg.pin_henable = LCD_PIN_DE;\n            cfg.pin_vsync = LCD_PIN_VSYNC;\n            cfg.pin_hsync = LCD_PIN_HSYNC;\n            cfg.pin_pclk = LCD_PIN_PCLK;\n            cfg.freq_write = LCD_PIXEL_CLOCK_HZ;\n            cfg.hsync_polarity = 0;\n            cfg.hsync_front_porch = LCD_HSYNC_FRONT;\n            cfg.hsync_pulse_width = LCD_HSYNC_PULSE;\n            cfg.hsync_back_porch = LCD_HSYNC_BACK;\n            cfg.vsync_polarity = 0;\n            cfg.vsync_front_porch = LCD_VSYNC_FRONT;\n            cfg.vsync_pulse_width = LCD_VSYNC_PULSE;\n            cfg.vsync_back_porch = LCD_VSYNC_BACK;\n            cfg.pclk_active_neg = LCD_PCLK_ACTIVE_NEG;\n            _bus_instance.config(cfg);\n        }\n        _panel_instance.setBus(&_bus_instance);\n");
+        }
+        Bus::Spi(_) => {
+            // the controller's own (portrait) size; a landscape project turns the display with setRotation
+            let (pw, ph) = (hw.display.width.min(hw.display.height), hw.display.width.max(hw.display.height));
+            g.push_str("        {\n            auto cfg = _bus_instance.config();\n            cfg.spi_host = (spi_host_device_t)(SPI2_HOST + LCD_SPI_HOST);\n            cfg.spi_mode = 0;\n            cfg.freq_write = LCD_SPI_HZ;\n            cfg.freq_read = 16000000;\n            cfg.spi_3wire = (LCD_PIN_MISO < 0); // no MISO wire: reading goes over MOSI\n            cfg.use_lock = true;\n            cfg.dma_channel = SPI_DMA_CH_AUTO;\n            cfg.pin_sclk = LCD_PIN_SCLK;\n            cfg.pin_mosi = LCD_PIN_MOSI;\n            cfg.pin_miso = LCD_PIN_MISO;\n            cfg.pin_dc = LCD_PIN_DC;\n            _bus_instance.config(cfg);\n            _panel_instance.setBus(&_bus_instance);\n        }\n");
+            g.push_str(&format!("        {{\n            auto cfg = _panel_instance.config();\n            cfg.pin_cs = LCD_PIN_CS;\n            cfg.pin_rst = LCD_PIN_RST;\n            cfg.pin_busy = -1;\n            cfg.panel_width = {pw};\n            cfg.panel_height = {ph};\n            cfg.offset_x = 0;\n            cfg.offset_y = 0;\n            cfg.readable = false;\n            cfg.invert = LCD_INVERT;\n            cfg.rgb_order = LCD_BGR;\n            cfg.bus_shared = false;\n            _panel_instance.config(cfg);\n        }}\n"));
+        }
     }
-    g.push_str("            cfg.pin_henable = LCD_PIN_DE;\n            cfg.pin_vsync = LCD_PIN_VSYNC;\n            cfg.pin_hsync = LCD_PIN_HSYNC;\n            cfg.pin_pclk = LCD_PIN_PCLK;\n            cfg.freq_write = LCD_PIXEL_CLOCK_HZ;\n            cfg.hsync_polarity = 0;\n            cfg.hsync_front_porch = LCD_HSYNC_FRONT;\n            cfg.hsync_pulse_width = LCD_HSYNC_PULSE;\n            cfg.hsync_back_porch = LCD_HSYNC_BACK;\n            cfg.vsync_polarity = 0;\n            cfg.vsync_front_porch = LCD_VSYNC_FRONT;\n            cfg.vsync_pulse_width = LCD_VSYNC_PULSE;\n            cfg.vsync_back_porch = LCD_VSYNC_BACK;\n            cfg.pclk_active_neg = LCD_PCLK_ACTIVE_NEG;\n            _bus_instance.config(cfg);\n        }\n        _panel_instance.setBus(&_bus_instance);\n");
     if let Some(t) = &hw.touch {
         let TouchBus::I2c { .. } = &t.bus else { return Err("only I2C touch controllers are generated for LovyanGFX so far".into()) };
         let rst = if let TouchReset::Pin { .. } = t.reset { "TOUCH_PIN_RST" } else { "-1" };
@@ -191,7 +219,6 @@ fn build_lovyan(ctx: &Ctx) -> Result<Built, String> {
 
     // ---- display.cpp blocks ---------------------------------------------------------------------------------------
     let helper = !hw.helper_chips().is_empty();
-    let i2c = matches!(hw.touch.as_ref().map(|t| &t.bus), Some(TouchBus::I2c { .. }));
     let mut inc = String::new();
     if i2c {
         inc.push_str("#include <Wire.h>\n");
@@ -208,7 +235,7 @@ fn build_lovyan(ctx: &Ctx) -> Result<Built, String> {
     b.push_str("// ---- backlight ---------------------------------------------------------------------------------------------\n\nvoid display_set_backlight(uint8_t percent)\n{\n");
     backlight_body(&mut b, &hw.backlight);
     b.push_str("}\n\n// ---- power-up: bus, backlight, touch reset ----------------------------------------------------------------\n\nstatic void power_up()\n{\n");
-    if let Backlight::Gpio { .. } = &hw.backlight {
+    if let Backlight::Gpio { .. } | Backlight::Pwm { .. } = &hw.backlight {
         b.push_str("    pinMode(BACKLIGHT_PIN, OUTPUT);\n");
     }
     if i2c {
@@ -228,6 +255,9 @@ fn build_lovyan(ctx: &Ctx) -> Result<Built, String> {
         b.push_str("// ---- touch: this board has none ----------------------------------------------------------------------------\n\nstatic void touch_add() {}\n");
     }
     vars.push(("HW_BODY".to_string(), b));
+    // a landscape SPI display is the controller's portrait memory turned sideways
+    let landscape = matches!(hw.display.bus, Bus::Spi(_)) && hw.display.width > hw.display.height;
+    vars.push(("ROTATION".to_string(), if landscape { "1" } else { "0" }.to_string()));
 
     let files = vec![
         GeneratedFile { path: "src/display/board_pins.h".into(), content: pins_header(hw).into_bytes(), overwrite: true },
@@ -241,6 +271,7 @@ fn backlight_body(b: &mut String, bl: &Backlight) {
     match bl {
         Backlight::None => b.push_str("    (void)percent; // this board has no backlight control\n"),
         Backlight::Gpio { .. } => b.push_str("    digitalWrite(BACKLIGHT_PIN, (percent > 0) == (BACKLIGHT_ACTIVE_HIGH != 0) ? HIGH : LOW);\n"),
+        Backlight::Pwm { .. } => b.push_str("    if (percent > 100) {\n        percent = 100;\n    }\n    int duty = percent * 255 / 100;\n    analogWrite(BACKLIGHT_PIN, BACKLIGHT_ACTIVE_HIGH ? duty : 255 - duty);\n"),
         Backlight::I2cByte { .. } => b.push_str(
             "    if (percent > 100) {\n        percent = 100;\n    }\n    // some chips count the other way round (0 = brightest), so work with signed numbers\n    int value = percent == 0 ? BACKLIGHT_OFF : BACKLIGHT_FULL + (100 - percent) * (BACKLIGHT_DIMMEST - BACKLIGHT_FULL) / 100;\n    helper_send((uint8_t)value);\n",
         ),
@@ -270,6 +301,12 @@ fn build_tft_espi(ctx: &Ctx) -> Result<Built, String> {
     if ctx.mcu.family == Family::Rp2040 {
         s.push_str(&format!("\n// Raspberry Pi Pico: 0 = SPI0 pins, 1 = SPI1 pins\n#define TFT_SPI_PORT {}\n", spi.host));
     }
+    if hw.display.invert {
+        s.push_str("\n#define TFT_INVERSION_ON\n");
+    }
+    if hw.display.bgr {
+        s.push_str("\n#define TFT_RGB_ORDER TFT_BGR\n");
+    }
     s.push_str(&format!("\n#define LOAD_GLCD\n\n#define SPI_FREQUENCY  {}\n", spi.freq_hz));
 
     let mut vars = vec![];
@@ -278,7 +315,7 @@ fn build_tft_espi(ctx: &Ctx) -> Result<Built, String> {
     b.push_str("// ---- backlight ---------------------------------------------------------------------------------------------\n\nvoid display_set_backlight(uint8_t percent)\n{\n");
     backlight_body(&mut b, &hw.backlight);
     b.push_str("}\n\n// ---- power-up ----------------------------------------------------------------------------------------------\n\nstatic void power_up()\n{\n");
-    if let Backlight::Gpio { .. } = &hw.backlight {
+    if let Backlight::Gpio { .. } | Backlight::Pwm { .. } = &hw.backlight {
         b.push_str("    pinMode(BACKLIGHT_PIN, OUTPUT);\n");
     }
     b.push_str("    display_set_backlight(100);\n}\n");
@@ -286,7 +323,7 @@ fn build_tft_espi(ctx: &Ctx) -> Result<Built, String> {
     vars.push(("ROTATION".to_string(), rotation.to_string()));
 
     let mut files = vec![GeneratedFile { path: "User_Setup.h".into(), content: s.into_bytes(), overwrite: true }];
-    if let Backlight::Gpio { pin, active_high } = &hw.backlight {
+    if let Backlight::Gpio { pin, active_high } | Backlight::Pwm { pin, active_high } = &hw.backlight {
         files.push(GeneratedFile {
             path: "src/display/board_pins.h".into(),
             content: format!("// Backlight pin of the display. The display's wiring itself is in User_Setup.h.\n#pragma once\n\n#define BACKLIGHT_PIN          {pin}\n#define BACKLIGHT_ACTIVE_HIGH  {}\n", *active_high as u8).into_bytes(),

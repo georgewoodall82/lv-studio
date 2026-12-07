@@ -187,7 +187,12 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                         } else {
                             let size = (cx.s.project.display.width, cx.s.project.display.height);
                             let mut hw = cx.s.project.display.hw.take();
-                            let r = egui::ScrollArea::vertical().max_height(460.0).auto_shrink([false, true]).show(ui, |ui| crate::hwedit::hw_editor(ui, "ps-hw", &mut hw, size)).inner;
+                            let r = egui::ScrollArea::vertical()
+                                .max_height(460.0)
+                                .min_scrolled_height(460.0) // inside an auto-sized window egui would otherwise squeeze it to ~64 px
+                                .auto_shrink([false, true])
+                                .show(ui, |ui| crate::hwedit::hw_editor(ui, "ps-hw", &mut hw, size))
+                                .inner;
                             cx.s.project.display.hw = hw;
                             if let Some((w, h)) = r.new_size {
                                 lvs_core::board_project::set_size(&mut cx.s.project, w, h);

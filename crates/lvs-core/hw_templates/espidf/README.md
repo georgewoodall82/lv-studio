@@ -1,6 +1,6 @@
 # {{NAME}}
 
-A ready-to-run **ESP-IDF** project for the **{{BOARD}}**, made by LV Studio. The screen and touch panel already work,
+A ready-to-run **ESP-IDF** project for the **{{BOARD}}**, made by LV Studio. The screen{{TOUCH_INTRO}},
 and the user interface you designed in LV Studio is part of the project.
 
 {{HW_SUMMARY}}
@@ -14,11 +14,11 @@ and the user interface you designed in LV Studio is part of the project.
 {{SLUG}}/
 ├── main/
 │   ├── main.c              <-- YOUR CODE GOES HERE (app_main)
-│   └── display/            screen + touch + LVGL set-up. You can ignore this folder.
+│   └── display/            screen + LVGL set-up (and touch, if the board has it). You can ignore this folder.
 │       └── board_pins.h    the wiring and timing of the screen, in one place
 ├── components/ui/          the UI exported by LV Studio. Do not edit, except ui_events.c (see below).
 ├── {{SLUG}}.lvstudio       your LV Studio project: open it to change the design
-├── sdkconfig.defaults      settings for this board (flash, PSRAM, LVGL fonts ...)
+├── sdkconfig.defaults      settings for this board (flash size, memory, LVGL fonts ...)
 ├── partitions.csv          how the flash memory is divided
 └── CMakeLists.txt
 ```
@@ -44,7 +44,7 @@ the rest to you.
    Replace `PORT` with your serial port. The first build downloads LVGL, so it needs internet and takes a few
    minutes. `monitor` shows what the board prints; leave it with `Ctrl+]`.
 
-The board should start with your UI. Touch it: buttons react.
+The board should start with your UI.{{TOUCH_TRY}}
 
 ## Changing the design
 
@@ -77,9 +77,11 @@ Code in `ui_events.c` already runs inside LVGL and must **not** take the lock. B
 |---|---|
 | Upload fails or "Failed to connect" | Hold **BOOT**, press **RESET**, release **BOOT**, then upload again. Check the port name. |
 | Black screen, nothing happens | Watch `idf.py monitor` for errors. Check the board notes above (hardware revision). |
-| "not enough PSRAM" in the log | Delete `sdkconfig` and run `idf.py set-target {{IDF_TARGET}}` again so `sdkconfig.defaults` is applied. |
-| The screen flickers or shimmers | Lower the pixel clock in `main/display/board_pins.h` (try 12 MHz). |
-| Touch does not respond | Check the touch settings in `main/display/board_pins.h` and watch the monitor for I2C errors. |
+{{?RGB_PANEL}}| "not enough PSRAM" in the log | Delete `sdkconfig` and run `idf.py set-target {{IDF_TARGET}}` again so `sdkconfig.defaults` is applied. |
+{{?RGB_PANEL}}| The screen flickers or shimmers | Lower the pixel clock in `main/display/board_pins.h` (try 12 MHz). |
+{{?SPI_PANEL}}| The screen shows garbage or flickers | Lower `LCD_SPI_HZ` in `main/display/board_pins.h` (for example to 20 MHz) and check the wiring. |
+{{?SPI_PANEL}}| Colours look inverted, or red and blue are swapped | Flip `LCD_INVERT` / `LCD_BGR` in `main/display/board_pins.h`. |
+{{?HAS_TOUCH}}| Touch does not respond | Check the touch settings in `main/display/board_pins.h` and watch the monitor for I2C errors. |
 | LVGL font / widget missing at build | Run `idf.py menuconfig`, open *Component config > LVGL configuration* and enable it. |
 
 ## More

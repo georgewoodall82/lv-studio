@@ -14,10 +14,11 @@
 
 static const char *TAG = "display";
 
-/* Rows of pixels LVGL draws at a time. Two buffers of this size are kept in PSRAM. */
-#define LVGL_BUFFER_ROWS 40
+/* Rows of pixels LVGL draws at a time. {{LVGL_BUFFER_NOTE}} */
+#define LVGL_BUFFER_ROWS {{LVGL_BUFFER_ROWS}}
 
 static esp_lcd_panel_handle_t s_panel;
+static lv_display_t *s_disp;
 static SemaphoreHandle_t s_lvgl_mutex;
 
 {{HW_BODY}}
@@ -25,9 +26,7 @@ static SemaphoreHandle_t s_lvgl_mutex;
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);
-    lv_display_flush_ready(disp);
-}
+{{HW_FLUSH}}}
 
 static uint32_t tick_cb(void)
 {
@@ -71,17 +70,19 @@ void display_init(void)
     lv_display_t *disp = lv_display_create(DISPLAY_WIDTH, DISPLAY_HEIGHT);
     lv_display_set_color_format(disp, LV_COLOR_FORMAT_RGB565);
     size_t buf_size = DISPLAY_WIDTH * LVGL_BUFFER_ROWS * 2;
-    void *buf1 = heap_caps_malloc(buf_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    void *buf2 = heap_caps_malloc(buf_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    void *buf1 = heap_caps_malloc(buf_size, {{LVGL_BUFFER_CAPS}});
+    void *buf2 = heap_caps_malloc(buf_size, {{LVGL_BUFFER_CAPS}});
     if (!buf1 || !buf2) {
-        ESP_LOGE(TAG, "not enough PSRAM for the drawing buffers (is PSRAM enabled?)");
+        ESP_LOGE(TAG, "{{LVGL_BUFFER_ERROR}}");
         abort();
     }
     lv_display_set_buffers(disp, buf1, buf2, buf_size, LV_DISPLAY_RENDER_MODE_PARTIAL);
     lv_display_set_flush_cb(disp, flush_cb);
+    s_disp = disp;
 
     touch_add();
 
-    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12 * 1024, NULL, 2, NULL, 1);
+    /* the second core, when the chip has one, so that the UI does not compete with your own code in app_main() */
+    xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12 * 1024, NULL, 2, NULL, CONFIG_FREERTOS_NUMBER_OF_CORES > 1 ? 1 : tskNO_AFFINITY);
     ESP_LOGI(TAG, "display ready (%dx%d)", DISPLAY_WIDTH, DISPLAY_HEIGHT);
 }

@@ -31,6 +31,7 @@ void display_init()
     power_up();
 
     gfx.init();
+    gfx.setRotation({{ROTATION}});
     gfx.initDMA();
     gfx.startWrite();
     gfx.fillScreen(TFT_BLACK);

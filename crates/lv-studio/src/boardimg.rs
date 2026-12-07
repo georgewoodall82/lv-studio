@@ -11,6 +11,7 @@ fn bytes(key: &str) -> Option<&'static [u8]> {
     Some(match key {
         "custom" => include_bytes!("../assets/boards/custom.png"),
         "elecrow-crowpanel-advance-7" => include_bytes!("../assets/boards/elecrow-crowpanel-advance-7.png"),
+        "waveshare-esp32-c6-lcd-1-3" => include_bytes!("../assets/boards/waveshare-esp32-c6-lcd-1-3.png"),
         _ => return None,
     })
 }

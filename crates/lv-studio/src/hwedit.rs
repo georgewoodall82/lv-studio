@@ -114,6 +114,15 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
         }
     });
 
+    if matches!(h.display.bus, Bus::Spi(_)) {
+        row(ui, "Inverted", |ui| {
+            ui.checkbox(&mut h.display.invert, "invert the colours (many IPS panels need it)");
+        });
+        row(ui, "BGR order", |ui| {
+            ui.checkbox(&mut h.display.bgr, "red and blue are swapped");
+        });
+    }
+
     // ---- touch ----------------------------------------------------------------------------------------------------
     let mut touch_items: Vec<(Option<String>, String)> = vec![(None, "None".to_string())];
     touch_items.extend(hw::TOUCH_DRIVERS.iter().map(|d| (Some(d.id.to_string()), d.name.to_string())));
@@ -133,26 +142,29 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
     enum Bl {
         None,
         Gpio,
+        Pwm,
         Helper,
     }
     let cur_bl = match &h.backlight {
         Backlight::None => Bl::None,
         Backlight::Gpio { .. } => Bl::Gpio,
+        Backlight::Pwm { .. } => Bl::Pwm,
         Backlight::I2cByte { .. } => Bl::Helper,
     };
-    let bl_items = vec![(Bl::None, "Always on".to_string()), (Bl::Gpio, "Switched by a GPIO pin".to_string()), (Bl::Helper, "Helper chip over I2C".to_string())];
+    let bl_items = vec![(Bl::None, "Always on".to_string()), (Bl::Gpio, "Switched by a GPIO pin".to_string()), (Bl::Pwm, "Dimmed by PWM on a GPIO pin".to_string()), (Bl::Helper, "Helper chip over I2C".to_string())];
     let bl_label = bl_items.iter().find(|(b, _)| *b == cur_bl).map(|(_, l)| l.clone()).unwrap_or_default();
     row(ui, "Backlight", |ui| {
         if let Some(b) = combo(ui, &format!("{id}-bl"), &bl_label, &bl_items, &cur_bl) {
             h.backlight = match b {
                 Bl::None => Backlight::None,
                 Bl::Gpio => Backlight::Gpio { pin: 2, active_high: true },
+                Bl::Pwm => Backlight::Pwm { pin: 2, active_high: true },
                 Bl::Helper => Backlight::I2cByte { helper_addr: 0x30, full: 0, dimmest: 244, off: 245 },
             };
         }
     });
     match &mut h.backlight {
-        Backlight::Gpio { pin: p, active_high } => {
+        Backlight::Gpio { pin: p, active_high } | Backlight::Pwm { pin: p, active_high } => {
             pin_row(ui, "  Backlight pin", p, max_gpio);
             row(ui, "  Switches on", |ui| {
                 ui.selectable_value(active_high, true, "high");

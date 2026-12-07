@@ -74,6 +74,12 @@ pub struct DisplayHw {
     pub width: u32,
     pub height: u32,
     pub bus: Bus,
+    /// The panel needs its colours inverted (many IPS panels on ST7789 / ILI9341 controllers do).
+    #[serde(default)]
+    pub invert: bool,
+    /// The panel's red and blue are swapped (BGR order).
+    #[serde(default)]
+    pub bgr: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -197,6 +203,8 @@ pub enum Backlight {
     None,
     /// A GPIO switches it on and off.
     Gpio { pin: i32, active_high: bool },
+    /// A GPIO driven with PWM: the brightness can be set from 0 to 100 %.
+    Pwm { pin: i32, active_high: bool },
     /// A helper chip on the I2C bus takes one byte: `full` = brightest ... `dimmest`, `off` = switched off. (`full` may be
     /// larger than `dimmest`: some chips count the other way round.)
     I2cByte { helper_addr: u8, full: u8, dimmest: u8, off: u8 },
@@ -246,6 +254,12 @@ pub struct McuDef {
     pub max_gpio: i32,
     pub default_flash_mb: u32,
     pub default_psram: Option<&'static str>,
+    /// CPU clock the starter projects run at (the *Tools > CPU Frequency* entry, `CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ`).
+    pub cpu_mhz: u32,
+    /// Chips whose Arduino *Tools* menu has a PSRAM entry (no entry on chips that never have PSRAM).
+    pub arduino_psram_menu: bool,
+    /// Chips whose USB port is the chip's own (USB Serial/JTAG): *Tools > USB CDC On Boot* must be enabled for `Serial`.
+    pub arduino_usb_cdc_on_boot: bool,
 }
 
 pub const MCUS: &[McuDef] = &[
@@ -258,11 +272,32 @@ pub const MCUS: &[McuDef] = &[
         arduino_board: "ESP32S3 Dev Module",
         arduino_fqbn: "esp32:esp32:esp32s3",
         arduino_core_name: "esp32 (by Espressif Systems)",
-        arduino_core_version: "3.3.8",
+        arduino_core_version: "3.3.12",
         arduino_core_url: None,
         max_gpio: 48,
         default_flash_mb: 16,
         default_psram: Some("octal"),
+        cpu_mhz: 240,
+        arduino_psram_menu: true,
+        arduino_usb_cdc_on_boot: false,
+    },
+    McuDef {
+        id: "esp32c6",
+        name: "ESP32-C6",
+        family: Family::Esp32,
+        frameworks: &[Framework::EspIdf, Framework::Arduino],
+        idf_target: "esp32c6",
+        arduino_board: "ESP32C6 Dev Module",
+        arduino_fqbn: "esp32:esp32:esp32c6",
+        arduino_core_name: "esp32 (by Espressif Systems)",
+        arduino_core_version: "3.3.12",
+        arduino_core_url: None,
+        max_gpio: 30,
+        default_flash_mb: 4,
+        default_psram: None,
+        cpu_mhz: 160,
+        arduino_psram_menu: false,
+        arduino_usb_cdc_on_boot: true,
     },
     McuDef {
         id: "rp2040",
@@ -278,6 +313,9 @@ pub const MCUS: &[McuDef] = &[
         max_gpio: 28,
         default_flash_mb: 2,
         default_psram: None,
+        cpu_mhz: 133,
+        arduino_psram_menu: false,
+        arduino_usb_cdc_on_boot: false,
     },
 ];
 
@@ -287,8 +325,11 @@ pub fn mcu(id: &str) -> Option<&'static McuDef> {
 
 /// How a display controller is driven by `esp_lcd`.
 pub struct EspLcdDisplay {
-    /// Function that creates the panel for a non-RGB controller (`esp_lcd_new_panel_st7789`), with its component.
-    /// `None` for the built-in RGB panel.
+    /// Header and function that create the panel for a non-RGB controller (`esp_lcd_panel_st7789.h`,
+    /// `esp_lcd_new_panel_st7789`). `None` for the built-in RGB panel.
+    pub header: Option<&'static str>,
+    pub new_fn: Option<&'static str>,
+    /// Managed component the function comes from (`None`: part of ESP-IDF itself).
     pub component: Option<&'static str>,
 }
 
@@ -316,7 +357,7 @@ pub const DISPLAY_DRIVERS: &[DisplayDriverDef] = &[
         native_size: None,
         lovyan: Some("Panel_RGB"),
         tft_espi: None,
-        esp_lcd: Some(EspLcdDisplay { component: None }),
+        esp_lcd: Some(EspLcdDisplay { header: None, new_fn: None, component: None }),
     },
     DisplayDriverDef {
         id: "ili9225",
@@ -327,6 +368,16 @@ pub const DISPLAY_DRIVERS: &[DisplayDriverDef] = &[
         lovyan: None,
         tft_espi: Some("ILI9225_DRIVER"),
         esp_lcd: None,
+    },
+    DisplayDriverDef {
+        id: "st7789",
+        name: "ST7789 (SPI, up to 240 × 320)",
+        bus: BusKind::Spi,
+        only_mcus: &[],
+        native_size: None,
+        lovyan: Some("Panel_ST7789"),
+        tft_espi: Some("ST7789_DRIVER"),
+        esp_lcd: Some(EspLcdDisplay { header: Some("esp_lcd_panel_st7789.h"), new_fn: Some("esp_lcd_new_panel_st7789"), component: None }),
     },
 ];
 
@@ -453,6 +504,8 @@ pub fn default_bus(mcu: &McuDef, kind: BusKind) -> Bus {
         }),
         // Pico: SPI0 on GP18 (SCK) / GP19 (MOSI)
         (BusKind::Spi, Family::Rp2040) => Bus::Spi(SpiBus { sclk: 18, mosi: 19, miso: -1, cs: 17, dc: 20, rst: 21, freq_hz: 20_000_000, host: 0 }),
+        // ESP32-C6: the pins of the Arduino core's default SPI
+        (BusKind::Spi, Family::Esp32) if mcu.id == "esp32c6" => Bus::Spi(SpiBus { sclk: 21, mosi: 19, miso: -1, cs: 18, dc: 15, rst: 14, freq_hz: 40_000_000, host: 0 }),
         // ESP32-S3: the default FSPI pins
         (BusKind::Spi, Family::Esp32) => Bus::Spi(SpiBus { sclk: 12, mosi: 11, miso: -1, cs: 10, dc: 9, rst: 8, freq_hz: 40_000_000, host: 0 }),
     }
@@ -461,6 +514,7 @@ pub fn default_bus(mcu: &McuDef, kind: BusKind) -> Bus {
 pub fn default_touch(mcu: &McuDef, driver: &TouchDriverDef) -> TouchHw {
     let bus = match (driver.bus, mcu.family) {
         (TouchBusKind::I2c, Family::Rp2040) => TouchBus::I2c { port: 0, sda: 4, scl: 5, freq_hz: 400_000, addr: driver.default_addr },
+        (TouchBusKind::I2c, Family::Esp32) if mcu.id == "esp32c6" => TouchBus::I2c { port: 0, sda: 6, scl: 7, freq_hz: 400_000, addr: driver.default_addr },
         (TouchBusKind::I2c, Family::Esp32) => TouchBus::I2c { port: 0, sda: 8, scl: 9, freq_hz: 400_000, addr: driver.default_addr },
         (TouchBusKind::Spi, Family::Rp2040) => TouchBus::Spi { cs: 16, freq_hz: 2_000_000 },
         (TouchBusKind::Spi, Family::Esp32) => TouchBus::Spi { cs: 7, freq_hz: 2_000_000 },
@@ -481,7 +535,7 @@ pub fn default_hw(mcu_id: &str) -> Option<Hw> {
     let (width, height) = d.native_size.unwrap_or((800, 480));
     Some(Hw {
         mcu: m.id.to_string(),
-        display: DisplayHw { driver: d.id.to_string(), width, height, bus: default_bus(m, d.bus) },
+        display: DisplayHw { driver: d.id.to_string(), width, height, bus: default_bus(m, d.bus), invert: false, bgr: false },
         touch: None,
         backlight: Backlight::None,
         memory: Memory { flash_mb: m.default_flash_mb, psram: m.default_psram.map(|s| s.to_string()) },

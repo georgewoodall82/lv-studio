@@ -21,7 +21,11 @@ pub(super) fn check(hw: &Hw) -> Result<(), String> {
                 return Err("the RGB panel interface needs an ESP32-S3".into());
             }
         }
-        Bus::Spi(_) => return Err("SPI displays are not supported in ESP-IDF starter projects yet".into()),
+        Bus::Spi(_) => {
+            if dd.esp_lcd.as_ref().and_then(|e| e.new_fn).is_none() {
+                return Err(format!("{} has no esp_lcd panel driver in the generator yet", dd.name));
+            }
+        }
     }
     if let Some(t) = &hw.touch {
         let td = touch_driver(&t.driver).ok_or("unknown touch driver")?;
@@ -41,7 +45,20 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
     let mut vars = vec![];
 
     // ---- includes -------------------------------------------------------------------------------------------------
-    let mut inc = String::from("#include \"esp_lcd_panel_ops.h\"\n#include \"esp_lcd_panel_rgb.h\"\n");
+    let dd = display_driver(&hw.display.driver).ok_or("unknown display driver")?;
+    let mut inc = String::from("#include \"esp_lcd_panel_ops.h\"\n");
+    match &hw.display.bus {
+        Bus::Rgb16(_) => inc.push_str("#include \"esp_lcd_panel_rgb.h\"\n"),
+        Bus::Spi(_) => {
+            inc.push_str("#include \"driver/spi_master.h\"\n#include \"esp_lcd_panel_io.h\"\n");
+            if let Some(h) = dd.esp_lcd.as_ref().and_then(|e| e.header) {
+                inc.push_str(&format!("#include \"{h}\"\n"));
+            }
+        }
+    }
+    if let Backlight::Pwm { .. } = &hw.backlight {
+        inc.push_str("#include \"driver/ledc.h\"\n");
+    }
     let i2c = matches!(hw.touch.as_ref().map(|t| &t.bus), Some(TouchBus::I2c { .. }));
     if i2c {
         inc.push_str("#include \"driver/i2c_master.h\"\n#include \"esp_lcd_panel_io.h\"\n");
@@ -64,10 +81,15 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
     }
 
     // backlight
-    b.push_str("/* ---- backlight ---- */\n\nvoid display_set_backlight(uint8_t percent)\n{\n");
+    b.push_str("/* ---- backlight ---- */\n\n");
+    if let Backlight::Pwm { .. } = &hw.backlight {
+        b.push_str("#define BACKLIGHT_PWM_HZ   5000\n#define BACKLIGHT_PWM_MAX  1023 /* 10-bit duty */\n\n");
+    }
+    b.push_str("void display_set_backlight(uint8_t percent)\n{\n");
     match &hw.backlight {
         Backlight::None => b.push_str("    (void)percent; /* this board has no backlight control */\n"),
         Backlight::Gpio { .. } => b.push_str("    if (percent > 100) {\n        percent = 100;\n    }\n    gpio_set_level(BACKLIGHT_PIN, (percent > 0) == (BACKLIGHT_ACTIVE_HIGH != 0));\n"),
+        Backlight::Pwm { .. } => b.push_str("    if (percent > 100) {\n        percent = 100;\n    }\n    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0, (uint32_t)percent * BACKLIGHT_PWM_MAX / 100);\n    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_0);\n"),
         Backlight::I2cByte { .. } => b.push_str(
             "    if (percent > 100) {\n        percent = 100;\n    }\n    /* some chips count the other way round (0 = brightest), so work with signed numbers */\n    int value = percent == 0 ? BACKLIGHT_OFF : BACKLIGHT_FULL + (100 - percent) * (BACKLIGHT_DIMMEST - BACKLIGHT_FULL) / 100;\n    helper_send((uint8_t)value);\n",
         ),
@@ -78,6 +100,11 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
     b.push_str("/* ---- power-up: bus, backlight, touch reset ---- */\n\nstatic void power_up(void)\n{\n");
     if let Backlight::Gpio { .. } = &hw.backlight {
         b.push_str("    gpio_reset_pin(BACKLIGHT_PIN);\n    gpio_set_direction(BACKLIGHT_PIN, GPIO_MODE_OUTPUT);\n");
+    }
+    if let Backlight::Pwm { .. } = &hw.backlight {
+        b.push_str(
+            "    ledc_timer_config_t pwm_timer = {\n        .speed_mode = LEDC_LOW_SPEED_MODE,\n        .duty_resolution = LEDC_TIMER_10_BIT,\n        .timer_num = LEDC_TIMER_0,\n        .freq_hz = BACKLIGHT_PWM_HZ,\n        .clk_cfg = LEDC_AUTO_CLK,\n    };\n    ESP_ERROR_CHECK(ledc_timer_config(&pwm_timer));\n    ledc_channel_config_t pwm_channel = {\n        .gpio_num = BACKLIGHT_PIN,\n        .speed_mode = LEDC_LOW_SPEED_MODE,\n        .channel = LEDC_CHANNEL_0,\n        .timer_sel = LEDC_TIMER_0,\n        .duty = 0,\n        .hpoint = 0,\n        .flags.output_invert = (BACKLIGHT_ACTIVE_HIGH == 0),\n    };\n    ESP_ERROR_CHECK(ledc_channel_config(&pwm_channel));\n",
+        );
     }
     if let Some(TouchHw { reset: TouchReset::Pin { .. }, .. }) = &hw.touch {
         // the esp_lcd_touch component toggles the reset pin itself (touch_add)
@@ -103,7 +130,12 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
         Bus::Rgb16(_) => b.push_str(
             "/* ---- the screen: 16-bit RGB panel ---- */\n\nstatic void panel_init(void)\n{\n    esp_lcd_rgb_panel_config_t cfg = {\n        .clk_src = LCD_CLK_SRC_DEFAULT,\n        .timings = {\n            .pclk_hz = LCD_PIXEL_CLOCK_HZ,\n            .h_res = DISPLAY_WIDTH,\n            .v_res = DISPLAY_HEIGHT,\n            .hsync_pulse_width = LCD_HSYNC_PULSE,\n            .hsync_back_porch = LCD_HSYNC_BACK,\n            .hsync_front_porch = LCD_HSYNC_FRONT,\n            .vsync_pulse_width = LCD_VSYNC_PULSE,\n            .vsync_back_porch = LCD_VSYNC_BACK,\n            .vsync_front_porch = LCD_VSYNC_FRONT,\n            .flags.pclk_active_neg = LCD_PCLK_ACTIVE_NEG,\n        },\n        .data_width = 16,\n        .bits_per_pixel = 16,\n        .num_fbs = 1,\n        .bounce_buffer_size_px = DISPLAY_WIDTH * 10, /* keeps the picture steady while the CPU also uses PSRAM */\n        .dma_burst_size = 64,\n        .hsync_gpio_num = LCD_PIN_HSYNC,\n        .vsync_gpio_num = LCD_PIN_VSYNC,\n        .de_gpio_num = LCD_PIN_DE,\n        .pclk_gpio_num = LCD_PIN_PCLK,\n        .disp_gpio_num = -1,\n        .data_gpio_nums = {LCD_PINS_DATA},\n        .flags.fb_in_psram = 1,\n    };\n    ESP_ERROR_CHECK(esp_lcd_new_rgb_panel(&cfg, &s_panel));\n    ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));\n    ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));\n}\n\n",
         ),
-        Bus::Spi(_) => return Err("SPI displays are not supported in ESP-IDF starter projects yet".into()),
+        Bus::Spi(_) => {
+            let f = dd.esp_lcd.as_ref().and_then(|e| e.new_fn).ok_or("display driver")?;
+            b.push_str(&format!(
+                "/* ---- the screen: SPI panel ---- */\n\nstatic bool on_color_sent(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *user_ctx)\n{{\n    /* the picture has been sent: LVGL may draw into the buffer again */\n    if (s_disp) {{\n        lv_display_flush_ready(s_disp);\n    }}\n    return false;\n}}\n\nstatic void panel_init(void)\n{{\n    spi_bus_config_t bus_cfg = {{\n        .sclk_io_num = LCD_PIN_SCLK,\n        .mosi_io_num = LCD_PIN_MOSI,\n        .miso_io_num = LCD_PIN_MISO,\n        .quadwp_io_num = -1,\n        .quadhd_io_num = -1,\n        .max_transfer_sz = DISPLAY_WIDTH * LVGL_BUFFER_ROWS * 2,\n    }};\n    const spi_host_device_t host = (spi_host_device_t)(SPI2_HOST + LCD_SPI_HOST);\n    ESP_ERROR_CHECK(spi_bus_initialize(host, &bus_cfg, SPI_DMA_CH_AUTO));\n\n    esp_lcd_panel_io_handle_t io = NULL;\n    esp_lcd_panel_io_spi_config_t io_cfg = {{\n        .dc_gpio_num = LCD_PIN_DC,\n        .cs_gpio_num = LCD_PIN_CS,\n        .pclk_hz = LCD_SPI_HZ,\n        .lcd_cmd_bits = 8,\n        .lcd_param_bits = 8,\n        .spi_mode = 0,\n        .trans_queue_depth = 10,\n        .on_color_trans_done = on_color_sent,\n    }};\n    ESP_ERROR_CHECK(esp_lcd_new_panel_io_spi((esp_lcd_spi_bus_handle_t)host, &io_cfg, &io));\n\n    esp_lcd_panel_dev_config_t panel_cfg = {{\n        .reset_gpio_num = LCD_PIN_RST,\n        .rgb_ele_order = LCD_BGR ? LCD_RGB_ELEMENT_ORDER_BGR : LCD_RGB_ELEMENT_ORDER_RGB,\n        .bits_per_pixel = 16,\n    }};\n    ESP_ERROR_CHECK({f}(io, &panel_cfg, &s_panel));\n    ESP_ERROR_CHECK(esp_lcd_panel_reset(s_panel));\n    ESP_ERROR_CHECK(esp_lcd_panel_init(s_panel));\n    ESP_ERROR_CHECK(esp_lcd_panel_invert_color(s_panel, LCD_INVERT));\n    ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(s_panel, true));\n}}\n\n"
+            ));
+        }
     }
 
     // touch
@@ -121,6 +153,27 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
     }
     vars.push(("HW_BODY".to_string(), b));
 
+    // how a finished area reaches the screen, and where LVGL draws
+    let psram_fb = matches!(hw.display.bus, Bus::Rgb16(_)) && hw.memory.psram.is_some();
+    match &hw.display.bus {
+        Bus::Rgb16(_) => vars.push(("HW_FLUSH".to_string(), "    esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);\n    lv_display_flush_ready(disp);\n".to_string())),
+        Bus::Spi(_) => vars.push((
+            "HW_FLUSH".to_string(),
+            "    /* LVGL's 16-bit colours are little-endian, the screen wants the high byte first */\n    lv_draw_sw_rgb565_swap(px_map, (area->x2 - area->x1 + 1) * (area->y2 - area->y1 + 1));\n    /* the transfer runs in the background; on_color_sent() tells LVGL when it is done */\n    esp_lcd_panel_draw_bitmap(s_panel, area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);\n".to_string(),
+        )),
+    }
+    if psram_fb {
+        vars.push(("LVGL_BUFFER_ROWS".to_string(), "40".to_string()));
+        vars.push(("LVGL_BUFFER_CAPS".to_string(), "MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT".to_string()));
+        vars.push(("LVGL_BUFFER_NOTE".to_string(), "Two buffers of this size are kept in PSRAM.".to_string()));
+        vars.push(("LVGL_BUFFER_ERROR".to_string(), "not enough PSRAM for the drawing buffers (is PSRAM enabled?)".to_string()));
+    } else {
+        vars.push(("LVGL_BUFFER_ROWS".to_string(), "20".to_string()));
+        vars.push(("LVGL_BUFFER_CAPS".to_string(), "MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL".to_string()));
+        vars.push(("LVGL_BUFFER_NOTE".to_string(), "Two buffers of this size are kept in the chip's own memory.".to_string()));
+        vars.push(("LVGL_BUFFER_ERROR".to_string(), "not enough memory for the drawing buffers (lower LVGL_BUFFER_ROWS)".to_string()));
+    }
+
     // ---- build configuration --------------------------------------------------------------------------------------
     let mut deps = String::new();
     if let Some(t) = &hw.touch {
@@ -130,9 +183,7 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
     vars.push(("HW_DEPENDENCIES".to_string(), deps));
 
     let mut sdk = format!("CONFIG_IDF_TARGET=\"{}\"\nCONFIG_ESPTOOLPY_FLASHSIZE_{}MB=y\n", ctx.mcu.idf_target, hw.memory.flash_mb);
-    if hw.mcu == "esp32s3" {
-        sdk.push_str("CONFIG_ESPTOOLPY_FLASHMODE_QIO=y\nCONFIG_ESPTOOLPY_FLASHFREQ_80M=y\nCONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y\n");
-    }
+    sdk.push_str(&format!("CONFIG_ESPTOOLPY_FLASHMODE_QIO=y\nCONFIG_ESPTOOLPY_FLASHFREQ_80M=y\nCONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_{}=y\n", ctx.mcu.cpu_mhz));
     match hw.memory.psram.as_deref() {
         Some("octal") => sdk.push_str("\n# The screen's frame buffer lives in PSRAM.\nCONFIG_SPIRAM=y\nCONFIG_SPIRAM_MODE_OCT=y\nCONFIG_SPIRAM_SPEED_80M=y\nCONFIG_SPIRAM_USE_MALLOC=y\nCONFIG_ESP32S3_DATA_CACHE_LINE_64B=y\n"),
         Some("quad") => sdk.push_str("\n# The screen's frame buffer lives in PSRAM.\nCONFIG_SPIRAM=y\nCONFIG_SPIRAM_MODE_QUAD=y\nCONFIG_SPIRAM_USE_MALLOC=y\n"),

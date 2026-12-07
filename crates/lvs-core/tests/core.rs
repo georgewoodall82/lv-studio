@@ -633,3 +633,83 @@ fn custom_hardware_pico_ili9225() {
     esp.touch = Some(touch);
     assert!(board_project::supported(&esp, Framework::Arduino).is_err());
 }
+
+#[test]
+fn waveshare_c6_lcd_13_starter_projects() {
+    use lvs_core::hw::*;
+    use lvs_core::{board_project, boards, Display};
+    let b = boards::board("waveshare-esp32-c6-lcd-1-3").unwrap();
+    assert_eq!((b.width, b.height), (240, 240));
+    let hw = (b.hardware.unwrap())();
+    assert!(hw.problems().is_empty(), "{:?}", hw.problems());
+    // an SPI panel without touch: both frameworks work
+    assert_eq!(board_project::available(&hw), vec![Framework::EspIdf, Framework::Arduino]);
+    let display = Display::default();
+    let t = board_project::target(b.id, &display).unwrap();
+    let file = |out: &board_project::StarterOutput, path: &str| -> String {
+        out.files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("no {path}")).as_str().to_string()
+    };
+
+    // ESP-IDF: esp32c6 target, esp_lcd ST7789, PWM backlight, buffers in internal memory, byte swap + async flush
+    let mut p = lvs_core::templates::blank("Wave", 240, 240);
+    board_project::configure(&mut p, &t, Framework::EspIdf);
+    let idf = board_project::generate(&t, Framework::EspIdf, &p).unwrap();
+    let sdk = file(&idf, "sdkconfig.defaults");
+    assert!(sdk.contains("CONFIG_IDF_TARGET=\"esp32c6\"") && sdk.contains("FLASHSIZE_4MB") && sdk.contains("CPU_FREQ_MHZ_160"));
+    assert!(!sdk.contains("SPIRAM"), "this chip has no PSRAM");
+    let pins = file(&idf, "main/display/board_pins.h");
+    for line in ["LCD_PIN_SCLK   7", "LCD_PIN_MOSI   6", "LCD_PIN_CS     14", "LCD_PIN_DC     15", "LCD_PIN_RST    21", "LCD_INVERT     1", "BACKLIGHT_PIN          22"] {
+        assert!(pins.contains(line), "missing {line} in\n{pins}");
+    }
+    let display_c = file(&idf, "main/display/display.c");
+    assert!(display_c.contains("esp_lcd_new_panel_st7789") && display_c.contains("ledc_channel_config") && display_c.contains("lv_draw_sw_rgb565_swap"));
+    assert!(display_c.contains("MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL") && !display_c.contains("MALLOC_CAP_SPIRAM"));
+    assert!(display_c.contains("tskNO_AFFINITY"));
+    // the README does not talk about touch or PSRAM
+    let readme = file(&idf, "README.md");
+    assert!(!readme.contains("Touch does not respond") && !readme.contains("enough PSRAM") && !readme.contains("Touch it"), "{readme}");
+    assert!(readme.contains("Colours look inverted"));
+
+    // Arduino: LovyanGFX with an SPI bus and the ST7789 panel, no touch, the C6 board settings
+    let mut p = lvs_core::templates::blank("Wave", 240, 240);
+    board_project::configure(&mut p, &t, Framework::Arduino);
+    let ino = board_project::generate(&t, Framework::Arduino, &p).unwrap();
+    let lgfx = file(&ino, "src/display/lgfx_config.h");
+    assert!(lgfx.contains("lgfx::Panel_ST7789") && lgfx.contains("lgfx::Bus_SPI") && !lgfx.contains("Bus_RGB") && !lgfx.contains("driver/i2c.h"));
+    assert!(lgfx.contains("cfg.panel_width = 240;"));
+    let cpp = file(&ino, "src/display/display.cpp");
+    assert!(cpp.contains("analogWrite(BACKLIGHT_PIN") && cpp.contains("gfx.setRotation(0)") && cpp.contains("static void touch_add() {}"));
+    let readme = file(&ino, "README.md");
+    for row in ["ESP32C6 Dev Module", "USB CDC On Boot | **Enabled**", "CPU Frequency | **160MHz (WiFi)**", "Flash Size | **4MB (32Mb)**", "3.3.12"] {
+        assert!(readme.contains(row), "README lacks {row}");
+    }
+    assert!(!readme.contains("| PSRAM |") && !readme.contains("Touch does not respond") && !readme.contains("Not enough PSRAM"));
+
+    // a landscape ST7789 turns the controller's portrait memory sideways
+    let mut wide = hw.clone();
+    wide.display.width = 320;
+    wide.display.height = 240;
+    let tw = board_project::Target { hw: wide, board_id: String::new(), name: "Wide".into(), notes: String::new() };
+    let out = board_project::generate(&tw, Framework::Arduino, &lvs_core::templates::blank("W", 320, 240)).unwrap();
+    assert!(file(&out, "src/display/display.cpp").contains("gfx.setRotation(1)"));
+    assert!(file(&out, "src/display/lgfx_config.h").contains("cfg.panel_width = 240;") && file(&out, "src/display/lgfx_config.h").contains("cfg.panel_height = 320;"));
+
+    // an ILI9225 on the C6 has no library: LovyanGFX has no driver for it and TFT_eSPI does not run on the C6
+    let mut ili = hw.clone();
+    set_display_driver(&mut ili, "ili9225");
+    assert!(board_project::supported(&ili, Framework::Arduino).unwrap_err().contains("TFT_eSPI does not support the ESP32-C6"));
+    assert!(board_project::supported(&ili, Framework::EspIdf).is_err());
+    // the Pico keeps using TFT_eSPI for SPI displays, even ones LovyanGFX knows
+    let mut pico = default_hw("rp2040").unwrap();
+    set_display_driver(&mut pico, "st7789");
+    pico.display.width = 240;
+    pico.display.height = 240;
+    let out = board_project::generate(
+        &board_project::Target { hw: pico, board_id: String::new(), name: "Pico".into(), notes: String::new() },
+        Framework::Arduino,
+        &lvs_core::templates::blank("P", 240, 240),
+    )
+    .unwrap();
+    assert!(out.files.iter().any(|f| f.path == "User_Setup.h"));
+    assert!(file(&out, "User_Setup.h").contains("#define ST7789_DRIVER"));
+}
