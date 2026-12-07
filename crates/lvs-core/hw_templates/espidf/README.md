@@ -31,7 +31,9 @@ the rest to you.
 1. **Install ESP-IDF** version 5.2 or newer (this project was built with 5.5): follow Espressif's "Get Started" guide
    for your system, <https://docs.espressif.com/projects/esp-idf/en/stable/get-started/>. In a terminal,
    run the ESP-IDF environment script (`export.sh` / `export.ps1`) so that `idf.py` works. You can also use the
-   ESP-IDF extension for VS Code.
+   ESP-IDF extension for VS Code. Make sure the tools for the **{{IDF_TARGET}}** chip are installed (for example
+   `./install.sh {{IDF_TARGET}}` in the ESP-IDF folder, then run `export.sh` again); if you installed ESP-IDF for another
+   chip only, the build stops with "compiler not found".
 2. **Connect the board** with a USB cable. It appears as a serial port (on Windows `COM3` or similar, on Linux
    `/dev/ttyUSB0`). If no port appears, you may need the USB driver for the board's USB chip (often CH340 or CP210x).
 3. In the project folder run:
