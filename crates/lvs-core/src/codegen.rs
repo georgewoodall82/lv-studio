@@ -535,6 +535,14 @@ pub fn write_files(files: &[GeneratedFile], out_dir: &Path) -> Result<Vec<String
     Ok(written)
 }
 
+/// The `lv_conf.h` switches the UI needs (fonts, widgets, features) as macro names, e.g. `LV_FONT_MONTSERRAT_28`,
+/// `LV_USE_QRCODE`. Colour settings are left out. Empty when the project cannot be generated.
+pub fn required_options(p: &Project) -> Vec<String> {
+    let Ok((files, _)) = generate(p, None) else { return vec![] };
+    let target = Target::parse(&p.export.lvgl_version).unwrap_or_else(Target::latest);
+    required_lv_conf(p, &build_program(p), &files, &target).into_iter().map(|(n, _, _)| n).filter(|n| n.starts_with("LV_FONT_") || n.starts_with("LV_USE_")).collect()
+}
+
 /// The `lv_conf.h` options this project's generated code needs, as (name, value, reason).
 fn required_lv_conf(p: &Project, prog: &Program, files: &[GeneratedFile], target: &Target) -> Vec<(String, String, String)> {
     let (name, value, why) = target.color_conf(&p.display.color_format);

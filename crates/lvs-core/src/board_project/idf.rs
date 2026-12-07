@@ -140,10 +140,15 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
     }
     vars.push(("HW_SDKCONFIG".to_string(), sdk));
     vars.push(("IDF_TARGET".to_string(), ctx.mcu.idf_target.to_string()));
+    // whatever the UI needs on top of the generous defaults in the skeleton (another font, a widget)
+    let mut req: Vec<String> = crate::codegen::required_options(ctx.project);
+    req.sort();
+    req.dedup();
+    vars.push(("LV_REQUIRED".to_string(), req.iter().map(|o| format!("CONFIG_{o}=y\n")).collect()));
     // an app partition that fits the flash: leave 1 MB for the bootloader, nvs and the like, at most 8 MB
     let factory_mb = hw.memory.flash_mb.saturating_sub(1).clamp(1, 8);
     vars.push(("FACTORY_SIZE".to_string(), format!("0x{:X}", factory_mb * 0x100000)));
 
     let files = vec![GeneratedFile { path: "main/display/board_pins.h".into(), content: pins_header(hw).into_bytes(), overwrite: true }];
-    Ok(Built { vars, files })
+    Ok(Built { vars, overlay: None, files })
 }

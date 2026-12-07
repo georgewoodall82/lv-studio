@@ -1,12 +1,19 @@
-//! Arduino flavor: LovyanGFX drives the panel and the touch controller.
+//! Arduino flavors: LovyanGFX (ESP32 RGB panels and anything else it knows) and TFT_eSPI (SPI controllers LovyanGFX
+//! does not have, e.g. the ILI9225, on any chip TFT_eSPI supports, including the Raspberry Pi Pico).
 //!
-//! The skeleton (`hw_templates/arduino/`) holds the LVGL glue; this file generates the board-specific pieces: the
-//! LovyanGFX device class (`lgfx_config.h`), the power-up / backlight code and the touch hook of `display.cpp`, and the
-//! pin header. TFT_eSPI is listed in the driver tables (`hw.rs`) but has no generator yet: [`check`] says so.
+//! The skeleton (`hw_templates/arduino/`) holds the shared files; the TFT_eSPI flavor overlays its own `display.cpp`
+//! (`hw_templates/arduino-tft_espi/`). This file generates the library-specific pieces: the LovyanGFX device class
+//! (`lgfx_config.h`) or TFT_eSPI's `User_Setup.h`, the power-up / backlight code, and the README values that depend on
+//! the microcontroller (which board package to install, which Tools settings to choose).
 
 use super::{check_helper_bus, pins_header, Built, Ctx};
 use crate::codegen::GeneratedFile;
 use crate::hw::*;
+
+/// The LovyanGFX release the starter projects were compile-checked with.
+pub const LOVYAN_VERSION: &str = "1.3.1";
+/// The TFT_eSPI release the starter projects were compile-checked with.
+pub const TFT_ESPI_VERSION: &str = "2.5.43";
 
 /// The library a starter project would use for this hardware, or why none can.
 pub(super) fn check(hw: &Hw) -> Result<Library, String> {
@@ -30,7 +37,16 @@ pub(super) fn check(hw: &Hw) -> Result<Library, String> {
     }
     let tft_ok = dd.tft_espi.is_some() && td.map(|t| t.tft_espi.is_some()).unwrap_or(true);
     if tft_ok {
-        return Err("starter projects with TFT_eSPI are not implemented yet".into());
+        if !matches!(hw.display.bus, Bus::Spi(_)) {
+            return Err("TFT_eSPI starter projects only support SPI displays".into());
+        }
+        if td.is_some() {
+            return Err("touch controllers are not implemented for TFT_eSPI starter projects yet".into());
+        }
+        if matches!(hw.backlight, Backlight::I2cByte { .. }) {
+            return Err("a backlight behind an I2C helper chip is not implemented for TFT_eSPI starter projects yet".into());
+        }
+        return Ok(Library::TftEspi);
     }
     Err(format!("no supported library drives {}{}", dd.name, td.map(|t| format!(" together with {}", t.name)).unwrap_or_default()))
 }
@@ -41,7 +57,106 @@ fn flash_label(mb: u32) -> String {
 
 pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
     let hw = ctx.hw;
-    check(hw)?;
+    let lib = check(hw)?;
+    let mut b = match lib {
+        Library::LovyanGfx => build_lovyan(ctx)?,
+        Library::TftEspi => build_tft_espi(ctx)?,
+        Library::EspLcd => return Err("esp_lcd is not an Arduino library".into()),
+    };
+    b.vars.extend(readme_values(ctx, lib));
+    b.vars.push(("LV_CONF_OPTIONS".to_string(), lv_conf_options(ctx)));
+    Ok(b)
+}
+
+/// The `lv_conf.h` switches: a base set for the chip plus whatever the UI needs.
+fn lv_conf_options(ctx: &Ctx) -> String {
+    let mut opts: Vec<String> = vec!["LV_USE_OBSERVER".into()];
+    let fonts: &[u32] = match ctx.mcu.family {
+        Family::Esp32 => &[12, 16, 18, 20, 22, 24, 28, 32, 36, 40, 48],
+        Family::Rp2040 => &[12, 16, 20],
+    };
+    if ctx.mcu.family == Family::Esp32 {
+        opts.push("LV_USE_QRCODE".into());
+        opts.push("LV_USE_TINY_TTF".into());
+    }
+    opts.extend(fonts.iter().map(|f| format!("LV_FONT_MONTSERRAT_{f}")));
+    opts.extend(crate::codegen::required_options(ctx.project));
+    opts.sort();
+    opts.dedup();
+    opts.iter().map(|o| format!("#define {o} 1\n")).collect()
+}
+
+/// README text that depends on the microcontroller and the library.
+fn readme_values(ctx: &Ctx, lib: Library) -> Vec<(String, String)> {
+    let hw = ctx.hw;
+    let m = ctx.mcu;
+    let mut v = vec![];
+    // step 1: the board package
+    let core = match &m.arduino_core_url {
+        Some(url) => format!(
+            "Open *File > Preferences* and add this line to *Additional boards manager URLs*:\n   `{url}`\n   Then open *Tools > Board > Boards Manager*, search for **pico** and install **{}** (version {} was used to check this project).",
+            m.arduino_core_name, m.arduino_core_version
+        ),
+        None => format!("Add the boards: *Tools > Board > Boards Manager*, search for **esp32** and install **{}**, version **{}** (the version this project was compile-checked with).", m.arduino_core_name, m.arduino_core_version),
+    };
+    v.push(("ARDUINO_CORE_STEP".to_string(), core));
+    // step 2: libraries and where the configuration files go
+    let libs = match lib {
+        Library::LovyanGfx => format!(
+            "   * **lvgl** version **{}.0** (newer versions may not match the exported UI)\n   * **LovyanGFX** version **{LOVYAN_VERSION}** (draws on the screen and reads the touch panel)\n\n   Then **copy the file `lv_conf.h` from this folder into your Arduino `libraries` folder** (the folder that\n   contains the `lvgl` folder). It is:",
+            super::STARTER_LVGL
+        ),
+        _ => format!(
+            "   * **lvgl** version **{}.0** (newer versions may not match the exported UI)\n   * **TFT_eSPI** by Bodmer, version **{TFT_ESPI_VERSION}** (draws on the screen)\n\n   Then **copy the file `lv_conf.h` from this folder into your Arduino `libraries` folder** (the folder that\n   contains the `lvgl` folder), and **copy `User_Setup.h` from this folder into `libraries/TFT_eSPI/`**, replacing\n   the file of the same name (it tells TFT_eSPI which display you have and how it is wired). Your `libraries` folder is:",
+            super::STARTER_LVGL
+        ),
+    };
+    v.push(("ARDUINO_LIB_STEPS".to_string(), libs));
+    v.push(("ARDUINO_EXTRA_TREE".to_string(), if lib == Library::TftEspi { "├── User_Setup.h            TFT_eSPI settings (display type and wiring): copy it to libraries/TFT_eSPI/ (step 2)\n".to_string() } else { String::new() }));
+    v.push(("PINS_FILE".to_string(), if lib == Library::TftEspi { "User_Setup.h".to_string() } else { "src/display/board_pins.h".to_string() }));
+    v.push(("PINS_TREE".to_string(), if lib == Library::TftEspi { String::new() } else { "│   │   └── board_pins.h    the wiring and timing of the screen, in one place\n".to_string() }));
+    // Tools settings
+    let mut rows = vec![("Board".to_string(), m.arduino_board.to_string())];
+    match m.family {
+        Family::Esp32 => {
+            rows.push(("Flash Size".to_string(), flash_label(hw.memory.flash_mb)));
+            rows.push((
+                "PSRAM".to_string(),
+                match hw.memory.psram.as_deref() {
+                    Some("octal") => "OPI PSRAM".to_string(),
+                    Some("quad") => "QSPI PSRAM".to_string(),
+                    _ => "Disabled".to_string(),
+                },
+            ));
+            rows.push(("Partition Scheme".to_string(), "Huge APP (3MB No OTA/1MB SPIFFS)".to_string()));
+        }
+        Family::Rp2040 => {
+            rows.push(("Flash Size".to_string(), format!("{}MB (no FS)", hw.memory.flash_mb)));
+        }
+    }
+    rows.push(("Port".to_string(), "the board's serial port".to_string()));
+    let mut t = String::from("   | Setting | Value |\n   |---|---|\n");
+    for (k, val) in rows {
+        let val = if k == "Port" { val } else { format!("**{val}**") };
+        t.push_str(&format!("   | {k} | {val} |\n"));
+    }
+    v.push(("ARDUINO_SETTINGS".to_string(), t));
+    v.push((
+        "ARDUINO_USB_NOTE".to_string(),
+        match m.family {
+            Family::Esp32 => "Connect the board with a USB cable and press **Upload**. If no port shows up, you may need the USB driver for the board's USB chip (often CH340 or CP210x).".to_string(),
+            Family::Rp2040 => "Hold the **BOOTSEL** button on the Pico while plugging it in, then press **Upload**; the Pico shows up as a drive for the first upload and as a serial port afterwards.".to_string(),
+        },
+    ));
+    v
+}
+
+// ---------------------------------------------------------------------------------------------
+// LovyanGFX
+// ---------------------------------------------------------------------------------------------
+
+fn build_lovyan(ctx: &Ctx) -> Result<Built, String> {
+    let hw = ctx.hw;
     let mut vars = vec![];
 
     // ---- LovyanGFX device -----------------------------------------------------------------------------------------
@@ -89,13 +204,7 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
         b.push_str("static bool i2c_present(uint8_t addr)\n{\n    Wire.beginTransmission(addr);\n    return Wire.endTransmission() == 0;\n}\n\n");
     }
     b.push_str("// ---- backlight ---------------------------------------------------------------------------------------------\n\nvoid display_set_backlight(uint8_t percent)\n{\n");
-    match &hw.backlight {
-        Backlight::None => b.push_str("    (void)percent; // this board has no backlight control\n"),
-        Backlight::Gpio { .. } => b.push_str("    digitalWrite(BACKLIGHT_PIN, (percent > 0) == (BACKLIGHT_ACTIVE_HIGH != 0) ? HIGH : LOW);\n"),
-        Backlight::I2cByte { .. } => b.push_str(
-            "    if (percent > 100) {\n        percent = 100;\n    }\n    // some chips count the other way round (0 = brightest), so work with signed numbers\n    int value = percent == 0 ? BACKLIGHT_OFF : BACKLIGHT_FULL + (100 - percent) * (BACKLIGHT_DIMMEST - BACKLIGHT_FULL) / 100;\n    helper_send((uint8_t)value);\n",
-        ),
-    }
+    backlight_body(&mut b, &hw.backlight);
     b.push_str("}\n\n// ---- power-up: bus, backlight, touch reset ----------------------------------------------------------------\n\nstatic void power_up()\n{\n");
     if let Backlight::Gpio { .. } = &hw.backlight {
         b.push_str("    pinMode(BACKLIGHT_PIN, OUTPUT);\n");
@@ -118,25 +227,71 @@ pub(super) fn build(ctx: &Ctx) -> Result<Built, String> {
     }
     vars.push(("HW_BODY".to_string(), b));
 
-    // ---- README values ---------------------------------------------------------------------------------------------
-    vars.push(("ARDUINO_BOARD".to_string(), ctx.mcu.arduino_board.to_string()));
-    vars.push(("ARDUINO_FLASH".to_string(), flash_label(hw.memory.flash_mb)));
-    vars.push((
-        "ARDUINO_PSRAM".to_string(),
-        match hw.memory.psram.as_deref() {
-            Some("octal") => "OPI PSRAM".to_string(),
-            Some("quad") => "QSPI PSRAM".to_string(),
-            _ => "Disabled".to_string(),
-        },
-    ));
-    vars.push(("LOVYAN_VERSION".to_string(), LOVYAN_VERSION.to_string()));
-
     let files = vec![
         GeneratedFile { path: "src/display/board_pins.h".into(), content: pins_header(hw).into_bytes(), overwrite: true },
         GeneratedFile { path: "src/display/lgfx_config.h".into(), content: g.into_bytes(), overwrite: true },
     ];
-    Ok(Built { vars, files })
+    Ok(Built { vars, overlay: None, files })
 }
 
-/// The LovyanGFX release the starter projects were compile-checked with.
-pub const LOVYAN_VERSION: &str = "1.3.1";
+/// Body of `display_set_backlight(uint8_t percent)` for GPIO / no control / helper chip.
+fn backlight_body(b: &mut String, bl: &Backlight) {
+    match bl {
+        Backlight::None => b.push_str("    (void)percent; // this board has no backlight control\n"),
+        Backlight::Gpio { .. } => b.push_str("    digitalWrite(BACKLIGHT_PIN, (percent > 0) == (BACKLIGHT_ACTIVE_HIGH != 0) ? HIGH : LOW);\n"),
+        Backlight::I2cByte { .. } => b.push_str(
+            "    if (percent > 100) {\n        percent = 100;\n    }\n    // some chips count the other way round (0 = brightest), so work with signed numbers\n    int value = percent == 0 ? BACKLIGHT_OFF : BACKLIGHT_FULL + (100 - percent) * (BACKLIGHT_DIMMEST - BACKLIGHT_FULL) / 100;\n    helper_send((uint8_t)value);\n",
+        ),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// TFT_eSPI
+// ---------------------------------------------------------------------------------------------
+
+fn build_tft_espi(ctx: &Ctx) -> Result<Built, String> {
+    let hw = ctx.hw;
+    let dd = display_driver(&hw.display.driver).ok_or("display driver")?;
+    let define = dd.tft_espi.ok_or("display driver")?;
+    let Bus::Spi(spi) = &hw.display.bus else { return Err("TFT_eSPI starter projects only support SPI displays".into()) };
+    // the controller's own (portrait) size; a landscape project turns the display with setRotation
+    let (nw, nh) = dd.native_size.unwrap_or((hw.display.width.min(hw.display.height), hw.display.width.max(hw.display.height)));
+    let landscape = hw.display.width > hw.display.height;
+    let rotation = if landscape { 1 } else { 0 };
+
+    let mut s = String::new();
+    s.push_str(&format!(
+        "// TFT_eSPI settings for {}. Generated by LV Studio from the board's hardware description.\n//\n// Copy this file into your Arduino \"libraries/TFT_eSPI\" folder, replacing the file of the same name\n// (see README.md). Change the numbers if your display is wired differently.\n\n#define USER_SETUP_INFO \"LV Studio\"\n\n#define {define}\n#define TFT_WIDTH  {nw}\n#define TFT_HEIGHT {nh}\n\n",
+        ctx.project.name
+    ));
+    s.push_str(&format!("#define TFT_MISO {}\n#define TFT_MOSI {}\n#define TFT_SCLK {}\n#define TFT_CS   {}\n#define TFT_DC   {}\n#define TFT_RST  {}\n", spi.miso, spi.mosi, spi.sclk, spi.cs, spi.dc, spi.rst));
+    if ctx.mcu.family == Family::Rp2040 {
+        s.push_str(&format!("\n// Raspberry Pi Pico: 0 = SPI0 pins, 1 = SPI1 pins\n#define TFT_SPI_PORT {}\n", spi.host));
+    }
+    s.push_str(&format!("\n#define LOAD_GLCD\n\n#define SPI_FREQUENCY  {}\n", spi.freq_hz));
+
+    let mut vars = vec![];
+    vars.push(("HW_INCLUDES".to_string(), String::new()));
+    let mut b = String::new();
+    b.push_str("// ---- backlight ---------------------------------------------------------------------------------------------\n\nvoid display_set_backlight(uint8_t percent)\n{\n");
+    backlight_body(&mut b, &hw.backlight);
+    b.push_str("}\n\n// ---- power-up ----------------------------------------------------------------------------------------------\n\nstatic void power_up()\n{\n");
+    if let Backlight::Gpio { .. } = &hw.backlight {
+        b.push_str("    pinMode(BACKLIGHT_PIN, OUTPUT);\n");
+    }
+    b.push_str("    display_set_backlight(100);\n}\n");
+    vars.push(("HW_BODY".to_string(), b));
+    vars.push(("ROTATION".to_string(), rotation.to_string()));
+
+    let mut files = vec![GeneratedFile { path: "User_Setup.h".into(), content: s.into_bytes(), overwrite: true }];
+    if let Backlight::Gpio { pin, active_high } = &hw.backlight {
+        files.push(GeneratedFile {
+            path: "src/display/board_pins.h".into(),
+            content: format!("// Backlight pin of the display. The display's wiring itself is in User_Setup.h.\n#pragma once\n\n#define BACKLIGHT_PIN          {pin}\n#define BACKLIGHT_ACTIVE_HIGH  {}\n", *active_high as u8).into_bytes(),
+            overwrite: true,
+        });
+    } else {
+        files.push(GeneratedFile { path: "src/display/board_pins.h".into(), content: b"// This display's wiring is in User_Setup.h; no other pins are used.\n#pragma once\n".to_vec(), overwrite: true });
+    }
+    Ok(Built { vars, overlay: Some("arduino-tft_espi"), files })
+}

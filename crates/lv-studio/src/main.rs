@@ -14,6 +14,7 @@ mod dialogs;
 mod edit;
 mod fields;
 mod gui;
+mod hwedit;
 mod icons;
 mod inspector;
 mod library;

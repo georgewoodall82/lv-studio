@@ -71,6 +71,7 @@ pub enum SettingsTab {
     Display,
     Theme,
     Export,
+    Hardware,
 }
 
 #[derive(Clone, Debug)]
@@ -89,11 +90,13 @@ pub struct NewProjectForm {
     pub choices: lvs_core::boards::Choices,
     pub template: usize,
     pub dark: bool,
+    /// Hardware description for the starter project (custom displays only).
+    pub hw: Option<lvs_core::hw::Hw>,
 }
 
 impl NewProjectForm {
     pub fn for_board(name: &str, b: &'static lvs_core::boards::Board) -> NewProjectForm {
-        NewProjectForm { name: name.into(), vendor: b.vendor, board: b.id, choices: lvs_core::boards::Choices::for_board(b), template: 0, dark: false }
+        NewProjectForm { name: name.into(), vendor: b.vendor, board: b.id, choices: lvs_core::boards::Choices::for_board(b), template: 0, dark: false, hw: None }
     }
 }
 

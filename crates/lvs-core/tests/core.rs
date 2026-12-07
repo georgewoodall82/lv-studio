@@ -568,3 +568,68 @@ fn board_catalog_and_starter_projects() {
     assert_eq!((p.display.width, p.display.height, p.display.color_format.as_str()), (800, 480, "RGB565"));
     assert_eq!(p.screens[0].w, lvs_core::Dim::Px(800));
 }
+
+#[test]
+fn custom_hardware_pico_ili9225() {
+    use lvs_core::hw::*;
+    use lvs_core::{board_project, Display};
+    // the editor's starting point for a microcontroller
+    let mut hw = default_hw("rp2040").unwrap();
+    assert_eq!(hw.display.driver, "ili9225");
+    assert_eq!((hw.display.width, hw.display.height), (176, 220));
+    assert!(hw.problems().is_empty());
+    assert_eq!(board_project::available(&hw), vec![Framework::Arduino]);
+    assert!(board_project::supported(&hw, Framework::EspIdf).is_err());
+
+    // the generated sketch: TFT_eSPI setup file, pins from the data, README for the Pico core
+    let mut p = lvs_core::templates::blank("Pico UI", 176, 220);
+    p.display.hw = Some(hw.clone());
+    let t = board_project::target("", &p.display).unwrap();
+    board_project::configure(&mut p, &t, Framework::Arduino);
+    let out = board_project::generate(&t, Framework::Arduino, &p).unwrap();
+    let get = |path: &str| out.files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("{path} missing")).as_str();
+    let setup = get("User_Setup.h");
+    assert!(setup.contains("#define ILI9225_DRIVER") && setup.contains("#define TFT_SCLK 18") && setup.contains("#define TFT_SPI_PORT 0"));
+    assert!(get("src/display/display.cpp").contains("TFT_eSPI") && get("src/display/display.cpp").contains("tft.setRotation(0)"));
+    assert!(get("README.md").contains("package_rp2040_index.json") && get("README.md").contains("User_Setup.h"));
+    assert!(get("lv_conf.h").contains("#define LV_FONT_MONTSERRAT_16 1"));
+    for f in &out.files {
+        if let Ok(t) = std::str::from_utf8(&f.content) {
+            assert!(!t.contains("{{"), "placeholder left in {}", f.path);
+        }
+    }
+
+    // landscape: the project is 220 x 176, the display is turned with setRotation
+    hw.display.width = 220;
+    hw.display.height = 176;
+    let mut d = Display::default();
+    d.width = 220;
+    d.height = 176;
+    d.hw = Some(hw.clone());
+    let t = board_project::target("", &d).unwrap();
+    let p2 = lvs_core::templates::blank("Pico UI", 220, 176);
+    let out = board_project::generate(&t, Framework::Arduino, &p2).unwrap();
+    assert!(out.files.iter().find(|f| f.path == "src/display/display.cpp").unwrap().as_str().contains("tft.setRotation(1)"));
+    assert!(out.files.iter().find(|f| f.path == "User_Setup.h").unwrap().as_str().contains("#define TFT_WIDTH  176"));
+
+    // a size the controller does not come in is reported
+    hw.display.width = 320;
+    hw.display.height = 240;
+    assert!(hw.problems().iter().any(|p| p.contains("176")));
+
+    // switching parts keeps the description consistent
+    let mut esp = default_hw("esp32s3").unwrap();
+    assert_eq!(esp.display.driver, "rgb16");
+    assert_eq!(set_display_driver(&mut esp, "ili9225"), Some((220, 176)), "keeps the landscape orientation");
+    assert!(matches!(esp.display.bus, Bus::Spi(_)));
+    assert_eq!(board_project::available(&esp), vec![Framework::Arduino], "ILI9225 has no esp_lcd support yet, TFT_eSPI works on the ESP32 too");
+    set_mcu(&mut esp, "rp2040");
+    assert_eq!(esp.mcu, "rp2040");
+    assert_eq!(esp.memory.flash_mb, 2);
+    assert!(display_drivers_for("rp2040").iter().all(|d| d.id != "rgb16"));
+    let touch = default_touch(mcu("rp2040").unwrap(), touch_driver("gt911").unwrap());
+    assert!(matches!(touch.bus, TouchBus::I2c { sda: 4, scl: 5, addr: 0x5D, .. }));
+    // GT911 has no TFT_eSPI support: the generator says so instead of guessing
+    esp.touch = Some(touch);
+    assert!(board_project::supported(&esp, Framework::Arduino).is_err());
+}

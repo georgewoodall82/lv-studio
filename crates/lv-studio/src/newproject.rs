@@ -139,6 +139,17 @@ fn details(ui: &mut Ui, cx: &mut Cx, form: &mut NewProjectForm) {
         ui.selectable_value(&mut form.dark, false, "Light");
         ui.selectable_value(&mut form.dark, true, "Dark");
     });
+    if b.custom_size {
+        ui.add_space(4.0);
+        ui.separator();
+        ui.label(theme::semibold("Starter project hardware (optional)").size(12.5));
+        let size = (form.choices.width, form.choices.height);
+        let r = crate::hwedit::hw_editor(ui, "np-hw", &mut form.hw, size);
+        if let Some((w, h)) = r.new_size {
+            form.choices.width = w;
+            form.choices.height = h;
+        }
+    }
 }
 
 /// Returns `(create, close)`.
@@ -230,9 +241,9 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
         ui.spacing_mut().item_spacing.y = 8.0;
         let target = lvs_core::board_project::target(&form.board, &cx.s.project.display);
         if form.prompt {
-            ui.add(egui::Label::new(theme::muted(ui, "Want a ready-to-build project for this display? It has the screen and touch working and your exported UI wired in, so you can flash it straight away.").size(12.0)).wrap());
+            ui.add(egui::Label::new(theme::muted(ui, "Want a ready-to-build project for this display? It has the screen (and touch, if there is any) working and your exported UI wired in, so you can flash it straight away.").size(12.0)).wrap());
         } else {
-            ui.add(egui::Label::new(theme::muted(ui, "Creates a ready-to-build project with the screen and touch working and this UI wired in. The UI is exported into it, and later exports go there too.").size(12.0)).wrap());
+            ui.add(egui::Label::new(theme::muted(ui, "Creates a ready-to-build project with the screen (and touch, if there is any) working and this UI wired in. The UI is exported into it, and later exports go there too.").size(12.0)).wrap());
         }
         // a project for a catalog board offers only that board; any other project picks the hardware here
         if cx.s.project.display.hw.is_none() && cx.s.project.display.board != form.board {
@@ -244,6 +255,12 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
                             form.board = b.id.to_string();
                         }
                     }
+                    ui.separator();
+                    if ui.selectable_label(false, "Custom hardware…").clicked() {
+                        // describe the board (microcontroller, display and touch drivers, pins) in Project settings
+                        cx.acts.push(Action::ShowSettings(SettingsTab::Hardware));
+                        close = true;
+                    }
                 });
             });
         }
@@ -253,9 +270,9 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
                 ui.label(theme::faint(ui, format!("This project is {} × {} but the {} is {} × {}: the UI will not fill the screen.", cx.s.project.display.width, cx.s.project.display.height, t.name, w, h)).size(11.0).color(pal(ui).warn));
             }
         }
+        let avail = target.as_ref().map(|t| lvs_core::board_project::available(&t.hw)).unwrap_or_default();
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 10.0;
-            let avail = target.as_ref().map(|t| lvs_core::board_project::available(&t.hw)).unwrap_or_default();
             if !avail.contains(&form.framework) {
                 if let Some(f) = avail.first() {
                     form.framework = *f;
@@ -270,6 +287,11 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
                 }
             }
         });
+        if let Some(t) = &target {
+            if avail.is_empty() {
+                crate::hwedit::status(ui, &t.hw);
+            }
+        }
         row(ui, "Location", |ui| {
             if ui.button(format!("{}  Browse…", crate::icons::FOLDER_OPEN)).clicked() {
                 if let Some(d) = rfd::FileDialog::new().set_title("Choose where to create the project").set_directory(&form.parent).pick_folder() {
@@ -283,7 +305,7 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if theme::text_button(ui, "Create starter project", true).clicked() {
+                if ui.add_enabled(!avail.is_empty(), egui::Button::new(egui::RichText::new("Create starter project").color(pal(ui).accent_text)).fill(pal(ui).accent)).clicked() {
                     create = true;
                 }
                 if ui.button(if form.prompt { "No thanks" } else { "Cancel" }).clicked() {

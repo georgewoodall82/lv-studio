@@ -40,8 +40,12 @@ pub struct Target {
 pub fn target(board_id: &str, display: &Display) -> Option<Target> {
     if board_id.is_empty() {
         if let Some(hw) = &display.hw {
+            // the project's display is the truth for the size
+            let mut hw = hw.clone();
+            hw.display.width = display.width;
+            hw.display.height = display.height;
             let name = if display.device.is_empty() { "Custom hardware".to_string() } else { display.device.clone() };
-            return Some(Target { hw: hw.clone(), board_id: String::new(), name, notes: String::new() });
+            return Some(Target { hw, board_id: String::new(), name, notes: String::new() });
         }
     }
     let id = if board_id.is_empty() { display.board.as_str() } else { board_id };
@@ -115,6 +119,21 @@ pub fn slug(name: &str) -> String {
     }
 }
 
+/// Make the project's display (and its screens) this size.
+pub fn set_size(p: &mut Project, width: u32, height: u32) {
+    p.display.width = width;
+    p.display.height = height;
+    for s in p.screens.iter_mut() {
+        s.w = crate::model::Dim::Px(width as i32);
+        s.h = crate::model::Dim::Px(height as i32);
+    }
+}
+
+/// Make the project's display (and its screens) the size the hardware has.
+pub fn sync_size(p: &mut Project, hw: &Hw) {
+    set_size(p, hw.display.width, hw.display.height);
+}
+
 /// Point the project's export settings at the starter project: the folder the UI goes into, build system, LVGL version.
 pub fn configure(p: &mut Project, t: &Target, fw: Framework) {
     let m = manifest(fw);
@@ -169,6 +188,8 @@ fn collect(d: &Dir<'static>, root: &str, vars: &[(String, String)], out: &mut Ve
 pub(crate) struct Built {
     /// Values for the skeleton's `{{KEY}}` placeholders (in addition to the common ones).
     pub vars: Vec<(String, String)>,
+    /// A second skeleton folder whose files replace the base skeleton's files of the same path (a flavor's own glue).
+    pub overlay: Option<&'static str>,
     /// Files that exist only because of the hardware (pin header, driver configuration).
     pub files: Vec<GeneratedFile>,
 }
@@ -176,6 +197,7 @@ pub(crate) struct Built {
 pub(crate) struct Ctx<'a> {
     pub hw: &'a Hw,
     pub mcu: &'static McuDef,
+    pub project: &'a Project,
 }
 
 fn size_label(mb: u32) -> String {
@@ -212,7 +234,7 @@ fn summary(t: &Target, mcu: &McuDef) -> String {
 pub fn generate(t: &Target, fw: Framework, p: &Project) -> Result<StarterOutput, String> {
     supported(&t.hw, fw)?;
     let mcu = mcu(&t.hw.mcu).ok_or("unknown microcontroller")?;
-    let ctx = Ctx { hw: &t.hw, mcu };
+    let ctx = Ctx { hw: &t.hw, mcu, project: p };
     let (dir, built) = match fw {
         Framework::EspIdf => ("espidf", idf::build(&ctx)?),
         Framework::Arduino => ("arduino", arduino::build(&ctx)?),
@@ -233,6 +255,15 @@ pub fn generate(t: &Target, fw: Framework, p: &Project) -> Result<StarterOutput,
     let d = TEMPLATES.get_dir(dir).ok_or_else(|| format!("template folder `{dir}` is missing"))?;
     let mut files = vec![];
     collect(d, dir, &vars, &mut files);
+    if let Some(over) = built.overlay {
+        let od = TEMPLATES.get_dir(over).ok_or_else(|| format!("template folder `{over}` is missing"))?;
+        let mut extra = vec![];
+        collect(od, over, &vars, &mut extra);
+        for f in extra {
+            files.retain(|x| x.path != f.path);
+            files.push(f);
+        }
+    }
     for f in built.files {
         files.retain(|x| x.path != f.path);
         files.push(f);

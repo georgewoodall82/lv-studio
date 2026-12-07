@@ -77,7 +77,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
         Dialog::ProjectSettings(mut tab) => {
             window(ctx, "Project settings", 520.0).show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    for (t, l) in [(SettingsTab::Display, "Display"), (SettingsTab::Theme, "LVGL theme"), (SettingsTab::Export, "Code export")] {
+                    for (t, l) in [(SettingsTab::Display, "Display"), (SettingsTab::Theme, "LVGL theme"), (SettingsTab::Hardware, "Hardware"), (SettingsTab::Export, "Code export")] {
                         if theme::chip(ui, l, tab == t).clicked() {
                             tab = t;
                         }
@@ -169,6 +169,40 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                             crate::fields::font_edit(ui, "theme-font", &mut t.font, &refs);
                         });
                         ui.label(theme::faint(ui, "This is LVGL's own theme, evaluated by the real library — the preview is exact.").size(11.0));
+                    }
+                    SettingsTab::Hardware => {
+                        let board = lvs_core::boards::board(&cx.s.project.display.board).filter(|b| b.hardware.is_some());
+                        let has_hw = cx.s.project.display.hw.is_some();
+                        if let (Some(b), false) = (board, has_hw) {
+                            ui.add(egui::Label::new(format!("This project is for the {}. Its starter projects use the board's own hardware description.", b.name)).wrap());
+                            ui.horizontal(|ui| {
+                                if ui.button("Customise the hardware").clicked() {
+                                    cx.s.project.display.hw = b.hardware.map(|f| f());
+                                }
+                                if theme::text_button(ui, "Create starter project…", true).clicked() {
+                                    cx.acts.push(Action::StarterProject);
+                                    close = true;
+                                }
+                            });
+                        } else {
+                            let size = (cx.s.project.display.width, cx.s.project.display.height);
+                            let mut hw = cx.s.project.display.hw.take();
+                            let r = egui::ScrollArea::vertical().max_height(460.0).auto_shrink([false, true]).show(ui, |ui| crate::hwedit::hw_editor(ui, "ps-hw", &mut hw, size)).inner;
+                            cx.s.project.display.hw = hw;
+                            if let Some((w, h)) = r.new_size {
+                                lvs_core::board_project::set_size(&mut cx.s.project, w, h);
+                            }
+                            let ready = cx.s.project.display.hw.as_ref().map(|h| !lvs_core::board_project::available(h).is_empty()).unwrap_or(false);
+                            ui.horizontal(|ui| {
+                                if ready && theme::text_button(ui, "Create starter project…", true).clicked() {
+                                    cx.acts.push(Action::StarterProject);
+                                    close = true;
+                                }
+                                if has_hw && ui.button("Remove hardware description").clicked() {
+                                    cx.s.project.display.hw = None;
+                                }
+                            });
+                        }
                     }
                     SettingsTab::Export => {
                         let e = &mut cx.s.project.export;

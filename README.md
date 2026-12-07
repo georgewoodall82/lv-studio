@@ -119,10 +119,20 @@ at any time from the *File* menu, or with `lv-studio starter project.lvstudio --
 |---|---|
 | Elecrow CrowPanel Advance 7.0″ HMI (ESP32-S3, 800 × 480) | ESP-IDF, Arduino (hardware revisions V1.3 – V1.5) |
 
-Starter projects are generated from a description of the hardware (microcontroller, display driver, touch driver, pins):
-the Arduino ones use LovyanGFX, the ESP-IDF ones `esp_lcd`. Adding a display is a few lines of data; a custom board can be
-described in a JSON file (`lv-studio boards --hw elecrow-crowpanel-advance-7` prints an example, then
-`lv-studio starter project.lvstudio --framework arduino --hw my_board.json`). See `AGENTS.md`.
+**Your own hardware:** on the *New project* screen pick **Custom display**, then under *Starter project hardware* choose
+the microcontroller, the display driver and the touch driver (pins have sensible defaults; *Pins and timing* lets you change
+them). The same editor is in *Project settings ▸ Hardware*. Supported so far:
+
+| Part | Choices |
+|---|---|
+| Microcontroller | ESP32-S3 (ESP-IDF or Arduino), Raspberry Pi Pico / RP2040 (Arduino, earlephilhower core) |
+| Display driver | 16-bit RGB parallel panel (ESP32-S3), ILI9225 176 × 220 SPI |
+| Touch driver | GT911 (I2C), or none |
+
+Starter projects are generated from that description: the Arduino ones use LovyanGFX (RGB panels) or TFT_eSPI (SPI
+displays such as the ILI9225), the ESP-IDF ones `esp_lcd`. The description can also be a JSON file:
+`lv-studio boards --hw rp2040` prints one, `lv-studio starter project.lvstudio --framework arduino --hw my_board.json`
+uses it. Adding parts is a few lines of data; see `AGENTS.md`.
 
 ## Using the generated code
 

@@ -19,7 +19,7 @@ USAGE:
     lv-studio new NAME [--size WxH] [--template blank|hello|thermostat|printer] [--board ID] [-o FILE]
     lv-studio starter PROJECT --framework espidf|arduino [--board ID | --hw FILE.json] [-o PARENT_DIR]
                                             create an ESP-IDF / Arduino project for a board, with the UI exported into it
-    lv-studio boards [--hw ID]              list the display boards (or print a board's hardware description as JSON)
+    lv-studio boards [--hw ID]              list the display boards and parts (or print a board's / microcontroller's hardware description as JSON)
 
 OPTIONS:
     -h, --help       show this help
@@ -229,9 +229,12 @@ fn cmd_new(mut args: Vec<String>) -> Result<i32, String> {
 fn cmd_boards(mut args: Vec<String>) -> Result<i32, String> {
     // `boards --hw ID` prints a board's hardware description as JSON: the starting point for a custom `--hw FILE`
     if let Some(id) = take_opt(&mut args, &["--hw"]) {
-        let b = lvs_core::boards::board(&id).ok_or_else(|| format!("unknown board `{id}`"))?;
-        let hw = b.hardware.ok_or_else(|| format!("{} has no hardware description", b.name))?;
-        println!("{}", serde_json::to_string_pretty(&hw()).map_err(|e| e.to_string())?);
+        // a catalog board's description, or the default description of a microcontroller
+        let hw = match lvs_core::boards::board(&id) {
+            Some(b) => (b.hardware.ok_or_else(|| format!("{} has no hardware description", b.name))?)(),
+            None => lvs_core::hw::default_hw(&id).ok_or_else(|| format!("unknown board or microcontroller `{id}`"))?,
+        };
+        println!("{}", serde_json::to_string_pretty(&hw).map_err(|e| e.to_string())?);
         return Ok(0);
     }
     for v in lvs_core::boards::VENDORS {
@@ -261,8 +264,7 @@ fn cmd_starter(mut args: Vec<String>) -> Result<i32, String> {
     let mut s = load(path)?;
     let target = if let Some(f) = hw_file {
         let hw: lvs_core::hw::Hw = serde_json::from_str(&std::fs::read_to_string(&f).map_err(|e| format!("{f}: {e}"))?).map_err(|e| format!("{f}: {e}"))?;
-        s.project.display.width = hw.display.width;
-        s.project.display.height = hw.display.height;
+        lvs_core::board_project::sync_size(&mut s.project, &hw);
         s.project.display.hw = Some(hw.clone());
         lvs_core::board_project::Target { hw, board_id: String::new(), name: if s.project.display.device.is_empty() { "Custom hardware".into() } else { s.project.display.device.clone() }, notes: String::new() }
     } else {

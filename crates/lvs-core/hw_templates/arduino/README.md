@@ -14,40 +14,25 @@ and the user interface you designed in LV Studio is part of the sketch.
 {{SLUG}}/
 ├── {{SLUG}}.ino            <-- YOUR CODE GOES HERE (setup and loop)
 ├── lv_conf.h               LVGL settings: copy it once to your Arduino "libraries" folder (step 2 below)
-├── src/
+{{ARDUINO_EXTRA_TREE}}├── src/
 │   ├── display/            screen + touch + LVGL set-up. You can ignore this folder.
-│   │   └── board_pins.h    the wiring and timing of the screen, in one place
-│   └── ui/                 the UI exported by LV Studio. Do not edit, except ui_events.c (see below).
+{{PINS_TREE}}│   └── ui/                 the UI exported by LV Studio. Do not edit, except ui_events.c (see below).
 └── {{SLUG}}.lvstudio       your LV Studio project: open it to change the design
 ```
 
 ## First upload (one-time set-up)
 
-1. **Arduino IDE** (2.x): install it from <https://www.arduino.cc/en/software>. Then add the ESP32 boards:
-   *Tools > Board > Boards Manager*, search for **esp32** (by Espressif Systems) and install version **3.3.8**
-   (the version this project was compile-checked with).
+1. **Arduino IDE** (2.x): install it from <https://www.arduino.cc/en/software>. {{ARDUINO_CORE_STEP}}
 2. **Install the libraries** (*Tools > Manage Libraries*, use the version drop-down):
-   * **lvgl** version **{{LVGL_VERSION}}.0** (newer versions may not match the exported UI)
-   * **LovyanGFX** version **{{LOVYAN_VERSION}}** (draws on the screen and reads the touch panel)
-
-   Then **copy the file `lv_conf.h` from this folder into your Arduino `libraries` folder** (the folder that
-   contains the `lvgl` folder):
+{{ARDUINO_LIB_STEPS}}
    * Windows: `Documents\Arduino\libraries`
    * macOS: `~/Documents/Arduino/libraries`
    * Linux: `~/Arduino/libraries`
 3. Open `{{SLUG}}.ino` and choose these settings in the **Tools** menu:
 
-   | Setting | Value |
-   |---|---|
-   | Board | **{{ARDUINO_BOARD}}** |
-   | Flash Size | **{{ARDUINO_FLASH}}** |
-   | PSRAM | **{{ARDUINO_PSRAM}}** |
-   | Partition Scheme | **Huge APP (3MB No OTA/1MB SPIFFS)** |
-   | Port | the board's serial port |
-
+{{ARDUINO_SETTINGS}}
    Leave everything else as it is.
-4. Connect the board with a USB cable and press **Upload**. If no port shows up, you may need the USB driver for the
-   board's USB chip (often CH340 or CP210x). Open the Serial Monitor at **115200** baud to read what the board prints.
+4. {{ARDUINO_USB_NOTE}} Open the Serial Monitor at **115200** baud to read what the board prints.
 
 The board should start with your UI. Touch it: buttons react.
 
@@ -82,8 +67,8 @@ calls: the screen only updates while `loop()` keeps running. Backlight: `display
 | "Not enough PSRAM" in the Serial Monitor | Set *Tools > PSRAM* as in the table above and upload again. |
 | Upload fails or "Failed to connect" | Hold **BOOT**, press **RESET**, release **BOOT**, then upload again. Check the port. |
 | Black screen, nothing happens | Check the Tools settings above and the board notes (hardware revision). Read the Serial Monitor. |
-| The screen flickers or shimmers | Lower the pixel clock in `src/display/board_pins.h` (try 12 MHz). |
-| Touch does not respond | Check the touch settings in `src/display/board_pins.h` and the Serial Monitor. |
+| The screen flickers or shimmers | Lower the pixel clock in `{{PINS_FILE}}`. |
+| Touch does not respond | Check the touch settings in `{{PINS_FILE}}` and the Serial Monitor. |
 
 ## More
 

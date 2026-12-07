@@ -117,6 +117,8 @@ impl App {
             Some("mcp") => self.ui.dialog = Some(Dialog::Mcp),
             Some("new") => self.ui.dialog = Some(Dialog::NewProject(NewProjectForm::default())),
             Some("settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Display)),
+            Some("new-custom") => self.ui.dialog = Some(Dialog::NewProject(NewProjectForm::for_board("My UI", &lvs_core::boards::BOARDS[0]))),
+            Some("hardware") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Hardware)),
             Some("export-settings") => self.ui.dialog = Some(Dialog::ProjectSettings(SettingsTab::Export)),
             Some("starter") => self.ui.dialog = Some(Dialog::StarterProject(StarterForm {
                 framework: lvs_core::hw::Framework::EspIdf,
@@ -196,9 +198,23 @@ pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
     if let Some(f) = cx.s.project.screens.first().map(|s| s.id) {
         cx.s.select(f);
     }
-    // a board with hardware support offers a ready-to-build project
-    if board.hardware.is_some() {
-        cx.ui.dialog = Some(Dialog::StarterProject(starter_form(cx, board.id, true)));
+    // custom hardware: remember it in the project (its size is the project's size)
+    if board.custom_size {
+        if let Some(mut hw) = form.hw.clone() {
+            hw.display.width = w;
+            hw.display.height = h;
+            cx.s.project.display.hw = Some(hw);
+        }
+    }
+    // hardware with a starter project offers a ready-to-build project
+    let offer = if board.custom_size {
+        cx.s.project.display.hw.as_ref().map(|h| !lvs_core::board_project::available(h).is_empty()).unwrap_or(false)
+    } else {
+        board.hardware.is_some()
+    };
+    if offer {
+        let id = if board.custom_size { "" } else { board.id };
+        cx.ui.dialog = Some(Dialog::StarterProject(starter_form(cx, id, true)));
     }
 }
 
