@@ -54,8 +54,9 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
         Dialog::NewProject(mut form) => {
             let (create, cancel) = crate::newproject::new_project(ctx, cx, &mut form);
             if create {
+                // create_project replaces the dialog with the starter project offer when the board has one
+                cx.ui.dialog = None;
                 crate::app::create_project(cx, &form);
-                close = true;
             } else if cancel {
                 close = true;
             } else {
