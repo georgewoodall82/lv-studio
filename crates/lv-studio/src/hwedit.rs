@@ -114,12 +114,46 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
         }
     });
 
-    if matches!(h.display.bus, Bus::Spi(_)) {
+    // controllers with several start-up sequences
+    if let Some(d) = hw::display_driver(&h.display.driver) {
+        if !d.init_variants.is_empty() {
+            let items: Vec<(String, String)> = d.init_variants.iter().map(|v| (v.to_string(), v.to_string())).collect();
+            let cur = if h.display.init.is_empty() { d.init_variants[0].to_string() } else { h.display.init.clone() };
+            row(ui, "Start-up", |ui| {
+                if let Some(v) = combo(ui, &format!("{id}-init"), &cur, &items, &cur) {
+                    h.display.init = v;
+                }
+            });
+        }
+    }
+    // a controller that can be wired in more than one way
+    if let Some(d) = hw::display_driver(&h.display.driver) {
+        if d.buses.len() > 1 {
+            let kinds: Vec<(hw::BusKind, String)> = d.buses.iter().filter(|k| **k != hw::BusKind::I80 || h.mcu == "esp32s3").map(|k| (*k, k.label().to_string())).collect();
+            if kinds.len() > 1 {
+                let cur = h.display.bus.kind();
+                row(ui, "Connection", |ui| {
+                    if let (Some(k), Some(m)) = (combo(ui, &format!("{id}-bus"), cur.label(), &kinds, &cur), mcu) {
+                        h.display.bus = hw::default_bus(m, k);
+                    }
+                });
+            }
+        }
+    }
+    if matches!(h.display.bus, Bus::Qspi(_)) || matches!(&h.display.bus, Bus::Rgb16(b) if b.init_spi.is_some()) {
+        row(ui, "Upside down", |ui| {
+            ui.checkbox(&mut h.display.flip, "turn the picture by 180 degrees");
+        });
+    }
+    if matches!(h.display.bus, Bus::Spi(_) | Bus::I80(_)) {
         row(ui, "Inverted", |ui| {
             ui.checkbox(&mut h.display.invert, "invert the colours (many IPS panels need it)");
         });
         row(ui, "BGR order", |ui| {
             ui.checkbox(&mut h.display.bgr, "red and blue are swapped");
+        });
+        row(ui, "Upside down", |ui| {
+            ui.checkbox(&mut h.display.flip, "turn the picture by 180 degrees");
         });
     }
 
@@ -144,14 +178,16 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
         Gpio,
         Pwm,
         Helper,
+        Controller,
     }
     let cur_bl = match &h.backlight {
         Backlight::None => Bl::None,
         Backlight::Gpio { .. } => Bl::Gpio,
         Backlight::Pwm { .. } => Bl::Pwm,
         Backlight::I2cByte { .. } => Bl::Helper,
+        Backlight::Controller { .. } => Bl::Controller,
     };
-    let bl_items = vec![(Bl::None, "Always on".to_string()), (Bl::Gpio, "Switched by a GPIO pin".to_string()), (Bl::Pwm, "Dimmed by PWM on a GPIO pin".to_string()), (Bl::Helper, "Helper chip over I2C".to_string())];
+    let bl_items = vec![(Bl::None, "Always on".to_string()), (Bl::Gpio, "Switched by a GPIO pin".to_string()), (Bl::Pwm, "Dimmed by PWM on a GPIO pin".to_string()), (Bl::Helper, "Helper chip over I2C".to_string()), (Bl::Controller, "Set by the display controller (AMOLED)".to_string())];
     let bl_label = bl_items.iter().find(|(b, _)| *b == cur_bl).map(|(_, l)| l.clone()).unwrap_or_default();
     row(ui, "Backlight", |ui| {
         if let Some(b) = combo(ui, &format!("{id}-bl"), &bl_label, &bl_items, &cur_bl) {
@@ -160,6 +196,7 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
                 Bl::Gpio => Backlight::Gpio { pin: 2, active_high: true },
                 Bl::Pwm => Backlight::Pwm { pin: 2, active_high: true },
                 Bl::Helper => Backlight::I2cByte { helper_addr: 0x30, full: 0, dimmest: 244, off: 245 },
+                Bl::Controller => Backlight::Controller { enable_pin: -1 },
             };
         }
     });
@@ -185,6 +222,7 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
                 }
             });
         }
+        Backlight::Controller { enable_pin } => pin_row(ui, "  Power pin", enable_pin, max_gpio),
         Backlight::None => {}
     }
 
@@ -226,6 +264,44 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
                     });
                 }
             }
+            Bus::Qspi(b) => {
+                ui.label(theme::faint(ui, "Display (QSPI)").size(11.0));
+                pin_row(ui, "CS", &mut b.cs, max_gpio);
+                pin_row(ui, "SCLK", &mut b.sclk, max_gpio);
+                for (i, p) in b.data.iter_mut().enumerate() {
+                    pin_row(ui, &format!("D{i}"), p, max_gpio);
+                }
+                pin_row(ui, "RST", &mut b.rst, max_gpio);
+            }
+            Bus::I80(b) => {
+                ui.label(theme::faint(ui, format!("Display (8080 parallel, {} data lines)", b.data.len())).size(11.0));
+                pin_row(ui, "WR", &mut b.wr, max_gpio);
+                pin_row(ui, "RD", &mut b.rd, max_gpio);
+                pin_row(ui, "DC / RS", &mut b.dc, max_gpio);
+                pin_row(ui, "CS", &mut b.cs, max_gpio);
+                pin_row(ui, "RST", &mut b.rst, max_gpio);
+                ui.label(theme::muted(ui, "Data pins").size(11.0));
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+                    for (i, p) in b.data.iter_mut().enumerate() {
+                        ui.label(theme::faint(ui, &format!("D{i}")).size(10.5));
+                        pin(ui, p, max_gpio);
+                    }
+                });
+                row(ui, "Bus width", |ui| {
+                    let mut wide = b.data.len() == 16;
+                    ui.selectable_value(&mut wide, false, "8 bit");
+                    ui.selectable_value(&mut wide, true, "16 bit");
+                    if wide != (b.data.len() == 16) {
+                        b.data.resize(if wide { 16 } else { 8 }, -1);
+                    }
+                });
+                row(ui, "Clock", |ui| {
+                    let mut mhz = b.freq_hz as f64 / 1e6;
+                    ui.add_sized([86.0, 22.0], egui::DragValue::new(&mut mhz).range(0.1..=40.0).speed(0.5).suffix(" MHz").max_decimals(1));
+                    b.freq_hz = (mhz * 1e6).round() as u32;
+                });
+            }
             Bus::Rgb16(b) => {
                 ui.label(theme::faint(ui, "Display (RGB parallel)").size(11.0));
                 pin_row(ui, "DE", &mut b.de, max_gpio);
@@ -256,7 +332,17 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
                     ui.selectable_value(&mut b.pclk_active_neg, true, "falling");
                     ui.selectable_value(&mut b.pclk_active_neg, false, "rising");
                 });
+                if let Some(sp) = &mut b.init_spi {
+                    ui.label(theme::faint(ui, "Set-up over 3-wire SPI").size(11.0));
+                    pin_row(ui, "SPI CS", &mut sp.cs, max_gpio);
+                    pin_row(ui, "SPI SCLK", &mut sp.sclk, max_gpio);
+                    pin_row(ui, "SPI MOSI", &mut sp.mosi, max_gpio);
+                }
             }
+        }
+        if matches!(h.display.bus, Bus::Spi(_) | Bus::I80(_)) {
+            num_row(ui, "Gap X", &mut h.display.gap_x, 0..=480, " px");
+            num_row(ui, "Gap Y", &mut h.display.gap_y, 0..=480, " px");
         }
         if let Some(t) = &mut h.touch {
             ui.add_space(4.0);
@@ -291,13 +377,20 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
                 None,
                 Pin,
                 Helper,
+                Expander,
             }
             let cur = match &t.reset {
                 TouchReset::None => Rs::None,
                 TouchReset::Pin { .. } => Rs::Pin,
                 TouchReset::I2cByte { .. } => Rs::Helper,
+                TouchReset::Pca9557 { .. } => Rs::Expander,
             };
-            let items = vec![(Rs::None, "No reset line".to_string()), (Rs::Pin, "GPIO pin".to_string()), (Rs::Helper, "Helper chip over I2C".to_string())];
+            let items = vec![
+                (Rs::None, "No reset line".to_string()),
+                (Rs::Pin, "GPIO pin".to_string()),
+                (Rs::Helper, "Helper chip over I2C".to_string()),
+                (Rs::Expander, "PCA9557 I/O expander".to_string()),
+            ];
             let label = items.iter().find(|(r, _)| *r == cur).map(|(_, l)| l.clone()).unwrap_or_default();
             row(ui, "Reset", |ui| {
                 if let Some(r) = combo(ui, &format!("{id}-rst"), &label, &items, &cur) {
@@ -305,6 +398,7 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
                         Rs::None => TouchReset::None,
                         Rs::Pin => TouchReset::Pin { pin: -1 },
                         Rs::Helper => TouchReset::I2cByte { helper_addr: 0x30, value: 250, int_pin: t.int_pin },
+                        Rs::Expander => TouchReset::Pca9557 { addr: 0x18, reset_io: 0, int_io: 1 },
                     };
                 }
             });
@@ -323,7 +417,39 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
                     });
                     pin_row(ui, "  Held-low pin", int_pin, max_gpio);
                 }
+                TouchReset::Pca9557 { addr, reset_io, int_io } => {
+                    row(ui, "  Expander address", |ui| {
+                        let mut a = *addr as u32;
+                        ui.add_sized([70.0, 22.0], egui::DragValue::new(&mut a).range(0..=127).custom_formatter(|n, _| format!("0x{:02X}", n as u32)));
+                        *addr = a as u8;
+                    });
+                    row(ui, "  Reset / int pin", |ui| {
+                        for v in [&mut *reset_io, &mut *int_io] {
+                            let mut x = *v as u32;
+                            ui.add_sized([52.0, 22.0], egui::DragValue::new(&mut x).range(0..=7));
+                            *v = x as u8;
+                        }
+                    });
+                }
                 TouchReset::None => {}
+            }
+            // axes
+            ui.add_space(2.0);
+            row(ui, "Axes", |ui| {
+                ui.checkbox(&mut t.swap_xy, "swap X and Y");
+            });
+            row(ui, "", |ui| {
+                ui.checkbox(&mut t.mirror_x, "mirror X");
+                ui.checkbox(&mut t.mirror_y, "mirror Y");
+            });
+            if let Some(cal) = &mut t.calibration {
+                row(ui, "Calibration", |ui| {
+                    for v in cal.iter_mut() {
+                        let mut x = *v as u32;
+                        ui.add_sized([46.0, 22.0], egui::DragValue::new(&mut x).range(0..=4095));
+                        *v = x as u16;
+                    }
+                });
             }
         }
     });

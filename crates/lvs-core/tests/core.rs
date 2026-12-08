@@ -590,7 +590,7 @@ fn custom_hardware_pico_ili9225() {
     let get = |path: &str| out.files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("{path} missing")).as_str();
     let setup = get("User_Setup.h");
     assert!(setup.contains("#define ILI9225_DRIVER") && setup.contains("#define TFT_SCLK 18") && setup.contains("#define TFT_SPI_PORT 0"));
-    assert!(get("src/display/display.cpp").contains("TFT_eSPI") && get("src/display/display.cpp").contains("tft.setRotation(0)"));
+    assert!(get("src/display/display.cpp").contains("TFT_eSPI") && get("src/display/display.cpp").contains("tft.setRotation(0 + (LCD_FLIP ? 2 : 0))"));
     assert!(get("README.md").contains("package_rp2040_index.json") && get("README.md").contains("User_Setup.h"));
     assert!(get("lv_conf.h").contains("#define LV_FONT_MONTSERRAT_16 1"));
     for f in &out.files {
@@ -609,7 +609,7 @@ fn custom_hardware_pico_ili9225() {
     let t = board_project::target("", &d).unwrap();
     let p2 = lvs_core::templates::blank("Pico UI", 220, 176);
     let out = board_project::generate(&t, Framework::Arduino, &p2).unwrap();
-    assert!(out.files.iter().find(|f| f.path == "src/display/display.cpp").unwrap().as_str().contains("tft.setRotation(1)"));
+    assert!(out.files.iter().find(|f| f.path == "src/display/display.cpp").unwrap().as_str().contains("tft.setRotation(1 + (LCD_FLIP ? 2 : 0))"));
     assert!(out.files.iter().find(|f| f.path == "User_Setup.h").unwrap().as_str().contains("#define TFT_WIDTH  176"));
 
     // a size the controller does not come in is reported
@@ -678,7 +678,7 @@ fn waveshare_c6_lcd_13_starter_projects() {
     assert!(lgfx.contains("lgfx::Panel_ST7789") && lgfx.contains("lgfx::Bus_SPI") && !lgfx.contains("Bus_RGB") && !lgfx.contains("driver/i2c.h"));
     assert!(lgfx.contains("cfg.panel_width = 240;"));
     let cpp = file(&ino, "src/display/display.cpp");
-    assert!(cpp.contains("analogWrite(BACKLIGHT_PIN") && cpp.contains("gfx.setRotation(0)") && cpp.contains("static void touch_add() {}"));
+    assert!(cpp.contains("analogWrite(BACKLIGHT_PIN") && cpp.contains("gfx.setRotation(0 + (LCD_FLIP ? 2 : 0))") && cpp.contains("static void touch_add() {}"));
     let readme = file(&ino, "README.md");
     for row in ["ESP32C6 Dev Module", "USB CDC On Boot | **Enabled**", "CPU Frequency | **160MHz (WiFi)**", "Flash Size | **4MB (32Mb)**", "3.3.12"] {
         assert!(readme.contains(row), "README lacks {row}");
@@ -691,7 +691,7 @@ fn waveshare_c6_lcd_13_starter_projects() {
     wide.display.height = 240;
     let tw = board_project::Target { hw: wide, board_id: String::new(), name: "Wide".into(), notes: String::new() };
     let out = board_project::generate(&tw, Framework::Arduino, &lvs_core::templates::blank("W", 320, 240)).unwrap();
-    assert!(file(&out, "src/display/display.cpp").contains("gfx.setRotation(1)"));
+    assert!(file(&out, "src/display/display.cpp").contains("gfx.setRotation(1 + (LCD_FLIP ? 2 : 0))"));
     assert!(file(&out, "src/display/lgfx_config.h").contains("cfg.panel_width = 240;") && file(&out, "src/display/lgfx_config.h").contains("cfg.panel_height = 320;"));
 
     // an ILI9225 on the C6 has no library: LovyanGFX has no driver for it and TFT_eSPI does not run on the C6
@@ -712,4 +712,199 @@ fn waveshare_c6_lcd_13_starter_projects() {
     .unwrap();
     assert!(out.files.iter().any(|f| f.path == "User_Setup.h"));
     assert!(file(&out, "User_Setup.h").contains("#define ST7789_DRIVER"));
+}
+
+/// The starter project of a catalog board for one framework: path -> content.
+fn board_starter(id: &str, fw: lvs_core::hw::Framework) -> std::collections::BTreeMap<String, String> {
+    use lvs_core::{board_project, boards, Display};
+    let b = boards::board(id).unwrap_or_else(|| panic!("no board {id}"));
+    let t = board_project::target(b.id, &Display::default()).unwrap();
+    let mut p = lvs_core::templates::blank("Board", b.width, b.height);
+    board_project::configure(&mut p, &t, fw);
+    let out = board_project::generate(&t, fw, &p).unwrap_or_else(|e| panic!("{id}: {e}"));
+    for f in &out.files {
+        if let Ok(text) = std::str::from_utf8(&f.content) {
+            assert!(!text.contains("{{"), "{id}: placeholder left in {}", f.path);
+        }
+    }
+    out.files.iter().map(|f| (f.path.clone(), f.as_str().to_string())).collect()
+}
+
+#[test]
+fn catalog_boards_from_squareline_list() {
+    use lvs_core::board_project;
+    use lvs_core::hw::Framework;
+    use lvs_core::boards;
+    // (id, width, height, frameworks that must work)
+    let expected: &[(&str, u32, u32, &[Framework])] = &[
+        ("elecrow-pico-display-35", 480, 320, &[Framework::Arduino]),
+        ("elecrow-crowpanel-5", 800, 480, &[Framework::EspIdf, Framework::Arduino]),
+        ("elecrow-pico-display-24", 320, 240, &[Framework::Arduino]),
+        ("elecrow-esp-terminal-35", 480, 320, &[Framework::Arduino]),
+        ("makerfabs-matouch-4-st7701", 480, 480, &[Framework::Arduino]),
+        ("makerfabs-matouch-35-parallel", 480, 320, &[Framework::Arduino]),
+        ("makerfabs-matouch-19-breakout", 320, 170, &[Framework::Arduino]),
+        ("makerfabs-matouch-rotary-21", 480, 480, &[Framework::Arduino]),
+        ("makerfabs-matouch-amoled-18", 368, 448, &[Framework::Arduino]),
+        ("makerfabs-matouch-7-parallel", 800, 480, &[Framework::EspIdf, Framework::Arduino]),
+    ];
+    for (id, w, h, fws) in expected {
+        let b = boards::board(id).unwrap_or_else(|| panic!("no board {id}"));
+        assert_eq!((b.width, b.height), (*w, *h), "{id}");
+        assert!(!b.url.is_empty() && !b.specs.is_empty() && !b.summary.is_empty(), "{id}");
+        assert!(boards::vendor(b.vendor).is_some(), "{id}: vendor tab missing");
+        match b.hardware {
+            Some(hw) => {
+                let hw = hw();
+                assert!(hw.problems().is_empty(), "{id}: {:?}", hw.problems());
+                assert_eq!(board_project::available(&hw), fws.to_vec(), "{id}");
+                // the hardware description matches the catalog entry
+                assert_eq!((hw.display.width, hw.display.height), (*w, *h), "{id}");
+            }
+            None => assert!(fws.is_empty(), "{id} should have a starter project"),
+        }
+    }
+}
+
+#[test]
+fn crowpanel_5_starter_projects() {
+    use lvs_core::hw::Framework;
+    let ino = board_starter("elecrow-crowpanel-5", Framework::Arduino);
+    let pins = &ino["src/display/board_pins.h"];
+    for line in ["LCD_PIN_PCLK    0", "LCD_PIN_DE      40", "LCD_PIXEL_CLOCK_HZ   (15000000UL)", "LCD_HSYNC_BACK       43", "I2C_PIN_SDA     19", "I2C_PIN_SCL     20", "EXPANDER_I2C_ADDR   0x18", "TOUCH_MIRROR_X     1", "TOUCH_MIRROR_Y     1", "BACKLIGHT_PIN          2"] {
+        assert!(pins.contains(line), "missing {line} in\n{pins}");
+    }
+    let cpp = &ino["src/display/display.cpp"];
+    assert!(cpp.contains("expander_write(3, 0x00)") && cpp.contains("gfx.getTouchRaw") && cpp.contains("digitalWrite(BACKLIGHT_PIN"));
+    let readme = &ino["README.md"];
+    assert!(readme.contains("Flash Size | **4MB (32Mb)**") && readme.contains("OPI PSRAM") && readme.contains("Touches land in the wrong place (mirrored or turned)"));
+    let idf = board_starter("elecrow-crowpanel-5", Framework::EspIdf);
+    let c = &idf["main/display/display.c"];
+    assert!(c.contains("s_expander_dev") && c.contains("TOUCH_MIRROR_X") && c.contains("esp_lcd_touch_new_i2c_gt911"));
+    assert!(idf["sdkconfig.defaults"].contains("FLASHSIZE_4MB"));
+}
+
+#[test]
+fn parallel_ili9488_and_st7789_starter_projects() {
+    use lvs_core::hw::Framework;
+    // Elecrow terminal and Makerfabs 3.5": 16-bit 8080 bus, FT6236 touch, rotated landscape
+    for (id, dc, cs, bl) in [("elecrow-esp-terminal-35", "45", "-1", "46"), ("makerfabs-matouch-35-parallel", "17", "46", "45")] {
+        let ino = board_starter(id, Framework::Arduino);
+        let lgfx = &ino["src/display/lgfx_config.h"];
+        assert!(lgfx.contains("lgfx::Bus_Parallel16") && lgfx.contains("lgfx::Panel_ILI9488") && lgfx.contains("lgfx::Touch_FT5x06"), "{id}");
+        assert!(lgfx.contains("cfg.dlen_16bit = true;") && lgfx.contains("cfg.pin_d15 = LCD_PIN_D15;") && lgfx.contains("cfg.panel_width = 320;") && lgfx.contains("cfg.panel_height = 480;"), "{id}");
+        let pins = &ino["src/display/board_pins.h"];
+        for line in [format!("LCD_PIN_DC     {dc}"), format!("LCD_PIN_CS     {cs}"), format!("BACKLIGHT_PIN          {bl}"), "LCD_PIN_WR     18".to_string(), "LCD_PIN_D0     47".to_string(), "LCD_FLIP       1".to_string(), "TOUCH_SWAP_XY      1".to_string(), "TOUCH_MIRROR_X     1".to_string(), "TOUCH_MIRROR_Y     0".to_string(), "TOUCH_RAW_X_MAX    320".to_string(), "TOUCH_RAW_Y_MAX    480".to_string(), "TOUCH_I2C_ADDR  0x38".to_string()] {
+            assert!(pins.contains(&line), "{id}: missing {line} in\n{pins}");
+        }
+        // landscape, turned by 180 degrees: rotation 3 as in the vendors' examples
+        assert!(ino["src/display/display.cpp"].contains("gfx.setRotation(1 + (LCD_FLIP ? 2 : 0))"), "{id}");
+        assert!(ino["README.md"].contains("Lower `LCD_BUS_HZ`") && !ino["README.md"].contains("Lower the pixel clock"), "{id}");
+        // ESP-IDF cannot drive an 8080 bus yet
+        assert!(lvs_core::board_project::supported(&lvs_core::boards::board(id).unwrap().hardware.unwrap()(), Framework::EspIdf).is_err());
+    }
+    // MaTouch 1.9": 8-bit bus, ST7789 on a 170-pixel panel with an offset, CST816D touch with a raw range of 150
+    let ino = board_starter("makerfabs-matouch-19-breakout", Framework::Arduino);
+    let lgfx = &ino["src/display/lgfx_config.h"];
+    assert!(lgfx.contains("lgfx::Bus_Parallel8") && lgfx.contains("lgfx::Panel_ST7789") && lgfx.contains("lgfx::Touch_CST816S") && !lgfx.contains("pin_d8"));
+    assert!(lgfx.contains("cfg.panel_width = 170;") && lgfx.contains("cfg.panel_height = 320;") && lgfx.contains("cfg.dlen_16bit = false;"));
+    let pins = &ino["src/display/board_pins.h"];
+    for line in ["LCD_GAP_X      35", "LCD_INVERT     1", "TOUCH_RAW_X_MAX    150", "TOUCH_RAW_Y_MAX    320", "TOUCH_PIN_RST   21", "TOUCH_I2C_ADDR  0x15", "BACKLIGHT_PIN          38"] {
+        assert!(pins.contains(line), "missing {line} in\n{pins}");
+    }
+    assert!(ino["src/display/display.cpp"].contains("analogWrite(BACKLIGHT_PIN"));
+}
+
+#[test]
+fn makerfabs_7_and_pico_starter_projects() {
+    use lvs_core::hw::Framework;
+    let ino = board_starter("makerfabs-matouch-7-parallel", Framework::Arduino);
+    let pins = &ino["src/display/board_pins.h"];
+    for line in ["LCD_PIN_PCLK    42", "LCD_HSYNC_FRONT      80", "LCD_VSYNC_FRONT      22", "LCD_PCLK_IDLE_HIGH   1", "TOUCH_PIN_RST   38", "BACKLIGHT_ACTIVE_HIGH  0", "BACKLIGHT_PIN          10"] {
+        assert!(pins.contains(line), "missing {line} in\n{pins}");
+    }
+    assert!(ino["src/display/lgfx_config.h"].contains("cfg.pclk_idle_high = LCD_PCLK_IDLE_HIGH;"));
+    assert!(ino["src/display/display.cpp"].contains("gfx.getTouch(") && !ino["src/display/display.cpp"].contains("getTouchRaw"));
+    let idf = board_starter("makerfabs-matouch-7-parallel", Framework::EspIdf);
+    assert!(idf["main/display/display.c"].contains(".flags.pclk_idle_high = LCD_PCLK_IDLE_HIGH") && idf["main/display/display.c"].contains("ledc_channel_config"));
+
+    // Pico displays: TFT_eSPI with the XPT2046 touch panel, SPI1, the vendor's calibration
+    for (id, driver, size, hz, cal) in [("elecrow-pico-display-24", "ILI9341_DRIVER", (240, 320), "27000000", "412, 3388, 380, 3303, 3"), ("elecrow-pico-display-35", "ILI9488_DRIVER", (320, 480), "80000000", "192, 3590, 335, 3362, 1")] {
+        let ino = board_starter(id, Framework::Arduino);
+        let setup = &ino["User_Setup.h"];
+        assert!(setup.contains(&format!("#define {driver}")) && setup.contains(&format!("#define TFT_WIDTH  {}", size.0)) && setup.contains(&format!("#define TFT_HEIGHT {}", size.1)), "{id}\n{setup}");
+        for line in ["#define TFT_MISO 12", "#define TFT_MOSI 11", "#define TFT_SCLK 10", "#define TFT_CS   9", "#define TFT_DC   8", "#define TFT_RST  15", "#define TFT_SPI_PORT 1", "#define TOUCH_CS 16", &format!("#define SPI_FREQUENCY  {hz}")] {
+            assert!(setup.contains(line), "{id}: missing {line}");
+        }
+        assert!(ino["src/display/board_pins.h"].contains(&format!("#define TOUCH_CALIBRATION {{ {cal} }}")), "{id}");
+        let cpp = &ino["src/display/display.cpp"];
+        assert!(cpp.contains("tft.getTouch(") && cpp.contains("tft.setTouch(s_touch_calibration)") && cpp.contains("touch_add();") && cpp.contains("tft.setRotation(1 + (LCD_FLIP ? 2 : 0))"), "{id}");
+        assert!(ino["README.md"].contains("Touch_calibrate") && ino["README.md"].contains("package_rp2040_index.json"), "{id}");
+        assert!(lvs_core::board_project::supported(&lvs_core::boards::board(id).unwrap().hardware.unwrap()(), Framework::EspIdf).is_err());
+    }
+}
+
+#[test]
+fn hardware_description_new_fields_round_trip() {
+    use lvs_core::hw::*;
+    let hw = (lvs_core::boards::board("makerfabs-matouch-19-breakout").unwrap().hardware.unwrap())();
+    let json = serde_json::to_string(&hw).unwrap();
+    assert!(json.contains("\"kind\":\"i80\""), "{json}");
+    let back: Hw = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, hw);
+    // old descriptions (without the new fields) still load
+    let old = r#"{"mcu":"esp32s3","display":{"driver":"rgb16","width":800,"height":480,"bus":{"kind":"rgb16","de":42,"vsync":41,"hsync":40,"pclk":39,"data":[21,47,48,45,38,9,10,11,12,13,14,7,17,18,3,46],"pclk_hz":16000000,"hsync_pulse":4,"hsync_back":8,"hsync_front":8,"vsync_pulse":4,"vsync_back":8,"vsync_front":8}},"touch":{"driver":"gt911","bus":{"kind":"i2c","port":0,"sda":15,"scl":16,"freq_hz":400000,"addr":93}}}"#;
+    let h: Hw = serde_json::from_str(old).unwrap();
+    assert!(h.problems().is_empty() && !h.display.flip && !h.touch.as_ref().unwrap().needs_transform());
+    // an 8080 bus needs the ESP32-S3 and 8 or 16 data lines
+    let mut bad = hw.clone();
+    bad.mcu = "esp32c6".into();
+    assert!(bad.problems().iter().any(|p| p.contains("ESP32-S3")));
+    let mut bad = hw.clone();
+    if let Bus::I80(b) = &mut bad.display.bus {
+        b.data.pop();
+    }
+    assert!(bad.problems().iter().any(|p| p.contains("8 or 16")));
+    // switching the chip away from the S3 drops the parallel bus
+    let mut h = hw.clone();
+    set_mcu(&mut h, "esp32c6");
+    assert!(matches!(h.display.bus, Bus::Spi(_)));
+}
+
+#[test]
+fn arduino_gfx_starter_projects() {
+    use lvs_core::hw::Framework;
+    // ST7701 RGB panels set up over 3-wire SPI
+    for (id, init, cs, sclk, mosi, de, bl) in [("makerfabs-matouch-4-st7701", "st7701_type1_init_operations", "1", "12", "11", "45", "BACKLIGHT_PIN          44"), ("makerfabs-matouch-rotary-21", "st7701_type5_init_operations", "1", "46", "0", "2", "BACKLIGHT_PIN          38")] {
+        let ino = board_starter(id, Framework::Arduino);
+        let cpp = &ino["src/display/display.cpp"];
+        assert!(cpp.contains("Arduino_GFX_Library.h") && cpp.contains("new Arduino_ESP32RGBPanel(") && cpp.contains("new Arduino_SWSPI(") && cpp.contains(&format!("{init}, sizeof({init})")), "{id}");
+        assert!(cpp.contains("gfx->draw16bitRGBBitmap") && cpp.contains("gfx->begin()") && !cpp.contains("LovyanGFX") && cpp.contains("gfx->setRotation(LCD_FLIP ? 2 : 0)"), "{id}");
+        assert!(!ino.contains_key("src/display/lgfx_config.h"), "{id}");
+        let pins = &ino["src/display/board_pins.h"];
+        for line in [format!("LCD_SPI3_CS     {cs}"), format!("LCD_SPI3_SCLK   {sclk}"), format!("LCD_SPI3_MOSI   {mosi}"), format!("LCD_PIN_DE      {de}"), "LCD_PIXEL_CLOCK_HZ   (12000000UL)".to_string(), "LCD_HSYNC_BACK       50".to_string(), "LCD_VSYNC_BACK       20".to_string(), bl.to_string()] {
+            assert!(pins.contains(&line), "{id}: missing {line} in\n{pins}");
+        }
+        let readme = &ino["README.md"];
+        assert!(readme.contains("GFX Library for Arduino") && readme.contains("1.7.0") && readme.contains("OPI PSRAM"), "{id}");
+        // ESP-IDF has neither the controller nor the library
+        assert!(lvs_core::board_project::supported(&lvs_core::boards::board(id).unwrap().hardware.unwrap()(), Framework::EspIdf).is_err());
+    }
+    // the rotary board's touch controller (CST826) and native USB
+    let rot = board_starter("makerfabs-matouch-rotary-21", Framework::Arduino);
+    assert!(rot["src/display/display.cpp"].contains("FT6236 / FT3168 / CST816 / CST826") && rot["src/display/board_pins.h"].contains("TOUCH_I2C_ADDR  0x15"));
+    assert!(rot["README.md"].contains("USB CDC On Boot | **Enabled**"));
+    // the 4.0" board has a GT911 with its reset on a GPIO pin
+    let four = board_starter("makerfabs-matouch-4-st7701", Framework::Arduino);
+    assert!(four["src/display/display.cpp"].contains("gt911_read(0x814E") && four["src/display/display.cpp"].contains("digitalWrite(TOUCH_PIN_RST, LOW)") && four["src/display/board_pins.h"].contains("TOUCH_PIN_RST   38"));
+    // AMOLED over QSPI: brightness through the controller, even-aligned drawing areas, power pin
+    let amoled = board_starter("makerfabs-matouch-amoled-18", Framework::Arduino);
+    let cpp = &amoled["src/display/display.cpp"];
+    assert!(cpp.contains("new Arduino_ESP32QSPI(LCD_PIN_CS, LCD_PIN_SCLK, LCD_PIN_D0, LCD_PIN_D1, LCD_PIN_D2, LCD_PIN_D3)") && cpp.contains("new Arduino_SH8601(s_bus, LCD_PIN_RST, 0 /* rotation */, DISPLAY_WIDTH, DISPLAY_HEIGHT)"));
+    assert!(cpp.contains("gfx->setBrightness(") && cpp.contains("LV_EVENT_INVALIDATE_AREA") && cpp.contains("digitalWrite(DISPLAY_ENABLE_PIN, HIGH)"));
+    let pins = &amoled["src/display/board_pins.h"];
+    for line in ["LCD_PIN_CS     4", "LCD_PIN_SCLK   5", "LCD_PIN_D0     7", "LCD_PIN_D1     10", "LCD_PIN_D2     11", "LCD_PIN_D3     12", "LCD_PIN_RST    40", "DISPLAY_ENABLE_PIN  9", "TOUCH_I2C_ADDR  0x38", "I2C_PIN_SDA     2"] {
+        assert!(pins.contains(line), "missing {line} in\n{pins}");
+    }
+    assert!(amoled["README.md"].contains("USB CDC On Boot | **Enabled**") && !amoled["README.md"].contains("Lower the pixel clock"));
 }

@@ -118,7 +118,17 @@ at any time from the *File* menu, or with `lv-studio starter project.lvstudio --
 | Display | Starter projects |
 |---|---|
 | Elecrow CrowPanel Advance 7.0″ HMI (ESP32-S3, 800 × 480) | ESP-IDF, Arduino (hardware revisions V1.3 – V1.5) |
+| Elecrow CrowPanel ESP32 Display 5.0″ HMI, DIS07050H (ESP32-S3, 800 × 480) | ESP-IDF, Arduino (hardware version V3.0) |
+| Elecrow CrowPanel ESP Terminal 3.5″ parallel, DLC35010R (ESP32-S3, 480 × 320, ILI9488) | Arduino |
+| Elecrow CrowPanel Pico Display 2.4″ DIS09024P / 3.5″ DIS01135P (RP2040, resistive touch) | Arduino |
+| Makerfabs MaTouch ESP32-S3 Parallel TFT 7.0″ (800 × 480) | ESP-IDF, Arduino |
+| Makerfabs MaTouch ESP32-S3 Parallel TFT 3.5″ ILI9488, ESP32S335D (480 × 320) | Arduino |
+| Makerfabs MaTouch 1.9″ TFT Breakout, MA1989BRK (320 × 170, ST7789V2) | Arduino |
+| Makerfabs MaTouch 4.0″ ST7701 (480 × 480), Rotary IPS 2.1″ ST7701 (480 × 480, round), AMOLED 1.8″ SH8601 (368 × 448) | Arduino (these use the GFX Library for Arduino) |
 | Waveshare ESP32-C6-LCD-1.3 (ESP32-C6, 240 × 240, no touch) | ESP-IDF, Arduino |
+
+The starter projects for these boards compile (ESP-IDF 5.5, Arduino ESP32 core 3.3.12, earlephilhower RP2040 core), but
+only the CrowPanel Advance 7.0″ Arduino project has been run on a real board so far: please report what does not work.
 
 **Your own hardware:** on the *New project* screen pick **Custom display**, then under *Starter project hardware* choose
 the microcontroller, the display driver and the touch driver (pins have sensible defaults; *Pins and timing* lets you change
@@ -127,12 +137,16 @@ them). The same editor is in *Project settings ▸ Hardware*. Supported so far:
 | Part | Choices |
 |---|---|
 | Microcontroller | ESP32-S3 and ESP32-C6 (ESP-IDF or Arduino), Raspberry Pi Pico / RP2040 (Arduino, earlephilhower core) |
-| Display driver | 16-bit RGB parallel panel (ESP32-S3), ST7789 SPI (up to 240 × 320), ILI9225 176 × 220 SPI |
-| Touch driver | GT911 (I2C), or none |
+| Display driver | 16-bit RGB parallel panel (ESP32-S3), ST7701 (RGB panel set up over 3-wire SPI, ESP32-S3) and SH8601 AMOLED (QSPI, ESP32-S3), ST7789 (SPI, or 8080 parallel on the ESP32-S3), ILI9341 and ILI9488 (SPI, or 8080 parallel for the ILI9488 on the ESP32-S3), ILI9225 176 × 220 SPI |
+| Touch driver | GT911, FT6236 / FT3168 and CST816 / CST826 (I2C), XPT2046 (resistive, SPI, Raspberry Pi Pico only), or none |
 
-Starter projects are generated from that description: the Arduino ones use LovyanGFX (RGB panels and SPI panels on
-the ESP32 family) or TFT_eSPI (SPI displays LovyanGFX has no driver for, such as the ILI9225, and the Pico), the
-ESP-IDF ones `esp_lcd`. The description can also be a JSON file:
+Touch controllers that count from another corner or in another range can be swapped, mirrored and stretched
+(`swap_xy`, `mirror_x`, `mirror_y`, `raw_x_max`, `raw_y_max`), and a display can be turned by 180° (`flip`) or start at an offset
+inside its controller's memory (`gap_x`, `gap_y`).
+
+Starter projects are generated from that description: the Arduino ones use LovyanGFX (RGB, SPI and 8080 parallel panels
+on the ESP32 family), the GFX Library for Arduino (ST7701 and SH8601, which LovyanGFX lacks) or TFT_eSPI (SPI displays LovyanGFX has no driver for, such as the ILI9225, and everything on the
+Pico), the ESP-IDF ones `esp_lcd` (RGB and SPI panels). The description can also be a JSON file:
 `lv-studio boards --hw rp2040` prints one, `lv-studio starter project.lvstudio --framework arduino --hw my_board.json`
 uses it. Adding parts is a few lines of data; see `AGENTS.md`.
 

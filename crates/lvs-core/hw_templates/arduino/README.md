@@ -69,8 +69,12 @@ calls: the screen only updates while `loop()` keeps running. Backlight: `display
 | Black screen, nothing happens | Check the Tools settings above and the board notes (hardware revision). Read the Serial Monitor. |
 {{?RGB_PANEL}}| The screen flickers, shimmers or jumps sideways when it changes | Lower the pixel clock in `{{PINS_FILE}}` a little (for example from 16 to 12 MHz), at the cost of a slower refresh. Check the Tools settings above, especially PSRAM, *Flash Mode* and *CPU Frequency*. |
 {{?SPI_PANEL}}| The screen shows garbage or flickers | Lower the SPI speed in `{{PINS_FILE}}` (for example to 20 MHz) and check the wiring. |
-{{?SPI_PANEL}}| Colours look inverted, or red and blue are swapped | Look for the invert and the BGR / RGB order settings in `{{PINS_FILE}}` and flip them. |
-{{?HAS_TOUCH}}| Touch does not respond | Check the touch settings in `{{PINS_FILE}}` and the Serial Monitor. |
+{{?PARALLEL_PANEL}}| The screen shows garbage or flickers | Lower `LCD_BUS_HZ` in `{{PINS_FILE}}` (for example to 10 MHz) and check the wiring. |
+{{?COLOUR_PANEL}}| Colours look inverted, or red and blue are swapped | Flip `LCD_INVERT` / `LCD_BGR` in `src/display/board_pins.h` (TFT_eSPI: look for `TFT_INVERSION_ON` and `TFT_RGB_ORDER` in `User_Setup.h`). |
+{{?COLOUR_PANEL}}| The picture is upside down | Flip `LCD_FLIP` in `src/display/board_pins.h`. |
+{{?HAS_TOUCH}}| Touch does not respond | Check the touch settings in `src/display/board_pins.h` and the Serial Monitor. |
+{{?TOUCH_TRANSFORM}}| Touches land in the wrong place (mirrored or turned) | Flip `TOUCH_SWAP_XY`, `TOUCH_MIRROR_X` and `TOUCH_MIRROR_Y` in `src/display/board_pins.h`. |
+{{?TOUCH_CALIBRATE}}| Touches land in the wrong place | The panel needs calibrating: run the *Touch_calibrate* example of the TFT_eSPI library (*File > Examples > TFT_eSPI > Generic*) and put the five numbers it prints into `TOUCH_CALIBRATION` in `src/display/board_pins.h`. |
 
 ## More
 

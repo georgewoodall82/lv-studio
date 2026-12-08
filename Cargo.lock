@@ -1742,7 +1742,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "lv-studio"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "dirs",
  "eframe",
@@ -1757,7 +1757,7 @@ dependencies = [
 
 [[package]]
 name = "lvgl-sys"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bindgen",
  "cc",
@@ -1768,7 +1768,7 @@ dependencies = [
 
 [[package]]
 name = "lvs-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "image",
  "include_dir",
@@ -1778,7 +1778,7 @@ dependencies = [
 
 [[package]]
 name = "lvs-mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64",
  "image",
@@ -1791,7 +1791,7 @@ dependencies = [
 
 [[package]]
 name = "lvs-sim"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "image",
  "lvgl-sys",

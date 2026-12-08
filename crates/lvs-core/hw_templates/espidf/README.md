@@ -83,7 +83,9 @@ Code in `ui_events.c` already runs inside LVGL and must **not** take the lock. B
 {{?RGB_PANEL}}| The screen flickers or shimmers | Lower the pixel clock in `main/display/board_pins.h` (try 12 MHz). |
 {{?SPI_PANEL}}| The screen shows garbage or flickers | Lower `LCD_SPI_HZ` in `main/display/board_pins.h` (for example to 20 MHz) and check the wiring. |
 {{?SPI_PANEL}}| Colours look inverted, or red and blue are swapped | Flip `LCD_INVERT` / `LCD_BGR` in `main/display/board_pins.h`. |
+{{?SPI_PANEL}}| The picture is upside down | Flip `LCD_FLIP` in `main/display/board_pins.h`. |
 {{?HAS_TOUCH}}| Touch does not respond | Check the touch settings in `main/display/board_pins.h` and watch the monitor for I2C errors. |
+{{?TOUCH_TRANSFORM}}| Touches land in the wrong place (mirrored or turned) | Flip `TOUCH_SWAP_XY`, `TOUCH_MIRROR_X` and `TOUCH_MIRROR_Y` in `main/display/board_pins.h`. |
 | LVGL font / widget missing at build | Run `idf.py menuconfig`, open *Component config > LVGL configuration* and enable it. |
 
 ## More

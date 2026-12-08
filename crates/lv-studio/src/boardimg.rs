@@ -11,6 +11,16 @@ fn bytes(key: &str) -> Option<&'static [u8]> {
     Some(match key {
         "custom" => include_bytes!("../assets/boards/custom.png"),
         "elecrow-crowpanel-advance-7" => include_bytes!("../assets/boards/elecrow-crowpanel-advance-7.png"),
+        "elecrow-crowpanel-5" => include_bytes!("../assets/boards/elecrow-crowpanel-5.png"),
+        "elecrow-esp-terminal-35" => include_bytes!("../assets/boards/elecrow-esp-terminal-35.png"),
+        "elecrow-pico-display-24" => include_bytes!("../assets/boards/elecrow-pico-display-24.png"),
+        "elecrow-pico-display-35" => include_bytes!("../assets/boards/elecrow-pico-display-35.png"),
+        "makerfabs-matouch-19-breakout" => include_bytes!("../assets/boards/makerfabs-matouch-19-breakout.png"),
+        "makerfabs-matouch-35-parallel" => include_bytes!("../assets/boards/makerfabs-matouch-35-parallel.png"),
+        "makerfabs-matouch-4-st7701" => include_bytes!("../assets/boards/makerfabs-matouch-4-st7701.png"),
+        "makerfabs-matouch-7-parallel" => include_bytes!("../assets/boards/makerfabs-matouch-7-parallel.png"),
+        "makerfabs-matouch-amoled-18" => include_bytes!("../assets/boards/makerfabs-matouch-amoled-18.png"),
+        "makerfabs-matouch-rotary-21" => include_bytes!("../assets/boards/makerfabs-matouch-rotary-21.png"),
         "waveshare-esp32-c6-lcd-1-3" => include_bytes!("../assets/boards/waveshare-esp32-c6-lcd-1-3.png"),
         _ => return None,
     })

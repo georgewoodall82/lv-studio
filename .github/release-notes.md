@@ -1,31 +1,46 @@
-## What's new in 0.2.0
+## What's new in 0.3.0
 
-**Starter projects.** *File ▸ New project* now shows a catalog of displays, grouped by manufacturer, with a photo, the
-specs and the best defaults for each one (resolution, colour format, pixel density). After you create a project LV Studio
-offers a **starter project**: a ready-to-build **ESP-IDF** or **Arduino** project with the display and touch already
-working, your UI exported into it, a beginner-friendly `README.md`, and your own code in the one `main.c` / `.ino` file
-with the display code kept apart. The export folder is set for you, so **Export** updates the UI inside the project.
-You can also create one at any time from the *File* menu or with `lv-studio starter`.
+**Ten more boards.** The New project screen now lists the Elecrow and Makerfabs displays from SquareLine's board list, each
+with a photo, the specs and a starter project:
 
-**Boards.**
-* Elecrow CrowPanel Advance 7.0″ HMI (ESP32-S3, 800 × 480, touch): ESP-IDF and Arduino.
-* Waveshare ESP32-C6-LCD-1.3 (ESP32-C6, 240 × 240, no touch): ESP-IDF and Arduino.
+| Board | Starter projects |
+|---|---|
+| Elecrow CrowPanel ESP32 Display 5.0″ HMI, DIS07050H (ESP32-S3, 800 × 480, RGB, GT911) | ESP-IDF, Arduino |
+| Elecrow CrowPanel ESP Terminal 3.5″, DLC35010R (ESP32-S3, 480 × 320, ILI9488 on a 16-bit parallel bus) | Arduino |
+| Elecrow CrowPanel Pico Display 2.4″ DIS09024P and 3.5″ DIS01135P (RP2040, resistive touch) | Arduino |
+| Makerfabs MaTouch ESP32-S3 Parallel TFT 7.0″ (800 × 480, RGB) | ESP-IDF, Arduino |
+| Makerfabs MaTouch ESP32-S3 Parallel TFT 3.5″, ESP32S335D (480 × 320, ILI9488 parallel) | Arduino |
+| Makerfabs MaTouch 1.9″ TFT Breakout, MA1989BRK (320 × 170, ST7789V2) | Arduino |
+| Makerfabs MaTouch 4.0″ ST7701 (480 × 480) | Arduino |
+| Makerfabs MaTouch Rotary IPS 2.1″ ST7701 (480 × 480, round) | Arduino |
+| Makerfabs MaTouch AMOLED 1.8″ SH8601 (368 × 448, FT3168 touch) | Arduino |
 
-**Your own hardware.** Choose *Custom display* and describe your board: microcontroller (ESP32-S3, ESP32-C6, Raspberry
-Pi Pico), display driver (16-bit RGB panel, ST7789, ILI9225), touch driver (GT911), pins and backlight. The same editor is
-in *Project settings ▸ Hardware*, and a description can be a JSON file (`lv-studio boards --hw …`). Arduino projects use
-LovyanGFX or TFT_eSPI, ESP-IDF projects `esp_lcd`. Unsupported combinations say so instead of generating a broken project.
+**More hardware the starter projects understand.**
+* **Displays:** ILI9341, ILI9488, ST7701 and SH8601 controllers, plus ST7789 on an 8-bit parallel bus.
+* **Buses:** 8080 parallel (8 or 16 data lines, ESP32-S3), QSPI, and RGB panels that are set up over a 3-wire SPI.
+* **Touch:** FT6236 / FT3168, CST816 / CST826 and resistive XPT2046 (with calibration), a PCA9557 reset chip, and
+  swap / mirror / stretch settings for touch panels that report their axes the wrong way round.
+* **Panel quirks:** inverted colours, swapped red and blue, upside-down mounting, an offset in the controller's memory,
+  clock and sync polarity, and a choice of the ST7701's start-up sequences.
+* **Third Arduino library:** the ST7701 and AMOLED boards use Moon On Our Nation's GFX Library for Arduino, for
+  controllers LovyanGFX does not have.
+* All of this is available for your own boards in *Custom display* and *Project settings ▸ Hardware*, and in the
+  hardware JSON file.
 
 **Smaller improvements.**
-* The animation editor shows values with their units and uses dropdowns for repeat and playback instead of magic numbers.
-* The export folder is a project setting: asked once, then remembered.
-* Copy buttons (code snippets, the MCP dialog) work again; status-bar buttons look and feel like buttons, labels no longer show the text cursor, and the simulator shows the normal mouse cursor.
+* Starter READMEs gain troubleshooting rows for a wrong parallel clock, inverted colours, an upside-down picture and touch
+  orientation or calibration.
+* Boards with native USB tell you to switch on USB CDC in the Arduino *Tools* menu.
 
-**How well is it tested?** The generated projects were built with the real toolchains: ESP-IDF 5.5 (ESP32-S3 and
-ESP32-C6), the Arduino ESP32 core 3.3.12 with LovyanGFX 1.3.1 and LVGL 9.1, and the Raspberry Pi Pico with TFT_eSPI.
-The CrowPanel Arduino project has been run on a real board by the author. The other starter projects, including the
-Waveshare board, have been compiled but **not yet run on real hardware**: please report anything that looks wrong
-(wrong colours, orientation, pins) as an issue.
+**How well is it tested?** Every new starter project was built with the real toolchains: the Arduino ESP32 core 3.3.12
+(LovyanGFX 1.3.1, GFX Library for Arduino 1.7.0, LVGL 9.1), ESP-IDF 5.5 (CrowPanel 5.0″ and Makerfabs 7″) and PlatformIO
+with the Raspberry Pi Pico core (TFT_eSPI), all without warnings from the generated code. **None of the new boards has
+been run on real hardware**; only the CrowPanel Advance 7.0″ has. Pins, timings and touch settings come from the vendors'
+examples and product pages, and some details are assumptions (the memory size of the 1.9″ breakout and AMOLED boards,
+the Pico touch calibration numbers, the Makerfabs 7″ touch orientation). Please report anything that looks wrong (colours,
+orientation, touch) as an issue.
+
+The ESP-IDF flavor does not support the parallel, QSPI, ST7701 and SH8601 boards yet; they get Arduino projects only.
 
 ---
 

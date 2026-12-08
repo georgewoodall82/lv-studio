@@ -36,8 +36,11 @@ pub enum Library {
     EspLcd,
     /// LovyanGFX (Arduino).
     LovyanGfx,
-    /// TFT_eSPI (Arduino). Listed in the tables so drivers can declare support; no generator for it yet.
+    /// TFT_eSPI (Arduino).
     TftEspi,
+    /// "GFX Library for Arduino" by Moon On Our Nation (Arduino): the controllers the other libraries lack (ST7701 over
+    /// an RGB panel, SH8601 AMOLED over QSPI).
+    ArduinoGfx,
 }
 
 impl Library {
@@ -46,6 +49,7 @@ impl Library {
             Library::EspLcd => "esp_lcd",
             Library::LovyanGfx => "LovyanGFX",
             Library::TftEspi => "TFT_eSPI",
+            Library::ArduinoGfx => "Arduino_GFX",
         }
     }
 }
@@ -65,6 +69,10 @@ pub struct Hw {
     pub backlight: Backlight,
     #[serde(default)]
     pub memory: Memory,
+    /// The board's only USB port is the chip's own (no USB-to-serial chip): the Arduino *Tools > USB CDC On Boot*
+    /// setting must be enabled for `Serial` to reach the computer.
+    #[serde(default)]
+    pub native_usb: bool,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -80,6 +88,19 @@ pub struct DisplayHw {
     /// The panel's red and blue are swapped (BGR order).
     #[serde(default)]
     pub bgr: bool,
+    /// The panel is mounted upside down: turn the picture by 180 degrees.
+    #[serde(default)]
+    pub flip: bool,
+    /// Where the visible area starts inside the controller's memory, in pixels, measured in the controller's own
+    /// (portrait) orientation. Small panels on a bigger controller (a 170 × 320 panel on a 240 × 320 ST7789) need it.
+    #[serde(default)]
+    pub gap_x: u32,
+    #[serde(default)]
+    pub gap_y: u32,
+    /// The controller's start-up sequence, for controllers that come with several (one of the driver's `init_variants`,
+    /// empty for the first). Different panels on the same controller need different register settings.
+    #[serde(default)]
+    pub init: String,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -89,6 +110,10 @@ pub enum Bus {
     Rgb16(RgbBus),
     /// 4-wire SPI with a data/command pin.
     Spi(SpiBus),
+    /// Intel 8080 style parallel interface (8 or 16 data lines, a write strobe and a data/command pin).
+    I80(I80Bus),
+    /// Quad SPI: one clock, four data lines (AMOLED panels).
+    Qspi(QspiBus),
 }
 
 impl Bus {
@@ -96,6 +121,8 @@ impl Bus {
         match self {
             Bus::Rgb16(_) => BusKind::Rgb16,
             Bus::Spi(_) => BusKind::Spi,
+            Bus::I80(_) => BusKind::I80,
+            Bus::Qspi(_) => BusKind::Qspi,
         }
     }
 }
@@ -104,6 +131,19 @@ impl Bus {
 pub enum BusKind {
     Rgb16,
     Spi,
+    I80,
+    Qspi,
+}
+
+impl BusKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            BusKind::Rgb16 => "RGB parallel",
+            BusKind::Spi => "SPI",
+            BusKind::I80 => "8080 parallel",
+            BusKind::Qspi => "QSPI",
+        }
+    }
 }
 
 /// GPIO numbers; `-1` = not connected.
@@ -125,6 +165,20 @@ pub struct RgbBus {
     /// Data changes on the falling edge of the pixel clock.
     #[serde(default)]
     pub pclk_active_neg: bool,
+    /// The pixel clock rests high between pixels / the data-enable line rests high between lines (most panels: no).
+    #[serde(default)]
+    pub pclk_idle_high: bool,
+    #[serde(default)]
+    pub de_idle_high: bool,
+    /// The sync pulses are active high (the lines rest low). Used by esp_lcd and Arduino_GFX; LovyanGFX does not need it.
+    #[serde(default)]
+    pub hsync_idle_low: bool,
+    #[serde(default)]
+    pub vsync_idle_low: bool,
+    /// Controllers that are set up over a 3-wire SPI before the RGB data starts (ST7701 ...); `None` for panels that
+    /// need no set-up.
+    #[serde(default)]
+    pub init_spi: Option<ThreeWireSpi>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -143,6 +197,43 @@ pub struct SpiBus {
     pub host: u8,
 }
 
+/// Quad SPI bus of an AMOLED controller.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct QspiBus {
+    pub cs: i32,
+    pub sclk: i32,
+    /// D0..D3 (also called SDIO0..SDIO3).
+    pub data: [i32; 4],
+    #[serde(default = "minus_one")]
+    pub rst: i32,
+    pub freq_hz: u32,
+}
+
+/// The 3-wire SPI some RGB panels are configured over (chip select, clock, data in one direction).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct ThreeWireSpi {
+    pub cs: i32,
+    pub sclk: i32,
+    pub mosi: i32,
+}
+
+/// An 8080 parallel bus. `data` has 8 or 16 entries (D0 first).
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct I80Bus {
+    pub wr: i32,
+    /// Read strobe (`-1` = not wired; most boards never read from the screen).
+    #[serde(default = "minus_one")]
+    pub rd: i32,
+    /// Data / command (also called RS).
+    pub dc: i32,
+    #[serde(default = "minus_one")]
+    pub cs: i32,
+    #[serde(default = "minus_one")]
+    pub rst: i32,
+    pub data: Vec<i32>,
+    pub freq_hz: u32,
+}
+
 fn minus_one() -> i32 {
     -1
 }
@@ -157,6 +248,43 @@ pub struct TouchHw {
     pub int_pin: i32,
     #[serde(default)]
     pub reset: TouchReset,
+    /// The controller's X and Y axes are the other way round compared with the screen (applied first).
+    #[serde(default)]
+    pub swap_xy: bool,
+    /// Mirror the (swapped) X or Y axis.
+    #[serde(default)]
+    pub mirror_x: bool,
+    #[serde(default)]
+    pub mirror_y: bool,
+    /// The range of the controller's raw X and Y values, when it is not the size of the screen (0 = the screen's size).
+    /// Measured before `swap_xy`.
+    #[serde(default)]
+    pub raw_x_max: u32,
+    #[serde(default)]
+    pub raw_y_max: u32,
+    /// Calibration of a resistive panel (TFT_eSPI's `setTouch` numbers: x min, x max, y min, y max, flags).
+    /// Differs from unit to unit: run TFT_eSPI's `Touch_calibrate` example and put your own numbers here.
+    #[serde(default)]
+    pub calibration: Option<[u16; 5]>,
+}
+
+impl DisplayHw {
+    /// A display with the usual colours and orientation: not inverted, RGB order, not flipped, no gap.
+    pub fn new(driver: &str, width: u32, height: u32, bus: Bus) -> DisplayHw {
+        DisplayHw { driver: driver.to_string(), width, height, bus, invert: false, bgr: false, flip: false, gap_x: 0, gap_y: 0, init: String::new() }
+    }
+}
+
+impl TouchHw {
+    /// A controller whose axes need no swapping, mirroring or scaling.
+    pub fn new(driver: &str, bus: TouchBus, int_pin: i32, reset: TouchReset) -> TouchHw {
+        TouchHw { driver: driver.to_string(), bus, int_pin, reset, swap_xy: false, mirror_x: false, mirror_y: false, raw_x_max: 0, raw_y_max: 0, calibration: None }
+    }
+
+    /// The generated code has to convert the controller's coordinates (anything other than "already screen coordinates").
+    pub fn needs_transform(&self) -> bool {
+        self.swap_xy || self.mirror_x || self.mirror_y || self.raw_x_max != 0 || self.raw_y_max != 0
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -193,6 +321,10 @@ pub enum TouchReset {
     /// A helper chip on the touch I2C bus resets it when it receives one byte. `int_pin` (if >= 0) is held low during
     /// the reset: that is how some controllers (GT911) pick their I2C address.
     I2cByte { helper_addr: u8, value: u8, int_pin: i32 },
+    /// The reset (and interrupt) lines go through a PCA9557 I/O expander on the touch I2C bus: all pins become outputs,
+    /// the reset and interrupt pins of the expander are held low for 20 ms, the reset pin is released (100 ms), then the
+    /// interrupt pin becomes an input.
+    Pca9557 { addr: u8, reset_io: u8, int_io: u8 },
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -205,6 +337,9 @@ pub enum Backlight {
     Gpio { pin: i32, active_high: bool },
     /// A GPIO driven with PWM: the brightness can be set from 0 to 100 %.
     Pwm { pin: i32, active_high: bool },
+    /// The display controller has its own brightness register (AMOLED panels have no backlight). `enable_pin` is a GPIO
+    /// that powers the panel and must be driven high (`-1`: none).
+    Controller { enable_pin: i32 },
     /// A helper chip on the I2C bus takes one byte: `full` = brightest ... `dimmest`, `off` = switched off. (`full` may be
     /// larger than `dimmest`: some chips count the other way round.)
     I2cByte { helper_addr: u8, full: u8, dimmest: u8, off: u8 },
@@ -336,11 +471,18 @@ pub struct EspLcdDisplay {
 pub struct DisplayDriverDef {
     pub id: &'static str,
     pub name: &'static str,
-    pub bus: BusKind,
+    /// The kinds of bus the controller can be wired with. The first is the default.
+    pub buses: &'static [BusKind],
     /// Microcontrollers it works with (empty: any).
     pub only_mcus: &'static [&'static str],
     /// Panel size in pixels (portrait) when the controller only comes in one size.
     pub native_size: Option<(u32, u32)>,
+    /// The names of the controller's start-up sequences (see [`DisplayHw::init`]); empty when it has only one.
+    pub init_variants: &'static [&'static str],
+    /// The panel is configured over a 3-wire SPI next to its RGB bus (see [`RgbBus::init_spi`]).
+    pub rgb_init_spi: bool,
+    /// Class of the "GFX Library for Arduino" that drives it (used when LovyanGFX has no driver).
+    pub arduino_gfx: Option<&'static str>,
     /// LovyanGFX panel class (`Panel_RGB`, `Panel_ST7789` ...).
     pub lovyan: Option<&'static str>,
     /// TFT_eSPI driver define (`ST7789_DRIVER` ...).
@@ -352,9 +494,12 @@ pub const DISPLAY_DRIVERS: &[DisplayDriverDef] = &[
     DisplayDriverDef {
         id: "rgb16",
         name: "RGB parallel panel (16-bit)",
-        bus: BusKind::Rgb16,
+        buses: &[BusKind::Rgb16],
         only_mcus: &["esp32s3"],
         native_size: None,
+        init_variants: &[],
+        rgb_init_spi: false,
+        arduino_gfx: None,
         lovyan: Some("Panel_RGB"),
         tft_espi: None,
         esp_lcd: Some(EspLcdDisplay { header: None, new_fn: None, component: None }),
@@ -362,22 +507,80 @@ pub const DISPLAY_DRIVERS: &[DisplayDriverDef] = &[
     DisplayDriverDef {
         id: "ili9225",
         name: "ILI9225 (176 × 220, SPI)",
-        bus: BusKind::Spi,
+        buses: &[BusKind::Spi],
         only_mcus: &[],
         native_size: Some((176, 220)),
+        init_variants: &[],
+        rgb_init_spi: false,
+        arduino_gfx: None,
         lovyan: None,
         tft_espi: Some("ILI9225_DRIVER"),
         esp_lcd: None,
     },
     DisplayDriverDef {
         id: "st7789",
-        name: "ST7789 (SPI, up to 240 × 320)",
-        bus: BusKind::Spi,
+        name: "ST7789 (up to 240 × 320, SPI or 8080 parallel)",
+        buses: &[BusKind::Spi, BusKind::I80],
         only_mcus: &[],
         native_size: None,
+        init_variants: &[],
+        rgb_init_spi: false,
+        arduino_gfx: None,
         lovyan: Some("Panel_ST7789"),
         tft_espi: Some("ST7789_DRIVER"),
         esp_lcd: Some(EspLcdDisplay { header: Some("esp_lcd_panel_st7789.h"), new_fn: Some("esp_lcd_new_panel_st7789"), component: None }),
+    },
+    DisplayDriverDef {
+        id: "st7701",
+        name: "ST7701 (RGB panel set up over 3-wire SPI, up to 480 × 480)",
+        buses: &[BusKind::Rgb16],
+        only_mcus: &["esp32s3"],
+        native_size: None,
+        init_variants: &["type1", "type2", "type3", "type4", "type5", "type6", "type7", "type8", "type9"],
+        rgb_init_spi: true,
+        arduino_gfx: Some("Arduino_RGB_Display"),
+        lovyan: None,
+        tft_espi: None,
+        esp_lcd: None,
+    },
+    DisplayDriverDef {
+        id: "sh8601",
+        name: "SH8601 (AMOLED over QSPI)",
+        buses: &[BusKind::Qspi],
+        only_mcus: &["esp32s3"],
+        native_size: None,
+        init_variants: &[],
+        rgb_init_spi: false,
+        arduino_gfx: Some("Arduino_SH8601"),
+        lovyan: None,
+        tft_espi: None,
+        esp_lcd: None,
+    },
+    DisplayDriverDef {
+        id: "ili9341",
+        name: "ILI9341 (240 × 320, SPI)",
+        buses: &[BusKind::Spi],
+        only_mcus: &[],
+        native_size: Some((240, 320)),
+        init_variants: &[],
+        rgb_init_spi: false,
+        arduino_gfx: None,
+        lovyan: Some("Panel_ILI9341"),
+        tft_espi: Some("ILI9341_DRIVER"),
+        esp_lcd: None,
+    },
+    DisplayDriverDef {
+        id: "ili9488",
+        name: "ILI9488 (320 × 480, SPI or 8080 parallel)",
+        buses: &[BusKind::Spi, BusKind::I80],
+        only_mcus: &[],
+        native_size: Some((320, 480)),
+        init_variants: &[],
+        rgb_init_spi: false,
+        arduino_gfx: None,
+        lovyan: Some("Panel_ILI9488"),
+        tft_espi: Some("ILI9488_DRIVER"),
+        esp_lcd: None,
     },
 ];
 
@@ -408,21 +611,62 @@ pub struct TouchDriverDef {
     pub esp_lcd: Option<EspLcdTouch>,
 }
 
-pub const TOUCH_DRIVERS: &[TouchDriverDef] = &[TouchDriverDef {
-    id: "gt911",
-    name: "GT911 (capacitive, I2C)",
-    bus: TouchBusKind::I2c,
-    default_addr: 0x5D,
-    lovyan: Some("Touch_GT911"),
-    tft_espi: None,
-    esp_lcd: Some(EspLcdTouch {
-        component: "espressif/esp_lcd_touch_gt911",
-        version: "^1.2",
-        header: "esp_lcd_touch_gt911.h",
-        new_fn: "esp_lcd_touch_new_i2c_gt911",
-        io_config: "ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG",
-    }),
-}];
+pub const TOUCH_DRIVERS: &[TouchDriverDef] = &[
+    TouchDriverDef {
+        id: "gt911",
+        name: "GT911 (capacitive, I2C)",
+        bus: TouchBusKind::I2c,
+        default_addr: 0x5D,
+        lovyan: Some("Touch_GT911"),
+        tft_espi: None,
+        esp_lcd: Some(EspLcdTouch {
+            component: "espressif/esp_lcd_touch_gt911",
+            version: "^1.2",
+            header: "esp_lcd_touch_gt911.h",
+            new_fn: "esp_lcd_touch_new_i2c_gt911",
+            io_config: "ESP_LCD_TOUCH_IO_I2C_GT911_CONFIG",
+        }),
+    },
+    TouchDriverDef {
+        id: "ft6236",
+        name: "FT6236 / FT3168 (FocalTech, capacitive, I2C)",
+        bus: TouchBusKind::I2c,
+        default_addr: 0x38,
+        lovyan: Some("Touch_FT5x06"),
+        tft_espi: None,
+        esp_lcd: Some(EspLcdTouch {
+            component: "espressif/esp_lcd_touch_ft5x06",
+            version: "^1.0",
+            header: "esp_lcd_touch_ft5x06.h",
+            new_fn: "esp_lcd_touch_new_i2c_ft5x06",
+            io_config: "ESP_LCD_TOUCH_IO_I2C_FT5x06_CONFIG",
+        }),
+    },
+    TouchDriverDef {
+        id: "cst816",
+        name: "CST816 / CST826 (Hynitron, capacitive, I2C)",
+        bus: TouchBusKind::I2c,
+        default_addr: 0x15,
+        lovyan: Some("Touch_CST816S"),
+        tft_espi: None,
+        esp_lcd: Some(EspLcdTouch {
+            component: "espressif/esp_lcd_touch_cst816s",
+            version: "^1.0",
+            header: "esp_lcd_touch_cst816s.h",
+            new_fn: "esp_lcd_touch_new_i2c_cst816s",
+            io_config: "ESP_LCD_TOUCH_IO_I2C_CST816S_CONFIG",
+        }),
+    },
+    TouchDriverDef {
+        id: "xpt2046",
+        name: "XPT2046 (resistive, SPI)",
+        bus: TouchBusKind::Spi,
+        default_addr: 0,
+        lovyan: Some("Touch_XPT2046"),
+        tft_espi: Some("TOUCH_CS"),
+        esp_lcd: None,
+    },
+];
 
 pub fn touch_driver(id: &str) -> Option<&'static TouchDriverDef> {
     TOUCH_DRIVERS.iter().find(|d| d.id == id)
@@ -437,8 +681,29 @@ impl Hw {
         }
         match display_driver(&self.display.driver) {
             None => out.push(format!("unknown display driver `{}` (known: {})", self.display.driver, DISPLAY_DRIVERS.iter().map(|d| d.id).collect::<Vec<_>>().join(", "))),
-            Some(d) if d.bus != self.display.bus.kind() => out.push(format!("display driver `{}` needs a {:?} bus", d.id, d.bus)),
+            Some(d) if !d.buses.contains(&self.display.bus.kind()) => {
+                out.push(format!("display driver `{}` is wired with {}, not {}", d.id, d.buses.iter().map(|b| b.label()).collect::<Vec<_>>().join(" or "), self.display.bus.kind().label()))
+            }
             _ => {}
+        }
+        if let Some(d) = display_driver(&self.display.driver) {
+            if !d.init_variants.is_empty() && !d.init_variants.contains(&self.display.init.as_str()) {
+                out.push(format!("{} needs a start-up sequence: one of {} (not `{}`)", d.name, d.init_variants.join(", "), self.display.init));
+            }
+            if d.rgb_init_spi && !matches!(&self.display.bus, Bus::Rgb16(b) if b.init_spi.is_some()) {
+                out.push(format!("{} is set up over a 3-wire SPI: give its chip select, clock and data pins", d.name));
+            }
+        }
+        if matches!(self.display.bus, Bus::Qspi(_)) && self.mcu != "esp32s3" {
+            out.push("the QSPI display interface is only implemented for the ESP32-S3".into());
+        }
+        if let Bus::I80(b) = &self.display.bus {
+            if b.data.len() != 8 && b.data.len() != 16 {
+                out.push(format!("an 8080 parallel bus has 8 or 16 data lines, not {}", b.data.len()));
+            }
+            if self.mcu != "esp32s3" {
+                out.push("the 8080 parallel interface is only implemented for the ESP32-S3".into());
+            }
         }
         if let Some(t) = &self.touch {
             match touch_driver(&t.driver) {
@@ -501,6 +766,22 @@ pub fn default_bus(mcu: &McuDef, kind: BusKind) -> Bus {
             vsync_back: 8,
             vsync_front: 8,
             pclk_active_neg: true,
+            pclk_idle_high: false,
+            de_idle_high: false,
+            hsync_idle_low: false,
+            vsync_idle_low: false,
+            init_spi: None,
+        }),
+        (BusKind::Qspi, _) => Bus::Qspi(QspiBus { cs: 4, sclk: 5, data: [7, 10, 11, 12], rst: 40, freq_hz: 40_000_000 }),
+        // ESP32-S3: the 16-bit 8080 bus of the Makerfabs / Elecrow ILI9488 boards
+        (BusKind::I80, _) => Bus::I80(I80Bus {
+            wr: 18,
+            rd: 48,
+            dc: 45,
+            cs: -1,
+            rst: -1,
+            data: vec![47, 21, 14, 13, 12, 11, 10, 9, 3, 8, 16, 15, 7, 6, 5, 4],
+            freq_hz: 20_000_000,
         }),
         // Pico: SPI0 on GP18 (SCK) / GP19 (MOSI)
         (BusKind::Spi, Family::Rp2040) => Bus::Spi(SpiBus { sclk: 18, mosi: 19, miso: -1, cs: 17, dc: 20, rst: 21, freq_hz: 20_000_000, host: 0 }),
@@ -519,7 +800,12 @@ pub fn default_touch(mcu: &McuDef, driver: &TouchDriverDef) -> TouchHw {
         (TouchBusKind::Spi, Family::Rp2040) => TouchBus::Spi { cs: 16, freq_hz: 2_000_000 },
         (TouchBusKind::Spi, Family::Esp32) => TouchBus::Spi { cs: 7, freq_hz: 2_000_000 },
     };
-    TouchHw { driver: driver.id.to_string(), bus, int_pin: -1, reset: TouchReset::None }
+    let mut t = TouchHw::new(driver.id, bus, -1, TouchReset::None);
+    if driver.id == "xpt2046" {
+        // a rough guess that at least reacts; every resistive panel needs its own numbers
+        t.calibration = Some([300, 3600, 300, 3600, 1]);
+    }
+    t
 }
 
 /// The display drivers that work with a microcontroller.
@@ -535,9 +821,10 @@ pub fn default_hw(mcu_id: &str) -> Option<Hw> {
     let (width, height) = d.native_size.unwrap_or((800, 480));
     Some(Hw {
         mcu: m.id.to_string(),
-        display: DisplayHw { driver: d.id.to_string(), width, height, bus: default_bus(m, d.bus), invert: false, bgr: false },
+        display: DisplayHw::new(d.id, width, height, default_bus(m, d.buses[0])),
         touch: None,
         backlight: Backlight::None,
+        native_usb: false,
         memory: Memory { flash_mb: m.default_flash_mb, psram: m.default_psram.map(|s| s.to_string()) },
     })
 }
@@ -547,10 +834,20 @@ pub fn default_hw(mcu_id: &str) -> Option<Hw> {
 pub fn set_display_driver(hw: &mut Hw, driver_id: &str) -> Option<(u32, u32)> {
     let d = display_driver(driver_id)?;
     let m = mcu(&hw.mcu)?;
-    if hw.display.bus.kind() != d.bus {
-        hw.display.bus = default_bus(m, d.bus);
+    if !d.buses.contains(&hw.display.bus.kind()) {
+        hw.display.bus = default_bus(m, d.buses[0]);
     }
     hw.display.driver = d.id.to_string();
+    if !d.init_variants.contains(&hw.display.init.as_str()) {
+        hw.display.init = d.init_variants.first().map(|v| v.to_string()).unwrap_or_default();
+    }
+    if let Bus::Rgb16(b) = &mut hw.display.bus {
+        if d.rgb_init_spi && b.init_spi.is_none() {
+            b.init_spi = Some(ThreeWireSpi { cs: 1, sclk: 12, mosi: 11 });
+        } else if !d.rgb_init_spi {
+            b.init_spi = None;
+        }
+    }
     if let Some((w, h)) = d.native_size {
         let landscape = hw.display.width > hw.display.height;
         let (nw, nh) = if landscape { (h, w) } else { (w, h) };
@@ -572,7 +869,12 @@ pub fn set_mcu(hw: &mut Hw, mcu_id: &str) {
             set_display_driver(hw, d.id);
         }
     }
-    hw.display.bus = default_bus(m, hw.display.bus.kind());
+    let mut kind = hw.display.bus.kind();
+    if matches!(kind, BusKind::I80 | BusKind::Qspi) && m.id != "esp32s3" {
+        // only the ESP32-S3 has the 8080 interface: fall back to the driver's other bus
+        kind = display_driver(&hw.display.driver).and_then(|d| d.buses.iter().copied().find(|k| *k != BusKind::I80)).unwrap_or(BusKind::Spi);
+    }
+    hw.display.bus = default_bus(m, kind);
     if let Some(t) = &hw.touch {
         if let Some(td) = touch_driver(&t.driver) {
             hw.touch = Some(default_touch(m, td));
