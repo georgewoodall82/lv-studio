@@ -78,7 +78,7 @@ hand from the Actions tab to get the files as downloadable artifacts, or push a 
 ```bash
 # 1. bump `version` in the workspace Cargo.toml (and commit it)
 # 2. tag and push; the tag must be "v" + that version
-git tag v0.3.0 && git push origin v0.3.0
+git tag v0.3.1 && git push origin v0.3.1
 ```
 
 The packaging itself lives in `packaging/` and can be run locally on the matching OS:

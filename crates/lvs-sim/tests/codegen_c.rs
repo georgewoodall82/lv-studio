@@ -37,9 +37,9 @@ fn check_version(version: &str) {
     let mut p = templates::thermostat();
     let home = p.screens[0].id;
     let aid = p.alloc_id();
-    p.assets.push(Asset { id: aid, name: "logo".into(), kind: "image".into(), path: png.to_string_lossy().into(), format: "auto".into() });
+    p.assets.push(Asset::new(aid, "logo", "image", &png.to_string_lossy(), "auto"));
     let fid = p.alloc_id();
-    p.assets.push(Asset { id: fid, name: "inter".into(), kind: "font".into(), path: root.join("assets/fonts/Inter.ttf").to_string_lossy().into(), format: "auto".into() });
+    p.assets.push(Asset::new(fid, "inter", "font", &root.join("assets/fonts/Inter.ttf").to_string_lossy(), "auto"));
     let img = ops::add_widget(&mut p, home, "image", None).unwrap();
     ops::patch_widget(&mut p, img, &json!({"props": {"src": "logo"}, "x": 300, "y": 60})).unwrap();
     let rl = p.find_by_name("room_label").unwrap().id;

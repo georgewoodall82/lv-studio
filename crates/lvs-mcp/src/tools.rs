@@ -97,7 +97,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("unbind", "Remove a binding.", schema(json!({"widget": widget_ref(), "prop": {"type": "string"}}), &["widget", "prop"]), true, false),
         t("create_animation", "Create an animation (a set of property tweens) that can be started by the play_animation action or on screen load.", schema(json!({"name": {"type": "string"}, "on_screen_load": {"type": "string", "description": "Screen name to auto-start on"}, "steps": {"type": "array", "items": {"type": "object", "properties": {"target": {"type": "string"}, "prop": {"type": "string", "enum": ["x", "y", "width", "height", "opacity", "rotation", "scale", "value"]}, "from": {"type": "integer"}, "to": {"type": "integer"}, "duration": {"type": "integer"}, "delay": {"type": "integer"}, "easing": {"type": "string"}, "repeat": {"type": "integer", "description": "0 once, -1 infinite"}, "playback": {"type": "integer", "description": "reverse duration in ms"}}, "required": ["target", "prop", "from", "to"]}}}), &["name", "steps"]), true, false),
         t("delete_animation", "Delete an animation.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
-        t("add_asset", "Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path`, or `data_base64` + `filename`.", schema(json!({"path": {"type": "string"}, "data_base64": {"type": "string"}, "filename": {"type": "string"}, "name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}}), &[]), true, false),
+        t("add_asset", "Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path`, or `data_base64` + `filename`.", schema(json!({"path": {"type": "string"}, "data_base64": {"type": "string"}, "filename": {"type": "string"}, "name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean", "description": "Fonts: export only the glyphs the UI uses (default true)"}, "keep_chars": {"type": "string", "description": "Fonts: extra characters to keep for text your own code sets at run time"}}), &[]), true, false),
+        t("set_asset", "Change an asset's options: an image's pixel `format`, or a font's `subset` (export only the glyphs the UI uses; on by default) and `keep_chars` (extra characters to keep on top of the UI's text and printable ASCII, for text your own code shows at run time).", schema(json!({"name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean"}, "keep_chars": {"type": "string"}}), &["name"]), true, false),
         t("delete_asset", "Remove an asset from the project.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("set_display", "Change the display: pass `device` (a preset name from list_devices) or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
         t("set_theme", "Configure the LVGL theme.", schema(json!({"kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
@@ -469,6 +470,20 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             Ok(json!({"deleted": name}))
         }
         "add_asset" => add_asset(cx, args),
+        "set_asset" => {
+            let name = str_arg(args, "name")?.to_string();
+            let a = p.assets.iter_mut().find(|a| a.name == name).ok_or_else(|| format!("no asset named `{name}`"))?;
+            if let Some(f) = opt_str(args, "format") {
+                a.format = f.to_string();
+            }
+            if let Some(b) = args.get("subset").and_then(|v| v.as_bool()) {
+                a.subset = b;
+            }
+            if let Some(c) = opt_str(args, "keep_chars") {
+                a.keep_chars = c.to_string();
+            }
+            Ok(json!({"name": name, "format": a.format, "subset": a.subset, "keep_chars": a.keep_chars}))
+        }
         "delete_asset" => {
             let name = str_arg(args, "name")?.to_string();
             p.assets.retain(|a| a.name != name);
@@ -666,7 +681,10 @@ fn add_asset(cx: &mut Ctx, args: &Value) -> Result<Value, String> {
     }
     let id = cx.p.alloc_id();
     let format = opt_str(args, "format").unwrap_or("auto").to_string();
-    cx.p.assets.push(Asset { id, name: name.clone(), kind: kind.into(), path: stored, format });
+    let mut asset = Asset::new(id, &name, kind, &stored, &format);
+    asset.subset = args.get("subset").and_then(|v| v.as_bool()).unwrap_or(true);
+    asset.keep_chars = opt_str(args, "keep_chars").unwrap_or("").to_string();
+    cx.p.assets.push(asset);
     let mut out = json!({"id": id, "name": name, "kind": kind});
     if kind == "image" {
         if let Some((w, h)) = assets::image_dimensions(&source) {
@@ -674,7 +692,7 @@ fn add_asset(cx: &mut Ctx, args: &Value) -> Result<Value, String> {
         }
         out["usage"] = json!(format!("set an image widget's props.src to \"{name}\""));
     } else {
-        out["usage"] = json!(format!("use the font as \"ttf:{name}:<pixel size>\" in a text_font style"));
+        out["usage"] = json!(format!("use the font as \"ttf:{name}:<pixel size>\" in a text_font style; the export keeps only the glyphs the UI uses (set `keep_chars` for text your code sets at run time)"));
     }
     Ok(out)
 }

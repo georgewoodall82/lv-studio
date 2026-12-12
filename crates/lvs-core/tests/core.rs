@@ -908,3 +908,59 @@ fn arduino_gfx_starter_projects() {
     }
     assert!(amoled["README.md"].contains("USB CDC On Boot | **Enabled**") && !amoled["README.md"].contains("Lower the pixel clock"));
 }
+
+fn inter() -> String {
+    format!("{}/../../assets/fonts/Inter.ttf", env!("CARGO_MANIFEST_DIR"))
+}
+
+fn font_blob_len(p: &Project) -> usize {
+    let (files, warnings) = codegen::generate(p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    files.iter().find(|f| f.path.starts_with("fonts/")).expect("a font file").content.len()
+}
+
+#[test]
+fn exported_fonts_are_cut_down_to_the_text_in_use() {
+    let mut p = templates::thermostat();
+    let id = p.alloc_id();
+    p.assets.push(Asset::new(id, "inter", "font", &inter(), "auto"));
+    let rl = p.find_by_name("room_label").unwrap().id;
+    ops::patch_widget(&mut p, rl, &json!({"style": {"text_font": "ttf:inter:20"}, "props": {"text": "Living room"}})).unwrap();
+    let small = font_blob_len(&p);
+    p.assets[0].subset = false;
+    let whole = font_blob_len(&p);
+    p.assets[0].subset = true;
+    // the C file prints every byte as text, so compare the ratio and not the byte count
+    assert!(small * 5 < whole, "subset {small} vs whole {whole}");
+    // text outside ASCII adds its glyphs, and so do the extra characters of the asset
+    ops::patch_widget(&mut p, rl, &json!({"props": {"text": "Жилая комната ÄÖÜ"}})).unwrap();
+    let cyr = font_blob_len(&p);
+    assert!(cyr > small, "{cyr} <= {small}");
+    ops::patch_widget(&mut p, rl, &json!({"props": {"text": "Living room"}})).unwrap();
+    p.assets[0].keep_chars = "ЖилаяКомната".into();
+    assert!(font_blob_len(&p) > small);
+    // projects saved before the option existed load with subsetting on
+    let old: Asset = serde_json::from_str(r#"{"id":1,"name":"f","kind":"font","path":"f.ttf"}"#).unwrap();
+    assert!(old.subset && old.keep_chars.is_empty());
+}
+
+#[test]
+fn font_subset_keeps_the_requested_glyphs_and_kerning() {
+    use read_fonts::{FontRef, TableProvider};
+    let data = std::fs::read(inter()).unwrap();
+    let chars: std::collections::BTreeSet<char> = "Héllo €".chars().collect();
+    let s = fontsub::subset_ttf(&data, &chars).unwrap();
+    assert_eq!(s.kept, chars.len(), "every requested char is in Inter: {:?}", s.missing);
+    let f = FontRef::new(&s.bytes).unwrap();
+    let cmap = f.cmap().unwrap();
+    for c in ['H', 'é', 'l', 'o', '€'] {
+        assert!(cmap.map_codepoint(c as u32).is_some(), "{c} missing");
+    }
+    assert!(cmap.map_codepoint('Ж' as u32).is_none() && cmap.map_codepoint('z' as u32).is_none());
+    assert!(f.gpos().is_ok(), "kerning (GPOS) was dropped");
+    println!("Inter {} -> {} bytes for \"Héllo €\"", data.len(), s.bytes.len());
+    assert!(s.bytes.len() < 12_000, "{} bytes", s.bytes.len());
+    // collections and junk fall back instead of failing the export
+    assert!(fontsub::subset_ttf(b"ttcf....", &chars).is_err());
+    assert!(fontsub::subset_ttf(b"not a font", &chars).is_err());
+}

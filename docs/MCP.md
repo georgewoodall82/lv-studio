@@ -367,6 +367,21 @@ Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path
 | `filename` | string |  |
 | `name` | string |  |
 | `format` | string |  |
+| `subset` | boolean | Fonts: export only the glyphs the UI uses (default true) |
+| `keep_chars` | string | Fonts: extra characters to keep for text your own code sets at run time |
+
+A font is cut down on export to the characters in the project's text plus printable ASCII (plus `keep_chars`), because LVGL's TinyTTF embeds the whole file otherwise. Set `subset` to false to export it whole.
+
+#### `set_asset`
+
+Change an asset's options: an image's pixel `format`, or a font's `subset` and `keep_chars`.
+
+| argument | | description |
+|---|---|---|
+| `name` | string · required |  |
+| `format` | string |  |
+| `subset` | boolean |  |
+| `keep_chars` | string |  |
 
 #### `delete_asset`
 

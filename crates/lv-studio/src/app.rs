@@ -757,7 +757,7 @@ fn import_asset(cx: &mut Cx, f: &std::path::Path) {
         }
     }
     let id = cx.s.project.alloc_id();
-    cx.s.project.assets.push(lvs_core::Asset { id, name: name.clone(), kind: kind.into(), path: stored, format: "auto".into() });
+    cx.s.project.assets.push(lvs_core::Asset::new(id, &name, kind, &stored, "auto"));
     cx.ui.selected_asset = Some(name.clone());
     cx.ui.left_tab = LeftTab::Assets;
     cx.toast(format!("Imported {name}"));

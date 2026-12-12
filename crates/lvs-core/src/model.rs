@@ -589,6 +589,18 @@ pub struct Asset {
     /// For images: `argb8888`, `rgb565`, `rgb565a8`, `rgb888`, `l8`, `a8`.
     #[serde(default = "default_img_fmt")]
     pub format: String,
+    /// For fonts: export only the glyphs the UI uses (see [`crate::fontsub`]). On by default.
+    #[serde(default = "yes")]
+    pub subset: bool,
+    /// For fonts: extra characters to keep on top of the text in the project and printable ASCII, for text your own
+    /// code sets at run time (for example `äöüß` or a whole alphabet).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub keep_chars: String,
+}
+impl Asset {
+    pub fn new(id: Id, name: &str, kind: &str, path: &str, format: &str) -> Asset {
+        Asset { id, name: name.into(), kind: kind.into(), path: path.into(), format: format.into(), subset: true, keep_chars: String::new() }
+    }
 }
 fn default_img_fmt() -> String {
     "auto".into()

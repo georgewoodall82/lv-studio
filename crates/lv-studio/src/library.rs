@@ -220,6 +220,15 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                             });
                         } else {
                             ui.label(theme::muted(ui, format!("Use as  ttf:{name}:<size>  in the Text font style.")).size(11.0));
+                            ui.checkbox(&mut cx.s.project.assets[idx].subset, "Export only the characters used");
+                            if cx.s.project.assets[idx].subset {
+                                fields::hint(ui, theme::faint(ui, "The exported font keeps the characters in your UI's text and printable ASCII, which is far smaller than the whole file. List any other characters your own code will show."));
+                                fields::row(ui, "Extra characters", |ui| {
+                                    ui.add_sized([ui.available_width() - 14.0, 22.0], egui::TextEdit::singleline(&mut cx.s.project.assets[idx].keep_chars).hint_text("e.g. äöüß"));
+                                });
+                            } else {
+                                fields::hint(ui, theme::faint(ui, "The whole font file is exported (the preview always draws with the whole font)."));
+                            }
                         }
                         ui.horizontal(|ui| {
                             let mut nm = name.clone();

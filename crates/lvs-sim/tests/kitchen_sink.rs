@@ -346,3 +346,43 @@ fn preview_renders_in_the_display_colour_format() {
     let ok6 = |v: u8| (0..64u32).any(|x| ((x * 259 + 33) >> 6) as u8 == v);
     assert!(col.iter().all(|c| ok5(c[0]) && ok6(c[1]) && ok5(c[2])), "pixels must be RGB565 values");
 }
+
+/// A subset font (what the export embeds) must draw exactly like the whole font, kerning included.
+#[test]
+fn subset_font_renders_like_the_full_font() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let full = root.join("assets/fonts/Inter.ttf");
+    let tmp = std::env::temp_dir().join(format!("lvs_subset_font_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    let render = |path: &std::path::Path| {
+        let mut p = templates::blank("t", 320, 160);
+        let s = p.screens[0].id;
+        let id = p.alloc_id();
+        p.assets.push(Asset::new(id, "f", "font", &path.to_string_lossy(), "auto"));
+        let l = ops::add_widget(&mut p, s, "label", None).unwrap();
+        ops::patch_widget(&mut p, l, &json!({"props": {"text": "AVATAR To 22.5° Ünïcode Жук €"}, "style": {"text_font": "ttf:f:24"}, "x": 5, "y": 20})).unwrap();
+        let spec = SceneSpec::from_project(&p, None, None, false);
+        let f = Engine::new().render(&spec).unwrap();
+        assert!(f.info.logs.iter().all(|l| !l.starts_with("error")), "{:?}", f.info.logs);
+        (f.rgba, spec.program.used_chars())
+    };
+    let (whole, used) = render(&full);
+    let mut chars = fontsub::base_chars();
+    chars.extend(used);
+    let data = std::fs::read(&full).unwrap();
+    let sub = fontsub::subset_ttf(&data, &chars).unwrap();
+    assert!(sub.bytes.len() * 4 < data.len(), "subset is {} of {} bytes", sub.bytes.len(), data.len());
+    let small = tmp.join("subset.ttf");
+    std::fs::write(&small, &sub.bytes).unwrap();
+    let (cut, _) = render(&small);
+    assert!(whole == cut, "the subset font draws differently from the whole font");
+    // and the glyphs that were left out really are gone (the text is not just rendered from a fallback)
+    let mut without = chars.clone();
+    without.remove(&'Ж');
+    without.remove(&'€');
+    std::fs::write(&small, fontsub::subset_ttf(&data, &without).unwrap().bytes).unwrap();
+    let (gone, _) = render(&small);
+    assert!(whole != gone, "removing glyphs from the subset changed nothing");
+    std::fs::remove_dir_all(&tmp).ok();
+}

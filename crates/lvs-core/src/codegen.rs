@@ -7,6 +7,7 @@ use std::path::Path;
 use crate::assets;
 use crate::compat::{Lowered, Target};
 use crate::emit::build_program;
+use crate::fontsub;
 use crate::ir::*;
 use crate::model::*;
 use crate::palette;
@@ -274,6 +275,7 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
                 }
                 match std::fs::read(&path) {
                     Ok(bytes) => {
+                        let bytes = if a.subset { subset_font_bytes(a, bytes, &prog, &mut warnings) } else { bytes };
                         let var = format!("{prefix}_font_data_{}", a.name);
                         files.push(GeneratedFile::text(&format!("fonts/{var}.c"), banner(&format!("fonts/{var}.c")) + &assets::blob_c_source(&var, &bytes)));
                         font_blobs.push(var);
@@ -533,6 +535,22 @@ pub fn write_files(files: &[GeneratedFile], out_dir: &Path) -> Result<Vec<String
         written.push(f.path.clone());
     }
     Ok(written)
+}
+
+/// The bytes of a font asset as exported: cut down to the characters the UI uses ([`crate::fontsub`]). Falls back to
+/// the whole font, with a warning, when the font cannot be subset.
+fn subset_font_bytes(a: &Asset, bytes: Vec<u8>, prog: &Program, warnings: &mut Vec<String>) -> Vec<u8> {
+    let mut chars = fontsub::base_chars();
+    chars.extend(prog.used_chars());
+    chars.extend(a.keep_chars.chars());
+    match fontsub::subset_ttf(&bytes, &chars) {
+        Ok(s) if s.bytes.len() < bytes.len() => s.bytes,
+        Ok(_) => bytes,
+        Err(e) => {
+            warnings.push(format!("font `{}` is exported whole: {e}", a.name));
+            bytes
+        }
+    }
 }
 
 /// The `lv_conf.h` switches the UI needs (fonts, widgets, features) as macro names, e.g. `LV_FONT_MONTSERRAT_28`,

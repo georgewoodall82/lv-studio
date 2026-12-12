@@ -7,6 +7,7 @@ pub mod hw;
 pub mod codegen;
 pub mod compat;
 pub mod emit;
+pub mod fontsub;
 pub mod ir;
 pub mod model;
 pub mod ops;

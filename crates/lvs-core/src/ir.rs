@@ -151,6 +151,38 @@ pub struct Program {
 }
 
 impl Program {
+    /// Every character that appears in a string the program passes to LVGL (label text, options, tab names,
+    /// format strings, variable start values) and so may be drawn with a custom font. Used to subset fonts.
+    pub fn used_chars(&self) -> std::collections::BTreeSet<char> {
+        fn arg(out: &mut std::collections::BTreeSet<char>, a: &Arg) {
+            match a {
+                Arg::Str(s) => out.extend(s.chars()),
+                Arg::StrArray(v) => v.iter().for_each(|s| out.extend(s.chars())),
+                _ => {}
+            }
+        }
+        fn calls(out: &mut std::collections::BTreeSet<char>, v: &[Stmt]) {
+            for s in v {
+                if let Stmt::Call(c) = s {
+                    c.args.iter().for_each(|a| arg(out, a));
+                }
+            }
+        }
+        let mut out = std::collections::BTreeSet::new();
+        self.theme.iter().chain(self.styles.iter().flat_map(|s| s.calls.iter())).for_each(|c| c.args.iter().for_each(|a| arg(&mut out, a)));
+        for s in &self.screens {
+            calls(&mut out, &s.stmts);
+            for h in &s.handlers {
+                calls(&mut out, &h.body);
+            }
+        }
+        for s in &self.subjects {
+            if let Some(t) = s.init.as_str() {
+                out.extend(t.chars());
+            }
+        }
+        out
+    }
     pub fn font_var(&self, reference: &str) -> Option<&FontDecl> {
         self.fonts.iter().find(|f| format!("ttf:{}:{}", f.asset, f.px) == reference)
     }

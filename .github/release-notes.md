@@ -1,46 +1,21 @@
-## What's new in 0.3.0
+## What's new in 0.3.1
 
-**Ten more boards.** The New project screen now lists the Elecrow and Makerfabs displays from SquareLine's board list, each
-with a photo, the specs and a starter project:
+**Fonts are cut down on export.** A custom TTF used to be exported whole, so a single font could add hundreds of
+kilobytes (a CJK font, several megabytes) to your firmware. Now the exported font keeps only the glyphs for the
+characters in your UI's text (labels, dropdown and roller options, tab names, format strings, variable start values)
+plus printable ASCII, so text your code builds at run time still works. Inter goes from 877 KB to a few kilobytes.
+Kerning is kept. Existing projects get this automatically.
 
-| Board | Starter projects |
-|---|---|
-| Elecrow CrowPanel ESP32 Display 5.0″ HMI, DIS07050H (ESP32-S3, 800 × 480, RGB, GT911) | ESP-IDF, Arduino |
-| Elecrow CrowPanel ESP Terminal 3.5″, DLC35010R (ESP32-S3, 480 × 320, ILI9488 on a 16-bit parallel bus) | Arduino |
-| Elecrow CrowPanel Pico Display 2.4″ DIS09024P and 3.5″ DIS01135P (RP2040, resistive touch) | Arduino |
-| Makerfabs MaTouch ESP32-S3 Parallel TFT 7.0″ (800 × 480, RGB) | ESP-IDF, Arduino |
-| Makerfabs MaTouch ESP32-S3 Parallel TFT 3.5″, ESP32S335D (480 × 320, ILI9488 parallel) | Arduino |
-| Makerfabs MaTouch 1.9″ TFT Breakout, MA1989BRK (320 × 170, ST7789V2) | Arduino |
-| Makerfabs MaTouch 4.0″ ST7701 (480 × 480) | Arduino |
-| Makerfabs MaTouch Rotary IPS 2.1″ ST7701 (480 × 480, round) | Arduino |
-| Makerfabs MaTouch AMOLED 1.8″ SH8601 (368 × 448, FT3168 touch) | Arduino |
+* In the Assets tab, a font has an **Export only the characters used** switch and an **Extra characters** field for
+  non-ASCII text your own code sets at run time (for example `äöüß`). Turn the switch off to export the whole file.
+* MCP: `add_asset` takes `subset` and `keep_chars`, and the new `set_asset` tool changes them later.
+* A font that cannot be cut down (such as a `.ttc` collection) is exported whole, with a warning.
+* The preview still draws with the whole font, so text using a character you did not list in *Extra characters* looks
+  right in the editor but is blank on the device.
 
-**More hardware the starter projects understand.**
-* **Displays:** ILI9341, ILI9488, ST7701 and SH8601 controllers, plus ST7789 on an 8-bit parallel bus.
-* **Buses:** 8080 parallel (8 or 16 data lines, ESP32-S3), QSPI, and RGB panels that are set up over a 3-wire SPI.
-* **Touch:** FT6236 / FT3168, CST816 / CST826 and resistive XPT2046 (with calibration), a PCA9557 reset chip, and
-  swap / mirror / stretch settings for touch panels that report their axes the wrong way round.
-* **Panel quirks:** inverted colours, swapped red and blue, upside-down mounting, an offset in the controller's memory,
-  clock and sync polarity, and a choice of the ST7701's start-up sequences.
-* **Third Arduino library:** the ST7701 and AMOLED boards use Moon On Our Nation's GFX Library for Arduino, for
-  controllers LovyanGFX does not have.
-* All of this is available for your own boards in *Custom display* and *Project settings ▸ Hardware*, and in the
-  hardware JSON file.
-
-**Smaller improvements.**
-* Starter READMEs gain troubleshooting rows for a wrong parallel clock, inverted colours, an upside-down picture and touch
-  orientation or calibration.
-* Boards with native USB tell you to switch on USB CDC in the Arduino *Tools* menu.
-
-**How well is it tested?** Every new starter project was built with the real toolchains: the Arduino ESP32 core 3.3.12
-(LovyanGFX 1.3.1, GFX Library for Arduino 1.7.0, LVGL 9.1), ESP-IDF 5.5 (CrowPanel 5.0″ and Makerfabs 7″) and PlatformIO
-with the Raspberry Pi Pico core (TFT_eSPI), all without warnings from the generated code. **None of the new boards has
-been run on real hardware**; only the CrowPanel Advance 7.0″ has. Pins, timings and touch settings come from the vendors'
-examples and product pages, and some details are assumptions (the memory size of the 1.9″ breakout and AMOLED boards,
-the Pico touch calibration numbers, the Makerfabs 7″ touch orientation). Please report anything that looks wrong (colours,
-orientation, touch) as an issue.
-
-The ESP-IDF flavor does not support the parallel, QSPI, ST7701 and SH8601 boards yet; they get Arduino projects only.
+**How well is it tested?** A test renders text in real LVGL with the whole font and with the cut-down font and the
+pixels are identical; the generated C still compiles for every LVGL version. As in 0.3.0, the new boards have been
+compiled but not run on real hardware (only the CrowPanel Advance 7.0″ has).
 
 ---
 
