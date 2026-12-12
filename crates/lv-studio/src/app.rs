@@ -7,8 +7,11 @@ use eframe::egui::{self, Align, Align2, FontFamily, FontId, Key, KeyboardShortcu
 
 use lvs_core::session::Session;
 use lvs_core::{codegen, ops, templates};
+#[cfg(not(target_arch = "wasm32"))]
 use lvs_mcp::{HttpHandle, McpServer};
-use lvs_sim::{SceneSpec, Sim};
+use lvs_sim::SceneSpec;
+#[cfg(not(target_arch = "wasm32"))]
+use lvs_sim::Sim;
 
 use crate::preview::{Key as PreviewKey, Preview};
 use crate::settings::{self, Settings};
@@ -16,10 +19,30 @@ use crate::state::*;
 use crate::theme::{self, pal};
 use crate::{bottom, canvas, codeview, dialogs, edit, icons, inspector, library, outline};
 
+/// The AI-agent server. The browser build has none (a page cannot listen for connections).
 pub struct Mcp {
+    #[cfg(not(target_arch = "wasm32"))]
     pub server: Option<Arc<McpServer>>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub http: Option<HttpHandle>,
     pub error: Option<String>,
+}
+
+impl Mcp {
+    fn port(&self) -> Option<u16> {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.http.as_ref().map(|h| h.port);
+        #[cfg(target_arch = "wasm32")]
+        None
+    }
+}
+
+/// The project shown at start-up: an example, not a document (named so, and not "modified": opening something
+/// else must not ask whether to discard it).
+fn example_project() -> lvs_core::Project {
+    let mut p = templates::thermostat();
+    p.name = "Thermostat example".into();
+    p
 }
 
 pub struct App {
@@ -42,14 +65,10 @@ impl App {
             Some(Ok(s)) => s,
             Some(Err(e)) => {
                 eprintln!("{e}");
-                Session::new(templates::thermostat())
+                Session::new(example_project())
             }
-            None => Session::new(templates::thermostat()),
+            None => Session::new(example_project()),
         };
-        if path.is_none() {
-            // The example project is a starting point, not a document.
-            session.project.name = "Thermostat example".into();
-        }
         if let Some(p) = &path {
             let _ = p;
         }
@@ -59,13 +78,16 @@ impl App {
         }
         let session = Arc::new(Mutex::new(session));
         let preview = Preview::new(&cc.egui_ctx);
-        let mut app = App { session, ui: UiState::default(), preview, set, mcp: Mcp { server: None, http: None, error: None }, nonce: 0, dark_applied: Some(true) };
+        let mut app = App { session, ui: UiState::default(), preview, set, mcp: Mcp { #[cfg(not(target_arch = "wasm32"))] server: None, #[cfg(not(target_arch = "wasm32"))] http: None, error: None }, nonce: 0, dark_applied: Some(true) };
         if let Some(p) = path {
             app.set.add_recent(&p);
         }
+        #[cfg(not(target_arch = "wasm32"))]
         if app.set.mcp_enabled {
             app.start_mcp(&cc.egui_ctx);
         }
+        #[cfg(target_arch = "wasm32")]
+        crate::web::set_context(&cc.egui_ctx);
         app.ui.bottom_tab = BottomTab::Console;
         app.dev_hooks();
         if path_given_flag { } else if app.ui.dialog.is_none() {
@@ -130,7 +152,7 @@ impl App {
             Some("starter") => self.ui.dialog = Some(Dialog::StarterProject(StarterForm {
                 framework: lvs_core::hw::Framework::EspIdf,
                 board: "elecrow-crowpanel-advance-7".into(),
-                parent: dirs::document_dir().unwrap_or_default(),
+                parent: settings::documents_dir(),
                 prompt: true,
             })),
             Some("shortcuts") => self.ui.dialog = Some(Dialog::Shortcuts),
@@ -141,6 +163,7 @@ impl App {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn start_mcp(&mut self, ctx: &egui::Context) {
         self.stop_mcp();
         let c2 = ctx.clone();
@@ -168,6 +191,7 @@ impl App {
         self.mcp.server = None;
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn stop_mcp(&mut self) {
         if let Some(h) = self.mcp.http.take() {
             h.stop();
@@ -227,7 +251,7 @@ pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
 
 fn starter_form(cx: &Cx, board: &str, prompt: bool) -> StarterForm {
     let last = std::path::PathBuf::from(&cx.set.last_starter_dir);
-    let parent = if !cx.set.last_starter_dir.is_empty() && last.is_dir() { last } else { dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default() };
+    let parent = if !cx.set.last_starter_dir.is_empty() && last.is_dir() { last } else { settings::documents_dir() };
     let framework = lvs_core::board_project::target(board, &cx.s.project.display)
         .and_then(|t| lvs_core::board_project::available(&t.hw).first().copied())
         .unwrap_or(lvs_core::hw::Framework::EspIdf);
@@ -238,6 +262,25 @@ fn starter_form(cx: &Cx, board: &str, prompt: bool) -> StarterForm {
 pub fn create_starter(cx: &mut Cx, form: &StarterForm) {
     let Some(target) = lvs_core::board_project::target(&form.board, &cx.s.project.display) else { return cx.toast_err("No hardware description for this project") };
     match lvs_core::board_project::create_on_disk(cx.s, &target, form.framework, &form.parent) {
+        #[cfg(target_arch = "wasm32")]
+        Ok(c) => {
+            // no disk in the browser: the project was built in the virtual folder, so download it as a zip
+            let base = form.parent.clone();
+            match lvs_core::vfs::zip_files(&base, &lvs_core::vfs::files_under(&c.dir)) {
+                Ok(zip) => {
+                    let name = format!("{}-{}.zip", lvs_core::board_project::slug(&cx.s.project.name), form.framework.label().to_lowercase().replace(' ', "-"));
+                    crate::web::download(&name, &zip, "application/zip");
+                    let _ = lvs_core::vfs::remove_dir_all(&c.dir);
+                    cx.ui.console.push(format!("starter · {} project downloaded as {name}", form.framework.label()));
+                    for w in &c.warnings {
+                        cx.ui.console.push(format!("export · warning: {w}"));
+                    }
+                    cx.toast(format!("Downloaded {name}. Unzip it and open its README.md to get started."));
+                }
+                Err(e) => cx.toast_err(e),
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Ok(c) => {
             cx.set.add_recent(&c.project_path);
             cx.set.last_starter_dir = form.parent.to_string_lossy().into_owned();
@@ -324,6 +367,23 @@ impl eframe::App for App {
         let session = self.session.clone();
         let mut guard = session.lock().unwrap_or_else(|e| e.into_inner());
         let mut acts: Vec<Action> = vec![];
+        // files dropped on the page open like picked ones
+        #[cfg(target_arch = "wasm32")]
+        for f in ctx.input(|i| i.raw.dropped_files.clone()) {
+            let name = f.path().file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            wasm_bindgen_futures::spawn_local(async move {
+                if let Ok(bytes) = f.bytes_async().await {
+                    crate::web::queue_file(&name, bytes);
+                }
+            });
+        }
+        #[cfg(target_arch = "wasm32")]
+        for p in crate::web::take_picked() {
+            acts.push(match p.what {
+                crate::web::Pick::Project => Action::OpenBytes(p.name, p.bytes),
+                crate::web::Pick::Assets => Action::ImportBytes(p.name, p.bytes),
+            });
+        }
 
         // new agent activity -> console
         {
@@ -351,7 +411,7 @@ impl eframe::App for App {
         shortcuts(&ctx, &mut cx);
 
         // ---- layout ---------------------------------------------------------------------------
-        let mcp_state = (self.mcp.http.as_ref().map(|h| h.port), self.mcp.error.clone());
+        let mcp_state = (self.mcp.port(), self.mcp.error.clone());
         egui::Panel::top("menubar").exact_size(28.0).frame(egui::Frame::NONE.fill(pal(ui).bg_app).inner_margin(egui::Margin::symmetric(8, 0))).show(ui, |ui| {
             menu_bar(ui, &mut cx);
         });
@@ -450,6 +510,8 @@ impl eframe::App for App {
             cx.ui.bottom_tab = BottomTab::Console;
         }
 
+        #[cfg(target_arch = "wasm32")]
+        crate::web::set_unsaved(cx.s.dirty);
         // window title
         let title = format!("{}{} — LV Studio", cx.s.project.name, if cx.s.dirty { " •" } else { "" });
         if title != cx.ui.window_title {
@@ -464,12 +526,15 @@ impl eframe::App for App {
         // periodic recovery snapshot
         if cx.s.dirty && now - cx.ui.last_autosave > cx.set.autosave_secs.max(10) as f64 {
             cx.ui.last_autosave = now;
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(p) = settings::recovery_path() {
                 if let Some(d) = p.parent() {
                     let _ = std::fs::create_dir_all(d);
                 }
                 let _ = std::fs::write(p, cx.s.project.to_json());
             }
+            #[cfg(target_arch = "wasm32")]
+            crate::web::local_set(settings::RECOVERY_KEY, &cx.s.project.to_json());
         }
 
         // ---- actions ---------------------------------------------------------------------------
@@ -487,6 +552,7 @@ impl eframe::App for App {
             }
         }
         drop(guard);
+        #[cfg(not(target_arch = "wasm32"))]
         if toggle_mcp {
             if self.set.mcp_enabled {
                 self.start_mcp(&ctx);
@@ -495,6 +561,8 @@ impl eframe::App for App {
             }
             self.set.save();
         }
+        #[cfg(target_arch = "wasm32")]
+        let _ = toggle_mcp;
         if quit {
             self.ui.quitting = true;
             self.set.save();
@@ -532,6 +600,9 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 cx.ui.dialog = Some(Dialog::StarterProject(starter_form(cx, &id, false)));
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        Action::OpenDialog => crate::web::pick(crate::web::Pick::Project, ".lvstudio,.json,.zip", false),
+        #[cfg(not(target_arch = "wasm32"))]
         Action::OpenDialog => {
             if let Some(path) = rfd::FileDialog::new().add_filter("LV Studio project", &["lvstudio", "json"]).pick_file() {
                 if cx.s.dirty {
@@ -539,6 +610,26 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 } else {
                     open_path(cx, &path);
                 }
+            }
+        }
+        Action::OpenBytes(name, bytes) => {
+            if matches!(cx.ui.dialog, Some(Dialog::Welcome)) {
+                cx.ui.dialog = None;
+            }
+            // every opened file gets its own virtual folder, so cancelling the "discard changes?" question loses nothing
+            let dir = std::path::PathBuf::from(format!("/open/{}", cx.ui.opened_files));
+            cx.ui.opened_files += 1;
+            match lvs_core::vfs::unpack_project(&dir, &name, &bytes) {
+                Ok(path) => process(ctx, cx, Action::OpenPath(path)),
+                Err(e) => cx.toast_err(e),
+            }
+        }
+        Action::ImportBytes(name, bytes) => {
+            let dir = cx.s.project_dir().unwrap_or_else(|| std::path::PathBuf::from(lvs_core::vfs::WEB_PROJECT_DIR)).join("assets");
+            let file = dir.join(std::path::Path::new(&name).file_name().unwrap_or_default());
+            match lvs_core::vfs::write(&file, &bytes) {
+                Ok(_) => import_asset(cx, &file),
+                Err(e) => cx.toast_err(e.to_string()),
             }
         }
         Action::OpenExample(i) => match templates::example(i) {
@@ -564,6 +655,9 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 open_path(cx, &path);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        Action::Save | Action::SaveAs => web_save(cx),
+        #[cfg(not(target_arch = "wasm32"))]
         Action::Save => {
             if cx.s.path.is_none() {
                 process(ctx, cx, Action::SaveAs);
@@ -580,6 +674,7 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 }
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         Action::SaveAs => {
             let name = format!("{}.lvstudio", ops::sanitize_name(&cx.s.project.name));
             if let Some(path) = rfd::FileDialog::new().set_file_name(name).add_filter("LV Studio project", &["lvstudio"]).save_file() {
@@ -600,6 +695,9 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 cx.ui.after_save = None;
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        Action::ExportCode => web_export(cx),
+        #[cfg(not(target_arch = "wasm32"))]
         Action::ExportCode => {
             // The folder is a project setting: ask only the first time (or when it cannot be resolved), then remember it.
             let base = cx.s.project_dir();
@@ -627,6 +725,14 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 Err(e) => cx.toast_err(e),
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        Action::ExportScreenPng => {
+            if let Some(f) = cx.pv.frame.clone() {
+                let name = format!("{}.png", cx.s.current_screen.and_then(|i| cx.s.project.screen(i)).map(|s| s.name.clone()).unwrap_or_else(|| "screen".into()));
+                crate::web::download(&name, &f.to_png(), "image/png");
+            }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Action::ExportScreenPng => {
             if let Some(f) = cx.pv.frame.clone() {
                 let name = format!("{}.png", cx.s.current_screen.and_then(|i| cx.s.project.screen(i)).map(|s| s.name.clone()).unwrap_or_else(|| "screen".into()));
@@ -701,6 +807,9 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 cx.toast_err(e);
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        Action::ImportAsset => crate::web::pick(crate::web::Pick::Assets, ".png,.jpg,.jpeg,.bmp,.gif,.webp,.ttf,.otf", true),
+        #[cfg(not(target_arch = "wasm32"))]
         Action::ImportAsset => {
             let files = rfd::FileDialog::new().add_filter("Images and fonts", &["png", "jpg", "jpeg", "bmp", "gif", "webp", "ttf", "otf"]).pick_files();
             if let Some(files) = files {
@@ -724,6 +833,53 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
     }
 }
 
+/// Browser "Save": write the project into its virtual folder, then download it (a zip when it has assets).
+#[cfg(target_arch = "wasm32")]
+fn web_save(cx: &mut Cx) {
+    let dir = cx.s.project_dir().unwrap_or_else(|| PathBuf::from(lvs_core::vfs::WEB_PROJECT_DIR));
+    let path = cx.s.path.clone().unwrap_or_else(|| dir.join(format!("{}.lvstudio", ops::sanitize_name(&cx.s.project.name))));
+    if let Err(e) = cx.s.save_as(&path) {
+        return cx.toast_err(e);
+    }
+    let assets: Vec<String> = cx.s.project.assets.iter().map(|a| a.path.clone()).collect();
+    match lvs_core::vfs::bundle_project(&dir, &cx.s.project.name, &cx.s.project.to_json(), &assets) {
+        Ok((name, bytes)) => {
+            crate::web::download(&name, &bytes, if name.ends_with(".zip") { "application/zip" } else { "application/json" });
+            crate::web::local_remove(settings::RECOVERY_KEY);
+            cx.toast(format!("Downloaded {name}"));
+            if let Some(pending) = cx.ui.after_save.take() {
+                run_pending(cx, pending);
+            }
+        }
+        Err(e) => cx.toast_err(e),
+    }
+}
+
+/// Browser "Export C code": generate the files and download them as one zip.
+#[cfg(target_arch = "wasm32")]
+fn web_export(cx: &mut Cx) {
+    let base = cx.s.project_dir();
+    match codegen::generate(&cx.s.project, base.as_deref()) {
+        Ok((files, warnings)) => {
+            let list: Vec<(PathBuf, Vec<u8>)> = files.iter().map(|f| (PathBuf::from(&f.path), f.content.clone())).collect();
+            match lvs_core::vfs::zip_files(std::path::Path::new(""), &list) {
+                Ok(zip) => {
+                    let name = format!("{}-ui.zip", ops::sanitize_name(&cx.s.project.name));
+                    crate::web::download(&name, &zip, "application/zip");
+                    cx.ui.console.push(format!("export · {} files in {name}", list.len()));
+                    for w in &warnings {
+                        cx.ui.console.push(format!("export · warning: {w}"));
+                    }
+                    cx.toast(format!("Downloaded {name} ({} files)", list.len()));
+                }
+                Err(e) => cx.toast_err(e),
+            }
+        }
+        Err(e) => cx.toast_err(e),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 /// Before saving to `new_file`, copy every asset into `<dir>/assets` and make its path relative.
 fn relocate_assets(cx: &mut Cx, new_file: &std::path::Path) {
     let Some(new_dir) = new_file.parent() else { return };
@@ -914,6 +1070,7 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
                     }
                 }
             });
+            #[cfg(not(target_arch = "wasm32"))]
             ui.menu_button("Open recent", |ui| {
                 if cx.set.recent.is_empty() {
                     ui.label(theme::faint(ui, "No recent projects"));
@@ -926,9 +1083,17 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
                     }
                 }
             });
+            #[cfg(not(target_arch = "wasm32"))]
             if let Some(rec) = settings::recovery_path().filter(|p| p.exists()) {
                 if ui.button("Recover last session").clicked() {
                     cx.acts.push(Action::OpenPath(rec));
+                    ui.close();
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            if let Some(json) = crate::web::local_get(settings::RECOVERY_KEY) {
+                if ui.button("Recover last session").on_hover_text("The project as it was at the last automatic snapshot (without images and fonts)").clicked() {
+                    cx.acts.push(Action::OpenBytes("recovered.lvstudio".into(), json.into_bytes()));
                     ui.close();
                 }
             }
@@ -954,10 +1119,13 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
                 cx.acts.push(Action::StarterProject);
                 ui.close();
             }
-            ui.separator();
-            if ui.button("Quit").clicked() {
-                cx.acts.push(Action::Quit);
-                ui.close();
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                ui.separator();
+                if ui.button("Quit").clicked() {
+                    cx.acts.push(Action::Quit);
+                    ui.close();
+                }
             }
         });
         ui.menu_button("Edit", |ui| {
@@ -1235,23 +1403,25 @@ fn status_bar(ui: &mut Ui, cx: &mut Cx, mcp: &(Option<u16>, Option<String>)) {
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
-            // MCP pill
-            let (txt, col) = match mcp {
-                (Some(port), _) => (format!("MCP :{port}"), p.ok),
-                (None, Some(_)) => ("MCP error".to_string(), p.danger),
-                _ => ("MCP off".to_string(), p.text_faint),
-            };
-            let active = cx.now - cx.ui.ai_pulse < 2.0;
-            let r = status_button(ui, RichText::new(format!("{}  {}", if active { "◉" } else { "●" }, txt)).color(if active { p.accent } else { col }).size(11.5));
-            if r.on_hover_text(match mcp {
-                (Some(_), _) => "An AI agent can connect to this open project. Click for setup.".to_string(),
-                (None, Some(e)) => e.clone(),
-                _ => "MCP server is off. Click to enable.".to_string(),
-            }).clicked() {
-                cx.acts.push(Action::ShowMcp);
-            }
-            if active {
-                ui.label(RichText::new("AI is editing…").color(p.accent).size(11.5));
+            // MCP pill (desktop only: a browser tab cannot run the agent server)
+            if !cfg!(target_arch = "wasm32") {
+                let (txt, col) = match mcp {
+                    (Some(port), _) => (format!("MCP :{port}"), p.ok),
+                    (None, Some(_)) => ("MCP error".to_string(), p.danger),
+                    _ => ("MCP off".to_string(), p.text_faint),
+                };
+                let active = cx.now - cx.ui.ai_pulse < 2.0;
+                let r = status_button(ui, RichText::new(format!("{}  {}", if active { "◉" } else { "●" }, txt)).color(if active { p.accent } else { col }).size(11.5));
+                if r.on_hover_text(match mcp {
+                    (Some(_), _) => "An AI agent can connect to this open project. Click for setup.".to_string(),
+                    (None, Some(e)) => e.clone(),
+                    _ => "MCP server is off. Click to enable.".to_string(),
+                }).clicked() {
+                    cx.acts.push(Action::ShowMcp);
+                }
+                if active {
+                    ui.label(RichText::new("AI is editing…").color(p.accent).size(11.5));
+                }
             }
             // problems
             let (errors, warns) = (cx.ui.problems.1.iter().filter(|i| i.level == lvs_core::validate::Level::Error).count(), cx.ui.problems.1.iter().filter(|i| i.level == lvs_core::validate::Level::Warning).count());

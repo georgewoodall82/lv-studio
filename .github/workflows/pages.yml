@@ -1,33 +1,126 @@
 name: Deploy site
 
+# The GitHub Pages site: the hand-written website (site/) at the root and the browser build of the editor (web/) in /app/.
+# The editor is built from source on every deploy (see docs/WEB.md); pull requests only build it, to catch breakage.
+
 on:
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "web/**"
+      - "crates/**"
+      - "examples/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/pages.yml"
+  pull_request:
+    paths:
+      - "web/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
-concurrency:
-  group: pages
-  cancel-in-progress: true
+env:
+  WASI_SDK_VERSION: "35"
+  # SHA-256 of wasi-sdk-35.0-x86_64-linux.tar.gz (checked before it is unpacked)
+  WASI_SDK_SHA256: 92848e3c1e3ba924d88489232ab916af7e7ff143ae9dd5f0e437ee0ba4e88d72
 
 jobs:
-  deploy:
+  web:
+    name: Build the browser editor
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libclang-dev
+      - uses: Swatinem/rust-cache@v2
+
+      # wasi-sdk: clang and wasi-libc, which compile LVGL's C code for WebAssembly
+      - name: wasi-sdk (cached)
+        id: wasi
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/wasi-sdk
+          key: wasi-sdk-${{ env.WASI_SDK_VERSION }}-${{ env.WASI_SDK_SHA256 }}
+      - name: wasi-sdk (download)
+        if: steps.wasi.outputs.cache-hit != 'true'
+        run: |
+          curl -sSL -o wasi-sdk.tar.gz "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${WASI_SDK_VERSION}/wasi-sdk-${WASI_SDK_VERSION}.0-x86_64-linux.tar.gz"
+          echo "${WASI_SDK_SHA256}  wasi-sdk.tar.gz" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/wasi-sdk"
+          tar xzf wasi-sdk.tar.gz -C "${RUNNER_TEMP}/wasi-sdk" --strip-components=1
+          rm wasi-sdk.tar.gz
+
+      # wasm-bindgen-cli must be the same version as the wasm-bindgen crate in Cargo.lock
+      - name: wasm-bindgen-cli version
+        id: wbg
+        run: echo "version=$(awk '/^name = "wasm-bindgen"$/ {getline; gsub(/[^0-9.]/, ""); print; exit}' Cargo.lock)" >> "$GITHUB_OUTPUT"
+      - name: wasm-bindgen-cli (cached)
+        id: wbgcache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/wbg
+          key: wasm-bindgen-cli-${{ steps.wbg.outputs.version }}
+      - name: wasm-bindgen-cli (install)
+        if: steps.wbgcache.outputs.cache-hit != 'true'
+        run: cargo install wasm-bindgen-cli --version "${{ steps.wbg.outputs.version }}" --locked --root ~/.cargo/wbg
+
+      - name: Build
+        env:
+          WASI_SDK: ${{ runner.temp }}/wasi-sdk
+        run: |
+          export PATH="$HOME/.cargo/wbg/bin:$PATH"
+          web/build.sh
+
+      - name: Check the bundle
+        run: |
+          test "$(stat -c %s web/dist/lv-studio_bg.wasm)" -gt 5000000
+          ! grep -q 'from "wasi_snapshot_preview1"' web/dist/lv-studio.js
+          test -f web/dist/index.html && test -f web/dist/examples/thermostat.lvstudio
+          ls -la web/dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: web/dist
+          retention-days: 7
+
+  deploy:
+    name: Deploy to GitHub Pages
+    needs: web
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: true
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: pages/app
+      - name: Assemble the site
+        run: cp -r site/. pages/
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: site
+          path: pages
       - id: deployment
         uses: actions/deploy-pages@v4

@@ -10,3 +10,4 @@ lvs-core = { path = "../lvs-core" }
 serde.workspace = true
 serde_json.workspace = true
 image.workspace = true
+web-time = "1.1.0"

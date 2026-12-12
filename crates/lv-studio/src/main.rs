@@ -8,11 +8,13 @@ mod app;
 mod boardimg;
 mod bottom;
 mod canvas;
+#[cfg(not(target_arch = "wasm32"))]
 mod cli;
 mod codeview;
 mod dialogs;
 mod edit;
 mod fields;
+#[cfg(not(target_arch = "wasm32"))]
 mod gui;
 mod hwedit;
 mod icons;
@@ -24,8 +26,17 @@ mod preview;
 mod settings;
 mod state;
 mod theme;
+#[cfg(not(target_arch = "wasm32"))]
 mod winconsole;
+#[cfg(target_arch = "wasm32")]
+mod web;
 
+#[cfg(target_arch = "wasm32")]
+fn main() {
+    web::start();
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn main() {
     winconsole::attach();
     let args: Vec<String> = std::env::args().skip(1).collect();

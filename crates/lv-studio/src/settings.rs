@@ -43,15 +43,36 @@ impl Default for Settings {
     }
 }
 
+/// Where a new starter project's parent folder starts (the browser build keeps it in a virtual folder).
+pub fn documents_dir() -> PathBuf {
+    #[cfg(not(target_arch = "wasm32"))]
+    return dirs::document_dir().or_else(dirs::home_dir).unwrap_or_default();
+    #[cfg(target_arch = "wasm32")]
+    PathBuf::from("/starter")
+}
+
+/// Key of the browser's local storage that holds the unsaved-work snapshot.
+#[cfg(target_arch = "wasm32")]
+pub const RECOVERY_KEY: &str = "lv-studio-recovery";
+#[cfg(target_arch = "wasm32")]
+const SETTINGS_KEY: &str = "lv-studio-settings";
+
+#[cfg(not(target_arch = "wasm32"))]
 fn path() -> Option<PathBuf> {
     dirs::config_dir().map(|d| d.join("lv-studio").join("settings.json"))
 }
 
 impl Settings {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load() -> Settings {
         path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
     }
+    #[cfg(target_arch = "wasm32")]
+    pub fn load() -> Settings {
+        crate::web::local_get(SETTINGS_KEY).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn save(&self) {
         if let Some(p) = path() {
             if let Some(d) = p.parent() {
@@ -60,8 +81,16 @@ impl Settings {
             let _ = std::fs::write(p, serde_json::to_string_pretty(self).unwrap_or_default());
         }
     }
+    #[cfg(target_arch = "wasm32")]
+    pub fn save(&self) {
+        crate::web::local_set(SETTINGS_KEY, &serde_json::to_string(self).unwrap_or_default());
+    }
 
+    /// Remember a project file in the "recent" list (the browser build has no files to come back to).
     pub fn add_recent(&mut self, p: &std::path::Path) {
+        if cfg!(target_arch = "wasm32") {
+            return;
+        }
         let s = p.to_string_lossy().to_string();
         self.recent.retain(|r| *r != s);
         self.recent.insert(0, s);
@@ -71,6 +100,7 @@ impl Settings {
 }
 
 /// Where unsaved work is kept so it survives a crash.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn recovery_path() -> Option<PathBuf> {
     dirs::cache_dir().map(|d| d.join("lv-studio").join("recovery.lvstudio"))
 }

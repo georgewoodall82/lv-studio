@@ -40,6 +40,11 @@ alternative built around one idea: **the preview must never lie**.
 <p align="center"><img src="docs/screenshots/printer-screens.png" alt="3D printer example, five screens" width="900"><br>
 <sub>examples/printer.lvstudio — five linked screens with live bindings, presets and a pulsing status LED</sub></p>
 
+## In the browser
+
+The whole editor also runs in a web page, with the real LVGL as the preview: **[open it](https://georgewoodall82.github.io/lv-studio/app/)** (details in [docs/WEB.md](docs/WEB.md)). Projects,
+exports and starter projects are downloads; the AI-agent (MCP) server is desktop only.
+
 ## Install
 
 Download the installer for your system from the [latest release](https://github.com/georgewoodall82/lv-studio/releases/latest).

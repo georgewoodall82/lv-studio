@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use std::ffi::{c_void, CString};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::{Instant, SystemTime};
+use web_time::Instant;
 
 use lvgl_sys as lv;
 use lvgl_sys::{DynArg, DynRet};
@@ -112,12 +112,7 @@ pub struct AssetCache {
 
 impl AssetCache {
     fn key(spec: &AssetSpec, extra: &str) -> String {
-        let mtime = std::fs::metadata(&spec.path)
-            .and_then(|m| m.modified())
-            .ok()
-            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
-            .map(|d| d.as_nanos())
-            .unwrap_or(0);
+        let mtime = lvs_core::vfs::version(std::path::Path::new(&spec.path));
         format!("{}|{}|{}|{}", spec.path, spec.format, extra, mtime)
     }
     fn image(&mut self, spec: &AssetSpec, cf: &str) -> Result<Arc<Dsc>, String> {
@@ -138,7 +133,7 @@ impl AssetCache {
         if let Some(b) = self.blobs.get(&k) {
             return Ok(b.clone());
         }
-        let data = Arc::new(std::fs::read(&spec.path).map_err(|e| format!("{}: {e}", spec.path))?);
+        let data = Arc::new(lvs_core::vfs::read(std::path::Path::new(&spec.path)).map_err(|e| format!("{}: {e}", spec.path))?);
         self.blobs.insert(k, data.clone());
         Ok(data)
     }

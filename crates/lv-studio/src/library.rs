@@ -120,7 +120,7 @@ fn thumb(ui: &mut Ui, cx: &mut Cx, a: &Asset, size: f32) {
     let key = format!("{}|{}", a.name, a.path);
     if !cx.ui.thumbs.contains_key(&key) {
         let path = assets::resolve_path(cx.s.project_dir().as_deref(), &a.path);
-        if let Ok(img) = image::open(&path) {
+        if let Some(img) = lvs_core::vfs::read(&path).ok().and_then(|b| image::load_from_memory(&b).ok()) {
             let t = img.thumbnail(96, 96).to_rgba8();
             let ci = egui::ColorImage::from_rgba_unmultiplied([t.width() as usize, t.height() as usize], &t);
             let tex = ui.ctx().load_texture(&key, ci, egui::TextureOptions::LINEAR);

@@ -229,6 +229,7 @@ fn framework_card(ui: &mut Ui, fw: Framework, selected: bool, blurb: &str) -> eg
     resp
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 /// Where the starter project will be created: `<parent>/<slug>`.
 pub fn starter_dir(cx: &Cx, form: &StarterForm) -> std::path::PathBuf {
     form.parent.join(lvs_core::board_project::slug(&cx.s.project.name))
@@ -292,6 +293,7 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
                 crate::hwedit::status(ui, &t.hw);
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         row(ui, "Location", |ui| {
             if ui.button(format!("{}  Browse…", crate::icons::FOLDER_OPEN)).clicked() {
                 if let Some(d) = rfd::FileDialog::new().set_title("Choose where to create the project").set_directory(&form.parent).pick_folder() {
@@ -300,8 +302,13 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
             }
             ui.add(egui::Label::new(theme::muted(ui, form.parent.display().to_string()).size(11.5)).truncate());
         });
-        let dir = starter_dir(cx, form);
-        ui.add(egui::Label::new(theme::faint(ui, format!("A new folder is created: {}", dir.display())).size(11.0)).wrap());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let dir = starter_dir(cx, form);
+            ui.add(egui::Label::new(theme::faint(ui, format!("A new folder is created: {}", dir.display())).size(11.0)).wrap());
+        }
+        #[cfg(target_arch = "wasm32")]
+        ui.add(egui::Label::new(theme::faint(ui, "The project is downloaded as a zip file; unzip it to get the folder.").size(11.0)).wrap());
         ui.add_space(4.0);
         ui.horizontal(|ui| {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -9,7 +9,7 @@ use crate::model::*;
 pub struct LogEntry {
     pub source: String,
     pub message: String,
-    pub time: std::time::SystemTime,
+    pub time: web_time::SystemTime,
 }
 
 pub struct Session {
@@ -52,7 +52,7 @@ impl Session {
     }
 
     pub fn open(path: &Path) -> Result<Session, String> {
-        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = crate::vfs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let project = Project::from_json(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut s = Session::new(project);
         s.path = Some(path.to_path_buf());
@@ -75,6 +75,11 @@ impl Session {
     }
 
     pub fn project_dir(&self) -> Option<PathBuf> {
+        // the browser build keeps the open project in a virtual folder, saved or not
+        #[cfg(target_arch = "wasm32")]
+        if self.path.is_none() {
+            return Some(PathBuf::from(crate::vfs::WEB_PROJECT_DIR));
+        }
         self.path.as_ref().and_then(|p| p.parent().map(|d| d.to_path_buf()))
     }
 
@@ -86,14 +91,14 @@ impl Session {
 
     pub fn save_as(&mut self, path: &Path) -> Result<(), String> {
         self.sync(false);
-        std::fs::write(path, self.project.to_json()).map_err(|e| format!("{}: {e}", path.display()))?;
+        crate::vfs::write(path, self.project.to_json().as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
         self.path = Some(path.to_path_buf());
         self.dirty = false;
         Ok(())
     }
 
     pub fn log(&mut self, source: &str, message: impl Into<String>) {
-        self.log.push(LogEntry { source: source.into(), message: message.into(), time: std::time::SystemTime::now() });
+        self.log.push(LogEntry { source: source.into(), message: message.into(), time: web_time::SystemTime::now() });
         if self.log.len() > 500 {
             self.log.drain(0..100);
         }

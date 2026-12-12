@@ -12,10 +12,23 @@ path = "src/main.rs"
 [dependencies]
 lvs-core = { path = "../lvs-core" }
 lvs-sim = { path = "../lvs-sim" }
-lvs-mcp = { path = "../lvs-mcp" }
 serde.workspace = true
 serde_json.workspace = true
 image.workspace = true
-eframe = { version = "0.38", default-features = false, features = ["glow", "clipboard", "wayland", "x11", "default_fonts"] }
+web-time = "1.1.0"
+eframe = { version = "0.38", default-features = false, features = ["glow", "clipboard", "default_fonts"] }
+
+# desktop only: the AI-agent server, native file dialogs, config folders, windowing back ends
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+lvs-mcp = { path = "../lvs-mcp" }
 rfd = "0.16"
 dirs = "6"
+eframe = { version = "0.38", default-features = false, features = ["glow", "clipboard", "wayland", "x11", "default_fonts"] }
+
+# the browser build (see docs/WEB.md)
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+console_error_panic_hook = "0.1"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlInputElement", "HtmlCanvasElement", "HtmlAnchorElement", "File", "FileList", "Blob", "BlobPropertyBag", "Url", "Storage", "Event", "EventTarget", "BeforeUnloadEvent", "Location", "console"] }

@@ -49,13 +49,15 @@ pub fn resolve_path(base: Option<&Path>, asset_path: &str) -> PathBuf {
 }
 
 pub fn load_pixels(path: &Path) -> Result<Pixels, String> {
-    let img = image::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bytes = crate::vfs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let img = image::load_from_memory(&bytes).map_err(|e| format!("{}: {e}", path.display()))?;
     let rgba = img.to_rgba8();
     Ok(Pixels { w: rgba.width(), h: rgba.height(), rgba: rgba.into_raw() })
 }
 
 pub fn image_dimensions(path: &Path) -> Option<(u32, u32)> {
-    image::image_dimensions(path).ok()
+    let bytes = crate::vfs::read(path).ok()?;
+    image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()
 }
 
 /// Pick a concrete format for `auto`.
@@ -207,9 +209,9 @@ pub fn relocate(project: &mut crate::model::Project, old_dir: Option<&Path>, new
     for i in 0..project.assets.len() {
         let src = resolve_path(old_dir, &project.assets[i].path);
         let Some(fname) = src.file_name().map(|f| f.to_os_string()) else { continue };
-        if src.exists() && std::fs::create_dir_all(&target_dir).is_ok() {
+        if crate::vfs::exists(&src) && crate::vfs::create_dir_all(&target_dir).is_ok() {
             let dst = target_dir.join(&fname);
-            if dst == src || std::fs::copy(&src, &dst).is_ok() {
+            if dst == src || crate::vfs::copy(&src, &dst).is_ok() {
                 project.assets[i].path = format!("assets/{}", fname.to_string_lossy());
                 continue;
             }

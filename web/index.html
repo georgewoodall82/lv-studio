@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LV Studio</title>
+<meta name="description" content="A visual UI designer for LVGL 9 that runs in your browser. The preview is the real LVGL library.">
+<style>
+  :root { color-scheme: dark; --bg:#161719; --fg:#e8e8ea; --muted:#9a9ca3; --accent:#e9a43c; }
+  html, body { margin:0; height:100%; background:var(--bg); overflow:hidden; }
+  canvas { display:block; width:100%; height:100%; outline:none; }
+  #loading { position:fixed; inset:0; display:grid; place-content:center; gap:10px; text-align:center;
+             color:var(--muted); font:15px/1.5 system-ui, sans-serif; padding:0 16px; }
+  #loading[hidden] { display:none; }
+  #loading b { color:var(--fg); font-size:20px; }
+  #loading i { display:block; width:36px; height:36px; margin:0 auto; border:3px solid #34363b; border-top-color:var(--accent);
+               border-radius:50%; animation:spin 0.9s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { #loading i { animation:none; } }
+</style>
+</head>
+<body>
+<canvas id="lvs-canvas"></canvas>
+<div id="loading"><i></i><b>LV Studio</b><span>Loading the editor and the LVGL engine…</span></div>
+<script type="module">
+  import init from './lv-studio.js';
+  try {
+    await init();
+  } catch (e) {
+    // eframe reports start-up errors through the page; anything thrown before that lands here
+    if (!String(e).includes('Using exceptions for control flow')) {
+      document.getElementById('loading').innerHTML = '<b>LV Studio could not start</b><span>' + e + '</span><span>It needs a browser with WebGL 2 and WebAssembly (any current Chrome, Edge, Firefox or Safari).</span>';
+    }
+  }
+</script>
+</body>
+</html>

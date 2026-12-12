@@ -27,3 +27,12 @@ strip = true
 
 [profile.dev.package.lvgl-sys]
 opt-level = 2
+
+# The browser build (web/build.sh): smaller and slower to compile than the desktop release
+[profile.web]
+inherits = "release"
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = false

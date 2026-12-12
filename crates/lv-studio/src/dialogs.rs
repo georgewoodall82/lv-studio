@@ -9,6 +9,7 @@ use crate::state::*;
 use crate::theme::{self, pal};
 
 /// Folder picker for the export folder. Starts at the current setting when it exists, else at the project folder.
+#[cfg(not(target_arch = "wasm32"))]
 pub fn pick_export_dir(project_dir: Option<&std::path::Path>, current: &str) -> Option<std::path::PathBuf> {
     let mut dlg = rfd::FileDialog::new().set_title("Choose the output folder for the generated code");
     let current = std::path::Path::new(current.trim());
@@ -222,8 +223,12 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                         if lvs_core::compat::Target::parse(&e.lvgl_version).map(|t| !t.has("observer")).unwrap_or(false) && !cx.s.project.variables.is_empty() {
                             ui.label(theme::faint(ui, "Variables and bindings need LVGL 9.1+ and are left out of the export.").size(10.5));
                         }
+                        #[cfg(target_arch = "wasm32")]
+                        ui.label(theme::faint(ui, "Export (Ctrl+E) downloads the generated code as a zip file.").size(10.5));
+                        #[cfg(not(target_arch = "wasm32"))]
                         let base = cx.s.project_dir();
                         let e = &mut cx.s.project.export;
+                        #[cfg(not(target_arch = "wasm32"))]
                         form_row(ui, "Output folder", |ui| {
                             ui.add_sized([(ui.available_width() - 104.0).max(60.0), 24.0], egui::TextEdit::singleline(&mut e.out_dir).hint_text("Not set: asked on the next export"));
                             let browse = ui.button(format!("{}  Browse…", icons::FOLDER_OPEN)).on_hover_text("Choose the folder the generated code is written to");
@@ -233,6 +238,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                                 }
                             }
                         });
+                        #[cfg(not(target_arch = "wasm32"))]
                         ui.label(theme::faint(ui, "Export (Ctrl+E) writes here without asking. Relative paths are relative to the project file.").size(10.5));
                         form_row(ui, "Symbol prefix", |ui| {
                             let mut p = e.prefix.clone();
@@ -288,6 +294,17 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                 let p = pal(ui);
                 ui.spacing_mut().item_spacing.y = 8.0;
                 let port = cx.set.mcp_port;
+                if cfg!(target_arch = "wasm32") {
+                    ui.label("LV Studio speaks the Model Context Protocol, so AI agents can design with the same document you have open: add widgets, restyle, render screenshots, test interactions and export code.");
+                    ui.label(theme::muted(ui, "A web page cannot run that server. Install the desktop app (it is the same editor) to connect an agent, or use `lv-studio mcp project.lvstudio` to let an agent edit a project file without the GUI. Projects open in both: Save here, then open the file there.").size(12.0));
+                    let _ = (port, &p);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if theme::text_button(ui, "Close", true).clicked() {
+                            close = true;
+                        }
+                    });
+                    return;
+                }
                 ui.label("LV Studio speaks the Model Context Protocol, so AI agents can design with the same document you have open: add widgets, restyle, render screenshots, test interactions and export code.");
                 ui.horizontal(|ui| {
                     let mut on = cx.set.mcp_enabled;

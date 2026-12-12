@@ -322,7 +322,7 @@ pub struct Created {
 /// project file (the session now points at it) and the exported UI. Refuses to touch an existing, non-empty folder.
 pub fn create_on_disk(session: &mut crate::session::Session, t: &Target, fw: Framework, parent: &std::path::Path) -> Result<Created, String> {
     let dir = parent.join(slug(&session.project.name));
-    if dir.exists() && std::fs::read_dir(&dir).map(|mut d| d.next().is_some()).unwrap_or(false) {
+    if crate::vfs::dir_has_entries(&dir) {
         return Err(format!("{} already exists and is not empty. Rename the project or choose another location.", dir.display()));
     }
     // generate first: nothing is written when the hardware is not supported

@@ -53,6 +53,8 @@ fn main() {
         .clang_arg(format!("-I{}", lvgl.display()))
         .clang_arg(format!("-I{}", manifest.display()))
         .clang_arg("-DLV_CONF_INCLUDE_SIMPLE")
+        // clang's default for wasm targets is hidden symbols, and bindgen skips functions that are not visible
+        .clang_arg("-fvisibility=default")
         .allowlist_function("lv_.*")
         .allowlist_type("lv_.*")
         .allowlist_var("lv_.*")

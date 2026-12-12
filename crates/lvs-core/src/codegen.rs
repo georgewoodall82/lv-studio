@@ -253,7 +253,7 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
         match a.kind.as_str() {
             "image" => {
                 if file_mode {
-                    match std::fs::read(&path) {
+                    match crate::vfs::read(&path) {
                         Ok(bytes) => files.push(GeneratedFile { path: format!("assets/{}", path.file_name().unwrap_or_default().to_string_lossy()), content: bytes, overwrite: true }),
                         Err(e) => warnings.push(format!("asset `{}`: {}: {e}", a.name, path.display())),
                     }
@@ -273,7 +273,7 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
                 if !used_fonts.contains(&a.name) {
                     continue;
                 }
-                match std::fs::read(&path) {
+                match crate::vfs::read(&path) {
                     Ok(bytes) => {
                         let bytes = if a.subset { subset_font_bytes(a, bytes, &prog, &mut warnings) } else { bytes };
                         let var = format!("{prefix}_font_data_{}", a.name);
@@ -526,12 +526,12 @@ pub fn write_files(files: &[GeneratedFile], out_dir: &Path) -> Result<Vec<String
     for f in files {
         let path = out_dir.join(&f.path);
         if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            crate::vfs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
         }
-        if !f.overwrite && path.exists() {
+        if !f.overwrite && crate::vfs::exists(&path) {
             continue;
         }
-        std::fs::write(&path, &f.content).map_err(|e| format!("{}: {e}", path.display()))?;
+        crate::vfs::write(&path, &f.content).map_err(|e| format!("{}: {e}", path.display()))?;
         written.push(f.path.clone());
     }
     Ok(written)

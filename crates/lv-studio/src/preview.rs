@@ -1,8 +1,10 @@
-//! Background rendering through the LVGL worker process.
+//! Rendering through LVGL: on a background thread talking to the worker process on the desktop, directly in the page
+//! in the browser (no threads there; a render takes a few milliseconds).
 
-use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use web_time::Instant;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::mpsc::{self, Receiver, Sender};
 
 use eframe::egui;
 use lvs_sim::{Frame, SceneSpec, Sim};
@@ -27,9 +29,30 @@ struct Shared {
     last_ms: f32,
 }
 
+fn run_job(sim: &Sim, shared: &Mutex<Shared>, job: Job) {
+    let t = Instant::now();
+    match job {
+        Job::Render(key, spec) => {
+            let r = sim.render(*spec).map(Arc::new);
+            let mut s = shared.lock().unwrap();
+            s.last_ms = t.elapsed().as_secs_f32() * 1000.0;
+            s.done = Some((key, r, false));
+        }
+        Job::LiveStart(key, spec) => {
+            let r = sim.live_start(*spec).map(Arc::new);
+            let mut s = shared.lock().unwrap();
+            s.done = Some((key, r, true));
+        }
+        Job::LiveStop => sim.live_stop(),
+    }
+}
+
 pub struct Preview {
     pub sim: Sim,
+    #[cfg(not(target_arch = "wasm32"))]
     tx: Sender<Job>,
+    #[cfg(target_arch = "wasm32")]
+    ctx: egui::Context,
     shared: Arc<Mutex<Shared>>,
     pub frame: Option<Arc<Frame>>,
     pub error: Option<String>,
@@ -46,6 +69,7 @@ pub struct Preview {
 }
 
 impl Preview {
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(ctx: &egui::Context) -> Preview {
         let sim = Sim::current_exe();
         let (tx, rx): (Sender<Job>, Receiver<Job>) = mpsc::channel();
@@ -57,25 +81,29 @@ impl Preview {
                 while let Ok(next) = rx.try_recv() {
                     job = next;
                 }
-                let t = Instant::now();
-                match job {
-                    Job::Render(key, spec) => {
-                        let r = sim2.render(*spec).map(Arc::new);
-                        let mut s = s2.lock().unwrap();
-                        s.last_ms = t.elapsed().as_secs_f32() * 1000.0;
-                        s.done = Some((key, r, false));
-                    }
-                    Job::LiveStart(key, spec) => {
-                        let r = sim2.live_start(*spec).map(Arc::new);
-                        let mut s = s2.lock().unwrap();
-                        s.done = Some((key, r, true));
-                    }
-                    Job::LiveStop => sim2.live_stop(),
-                }
+                run_job(&sim2, &s2, job);
                 ctx2.request_repaint();
             }
         });
         Preview { sim, tx, shared, frame: None, error: None, texture: None, tex_linear: false, requested: None, displayed: None, last_ms: 0.0, live: false, pending: false, new_logs: vec![], last_render_logs: vec![] }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn new(ctx: &egui::Context) -> Preview {
+        let sim = Sim::current_exe();
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        Preview { sim, ctx: ctx.clone(), shared, frame: None, error: None, texture: None, tex_linear: false, requested: None, displayed: None, last_ms: 0.0, live: false, pending: false, new_logs: vec![], last_render_logs: vec![] }
+    }
+
+    /// Hand a job to the renderer: a thread on the desktop, done on the spot in the browser.
+    fn submit(&mut self, job: Job) {
+        #[cfg(not(target_arch = "wasm32"))]
+        let _ = self.tx.send(job);
+        #[cfg(target_arch = "wasm32")]
+        {
+            run_job(&self.sim, &self.shared, job);
+            self.ctx.request_repaint();
+        }
     }
 
     /// Ask for a (re-)render when `key` changed. `spec` is only built when needed.
@@ -83,20 +111,20 @@ impl Preview {
         if self.requested != Some(key) {
             self.requested = Some(key);
             self.pending = true;
-            let _ = self.tx.send(Job::Render(key, Box::new(spec())));
+            self.submit(Job::Render(key, Box::new(spec())));
         }
     }
 
     pub fn start_live(&mut self, key: Key, spec: SceneSpec) {
         self.requested = Some(key);
         self.pending = true;
-        let _ = self.tx.send(Job::LiveStart(key, Box::new(spec)));
+        self.submit(Job::LiveStart(key, Box::new(spec)));
     }
 
     pub fn stop_live(&mut self) {
         self.live = false;
         self.requested = None;
-        let _ = self.tx.send(Job::LiveStop);
+        self.submit(Job::LiveStop);
     }
 
     /// Collect finished frames and upload them as a texture. Returns true when something changed.

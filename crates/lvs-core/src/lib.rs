@@ -17,6 +17,7 @@ pub mod session;
 pub mod template_printer;
 pub mod templates;
 pub mod validate;
+pub mod vfs;
 
 pub use model::*;
 pub use session::Session;

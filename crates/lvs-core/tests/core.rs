@@ -964,3 +964,40 @@ fn font_subset_keeps_the_requested_glyphs_and_kerning() {
     assert!(fontsub::subset_ttf(b"ttcf....", &chars).is_err());
     assert!(fontsub::subset_ttf(b"not a font", &chars).is_err());
 }
+
+#[test]
+fn project_bundles_round_trip_through_zip() {
+    use lvs_core::vfs;
+    let tmp = std::env::temp_dir().join(format!("lvs_vfs_test_{}", std::process::id()));
+    let _ = vfs::remove_dir_all(&tmp);
+    let proj = tmp.join("src");
+    vfs::create_dir_all(&proj.join("assets")).unwrap();
+    vfs::write(&proj.join("assets/logo.png"), b"not really a png").unwrap();
+    // without assets the project downloads as the bare file, with them as a zip holding the project and assets/
+    let (name, bytes) = vfs::bundle_project(&proj, "My UI", "{\"x\":1}", &[]).unwrap();
+    assert_eq!((name.as_str(), bytes.as_slice()), ("my_ui.lvstudio", b"{\"x\":1}".as_slice()));
+    let (name, zip) = vfs::bundle_project(&proj, "My UI", "{\"x\":1}", &["assets/logo.png".into(), "assets/missing.png".into()]).unwrap();
+    assert_eq!(name, "my_ui.zip");
+    let mut names: Vec<String> = vfs::unzip(&zip).unwrap().into_iter().map(|f| f.0).collect();
+    names.sort();
+    assert_eq!(names, ["assets/logo.png", "my_ui.lvstudio"]);
+    // opening unpacks into a folder and finds the project file; a bare file is stored as given
+    let dir = tmp.join("open");
+    let path = vfs::unpack_project(&dir, "whatever.zip", &zip).unwrap();
+    assert_eq!(path, dir.join("my_ui.lvstudio"));
+    assert_eq!(vfs::read(&dir.join("assets/logo.png")).unwrap(), b"not really a png");
+    let path = vfs::unpack_project(&dir, "plain.lvstudio", b"{}").unwrap();
+    assert_eq!(path, dir.join("plain.lvstudio"));
+    assert!(!vfs::exists(&dir.join("assets/logo.png")), "the folder is emptied first");
+    assert!(vfs::unpack_project(&dir, "x.zip", b"PK-not-really").is_err());
+    let _ = vfs::remove_dir_all(&tmp);
+}
+
+#[test]
+fn zip_export_keeps_relative_paths() {
+    use lvs_core::vfs;
+    let files = vec![(std::path::PathBuf::from("ui.c"), b"a".to_vec()), (std::path::PathBuf::from("screens/ui_home.c"), b"b".to_vec())];
+    let zip = vfs::zip_files(std::path::Path::new(""), &files).unwrap();
+    let got: Vec<String> = vfs::unzip(&zip).unwrap().into_iter().map(|f| f.0).collect();
+    assert_eq!(got, ["ui.c", "screens/ui_home.c"]);
+}

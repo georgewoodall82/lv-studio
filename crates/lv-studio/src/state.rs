@@ -174,6 +174,8 @@ pub struct UiState {
     /// Set once the user chose to quit (e.g. Discard), so the close request is not intercepted again.
     pub quitting: bool,
     pub window_title: String,
+    /// Files opened so far in the browser build (each gets its own virtual folder).
+    pub opened_files: usize,
 }
 
 impl Default for UiState {
@@ -222,6 +224,7 @@ impl Default for UiState {
             after_save: None,
             quitting: false,
             window_title: String::new(),
+            opened_files: 0,
         }
     }
 }
@@ -233,6 +236,12 @@ pub enum Action {
     StarterProject,
     OpenDialog,
     OpenPath(PathBuf),
+    /// A project file (or zip bundle) the browser build was handed: unpacked into a virtual folder, then opened.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    OpenBytes(String, Vec<u8>),
+    /// An image or font the browser build was handed.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    ImportBytes(String, Vec<u8>),
     OpenExample(usize),
     Save,
     SaveAs,
