@@ -35,16 +35,28 @@ apps:
       - network-bind
 
 parts:
+  # Snapcraft 9.3's rust plugin validates its build environment against
+  # "rust-deps": without an `after: [rust-deps]` dependency it fails with
+  # "'rustup' not found ... does not depend on a part named 'rust-deps'".
+  # Provide that part (and the stable toolchain in $HOME/.cargo/bin) ourselves.
+  rust-deps:
+    plugin: nil
+    build-packages:
+      - curl
+      - ca-certificates
+    override-build: |
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | \
+        sh -s -- -y --profile minimal --default-toolchain stable
+
   lv-studio:
     plugin: rust
     source: .
     rust-path: [crates/lv-studio]
+    # Depend on rust-deps for cargo/rustc and tell the rust plugin not to use
+    # rustup itself; it validates the toolchain from the dependency directly.
+    after: [rust-deps]
+    rust-channel: none
     build-packages:
-      # rustup comes from Ubuntu's package rather than build-snaps: the rust
-      # plugin's build-snaps entry does not satisfy Snapcraft's environment
-      # validation ("'rustup' not found"), while the apt package provides
-      # /usr/bin/rustup for the plugin.
-      - rustup
       - build-essential
       - libclang-dev
       - pkg-config
