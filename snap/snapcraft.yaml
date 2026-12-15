@@ -39,9 +39,12 @@ parts:
     plugin: rust
     source: .
     rust-path: [crates/lv-studio]
-    build-snaps:
-      - rustup
     build-packages:
+      # rustup comes from Ubuntu's package rather than build-snaps: the rust
+      # plugin's build-snaps entry does not satisfy Snapcraft's environment
+      # validation ("'rustup' not found"), while the apt package provides
+      # /usr/bin/rustup for the plugin.
+      - rustup
       - build-essential
       - libclang-dev
       - pkg-config
