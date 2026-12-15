@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Install snapcraft, terminal tools and cloudflared
+      - name: Install snapcraft and terminal tools
         run: |
           sudo snap wait system seed.loaded
           sudo snap install --classic snapcraft
@@ -34,12 +34,7 @@ jobs:
             sudo chmod +x /usr/local/bin/ttyd
           fi
 
-          sudo curl -fsSL -o /usr/local/bin/cloudflared \
-            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
-          sudo chmod +x /usr/local/bin/cloudflared
-
           ttyd --version
-          cloudflared --version
 
       - name: Download built snap
         env:
@@ -88,18 +83,18 @@ jobs:
             dbus-run-session -- bash -c "printf '' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1; export GH_WORKSPACE='$GITHUB_WORKSPACE' RUNNER_TEMP='$RUNNER_TEMP'; exec bash '$RUNNER_TEMP/publish.sh'" \
             > "$RUNNER_TEMP/ttyd.log" 2>&1 &
 
-          nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:7681 \
-            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+          nohup ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o BatchMode=yes -o ServerAliveInterval=30 \
+            -p 443 -R0:127.0.0.1:7681 a.pinggy.io > "$RUNNER_TEMP/tunnel.log" 2>&1 &
 
           URL=""
-          for i in $(seq 1 60); do
-            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$RUNNER_TEMP/cloudflared.log" | head -n1 || true)
+          for i in $(seq 1 40); do
+            URL=$(tr -d '\r' < "$RUNNER_TEMP/tunnel.log" 2>/dev/null | grep -Eo '^https://[^[:space:]]+' | head -n1 || true)
             [ -n "$URL" ] && break
             sleep 2
           done
           if [ -z "$URL" ]; then
-            echo "No trycloudflare URL found in cloudflared.log:"
-            cat "$RUNNER_TEMP/cloudflared.log" || true
+            echo "No Pinggy URL found in tunnel.log:"
+            cat "$RUNNER_TEMP/tunnel.log" || true
             exit 1
           fi
 
