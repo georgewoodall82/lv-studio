@@ -35,7 +35,6 @@ jobs:
       - name: Log in to the Snap Store (web) and publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SNAPCRAFT_STORE_AUTH: candid
         run: |
           set -euo pipefail
           script -qefc "snapcraft login" login.log >/dev/null 2>&1 &
