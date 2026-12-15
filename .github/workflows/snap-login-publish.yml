@@ -1,6 +1,6 @@
 name: Snap login and publish
 
-# Temporary: one-off interactive Snap Store login + publish for PR #4.
+# Temporary: interactive Snap Store login (web terminal) + publish for PR #4.
 # Triggered by pushing this file to the snap-packaging branch.
 
 on:
@@ -20,11 +20,27 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - name: Install snapcraft
+      - name: Install snapcraft, terminal tools and cloudflared
         run: |
           sudo snap wait system seed.loaded
           sudo snap install --classic snapcraft
           snapcraft --version
+
+          sudo apt-get update
+          if ! sudo apt-get install -y --no-install-recommends dbus-x11 gnome-keyring ttyd; then
+            sudo apt-get install -y --no-install-recommends dbus-x11 gnome-keyring
+            sudo curl -fsSL -o /usr/local/bin/ttyd \
+              https://github.com/tsl0922/ttyd/releases/latest/download/ttyd.x86_64
+            sudo chmod +x /usr/local/bin/ttyd
+          fi
+
+          sudo curl -fsSL -o /usr/local/bin/cloudflared \
+            https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64
+          sudo chmod +x /usr/local/bin/cloudflared
+
+          ttyd --version
+          cloudflared --version
+
       - name: Download built snap
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -32,34 +48,80 @@ jobs:
           mkdir -p dist
           gh run download 49538595681 -R "$GITHUB_REPOSITORY" -n snap -D dist
           ls -la dist
-      - name: Log in to the Snap Store (web) and publish
+
+      - name: Serve web terminal and wait
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          script -qefc "snapcraft login" login.log >/dev/null 2>&1 &
-          pid=$!
-          url=""
-          for i in $(seq 1 90); do
-            url=$(grep -Eo 'https://[^[:space:]]+' login.log | head -n1 | tr -d '\r' || true)
-            [ -n "$url" ] && break
-            kill -0 "$pid" 2>/dev/null || break
+          PASS=$(openssl rand -hex 10)
+
+          cat > "$RUNNER_TEMP/publish.sh" <<'EOF'
+          #!/usr/bin/env bash
+          set -u
+          cd "$GH_WORKSPACE"
+          echo "LV Studio — Snap Store publish. Type your Ubuntu One email, password and 2FA code when asked. The snap uploads and releases to stable automatically afterwards."
+          echo ""
+          snapcraft export-login --snaps lv-studio --acls package_access,package_push,package_update,package_release "$RUNNER_TEMP/creds.txt"
+          login_rc=$?
+          if [ "$login_rc" -eq 0 ]; then
+            export SNAPCRAFT_STORE_CREDENTIALS="$(cat "$RUNNER_TEMP/creds.txt")"
+            whoami_out=$(snapcraft whoami 2>&1)
+            echo "$whoami_out"
+            echo "$whoami_out" >> "$RUNNER_TEMP/status.txt"
+            snapcraft upload --release=stable dist/lv-studio_*.snap
+            echo "UPLOAD_EXIT=$?" >> "$RUNNER_TEMP/status.txt"
+          else
+            echo "LOGIN_FAILED=$login_rc" >> "$RUNNER_TEMP/status.txt"
+          fi
+          touch "$RUNNER_TEMP/session-finished"
+          echo "Done — you can close this window."
+          sleep 45
+          EOF
+          chmod +x "$RUNNER_TEMP/publish.sh"
+
+          nohup env -u GH_TOKEN -u GITHUB_TOKEN ttyd \
+            -W \
+            -c "lvstudio:$PASS" \
+            -i 127.0.0.1 -p 7681 \
+            dbus-run-session -- bash -c "printf '' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1; export GH_WORKSPACE='$GITHUB_WORKSPACE' RUNNER_TEMP='$RUNNER_TEMP'; exec bash '$RUNNER_TEMP/publish.sh'" \
+            > "$RUNNER_TEMP/ttyd.log" 2>&1 &
+
+          nohup cloudflared tunnel --no-autoupdate --url http://127.0.0.1:7681 \
+            > "$RUNNER_TEMP/cloudflared.log" 2>&1 &
+
+          URL=""
+          for i in $(seq 1 60); do
+            URL=$(grep -Eo 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$RUNNER_TEMP/cloudflared.log" | head -n1 || true)
+            [ -n "$URL" ] && break
             sleep 2
           done
-          if [ -z "$url" ]; then
-            echo "No authorization URL found in snapcraft login output:"
-            cat login.log || true
-            kill "$pid" 2>/dev/null || true
+          if [ -z "$URL" ]; then
+            echo "No trycloudflare URL found in cloudflared.log:"
+            cat "$RUNNER_TEMP/cloudflared.log" || true
             exit 1
           fi
-          echo "Authorization URL obtained; posting to PR #4"
-          gh pr comment 4 -R "$GITHUB_REPOSITORY" --body "Snap Store login link for the CI job (open on your phone, sign in with Ubuntu One, expires shortly): $url"
-          echo "Waiting for the browser login to complete..."
-          if ! wait "$pid"; then
-            echo "snapcraft login failed:"
-            cat login.log || true
+
+          gh pr comment 4 -R "$GITHUB_REPOSITORY" --body "Snap publish terminal for the CI job (open on your phone before the job ends): URL: $URL Username: lvstudio Password: $PASS — type your Ubuntu One email, password and 2FA code in the terminal. The snap uploads and releases to stable automatically afterwards. The link dies with the job."
+
+          for i in $(seq 1 300); do
+            if [ -f "$RUNNER_TEMP/session-finished" ]; then
+              break
+            fi
+            sleep 5
+          done
+
+          if [ -f "$RUNNER_TEMP/session-finished" ]; then
+            echo "--- status.txt ---"
+            cat "$RUNNER_TEMP/status.txt" || true
+            if grep -q 'UPLOAD_EXIT=0' "$RUNNER_TEMP/status.txt"; then
+              exit 0
+            else
+              exit 1
+            fi
+          else
+            echo "Timed out waiting for the web terminal session."
+            tail -n 100 "$RUNNER_TEMP/ttyd.log" || true
             exit 1
           fi
-          tail -n 20 login.log
-          snapcraft whoami
-          snapcraft upload --release=stable dist/*.snap
