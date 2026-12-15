@@ -1,0 +1,66 @@
+name: Snap login and publish
+
+# Temporary: one-off interactive Snap Store login + publish for PR #4.
+# Triggered by pushing this file to the snap-packaging branch.
+
+on:
+  push:
+    branches: [snap-packaging]
+    paths:
+      - ".github/workflows/snap-login-publish.yml"
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: write
+
+jobs:
+  publish:
+    name: Web login and publish snap
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Install snapcraft
+        run: |
+          sudo snap wait system seed.loaded
+          sudo snap install --classic snapcraft
+          snapcraft --version
+      - name: Download built snap
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist
+          gh run download 49538595681 -R "$GITHUB_REPOSITORY" -n snap -D dist
+          ls -la dist
+      - name: Log in to the Snap Store (web) and publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SNAPCRAFT_STORE_AUTH: candid
+        run: |
+          set -euo pipefail
+          script -qefc "snapcraft login" login.log >/dev/null 2>&1 &
+          pid=$!
+          url=""
+          for i in $(seq 1 90); do
+            url=$(grep -Eo 'https://[^[:space:]]+' login.log | head -n1 | tr -d '\r' || true)
+            [ -n "$url" ] && break
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 2
+          done
+          if [ -z "$url" ]; then
+            echo "No authorization URL found in snapcraft login output:"
+            cat login.log || true
+            kill "$pid" 2>/dev/null || true
+            exit 1
+          fi
+          echo "Authorization URL obtained; posting to PR #4"
+          gh pr comment 4 -R "$GITHUB_REPOSITORY" --body "Snap Store login link for the CI job (open on your phone, sign in with Ubuntu One, expires shortly): $url"
+          echo "Waiting for the browser login to complete..."
+          if ! wait "$pid"; then
+            echo "snapcraft login failed:"
+            cat login.log || true
+            exit 1
+          fi
+          tail -n 20 login.log
+          snapcraft whoami
+          snapcraft upload --release=stable dist/*.snap
