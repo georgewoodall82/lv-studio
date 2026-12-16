@@ -255,6 +255,21 @@ fn esphome_files_and_structure() {
 }
 
 #[test]
+fn esphome_helpers_only_use_widgets_esphome_enabled() {
+    // ESPHome writes `LV_USE_<WIDGET> 0` into lv_conf.h for every widget the YAML does not use, which removes the
+    // class and its functions from the headers: the helpers must ask first (issue 6).
+    let p = with_language(templates::thermostat(), "esphome", "9.6");
+    let (files, _) = generate(&p, None).unwrap();
+    let h = text(&files, "ui_helpers.h");
+    for (call, flag) in [("lv_arc_class", "LV_USE_ARC"), ("lv_slider_class", "LV_USE_SLIDER"), ("lv_bar_class", "LV_USE_BAR"), ("lv_label_class", "LV_USE_LABEL")] {
+        let at = h.find(call).unwrap_or_else(|| panic!("{call} not used"));
+        let before = &h[..at];
+        let open = before.rfind(&format!("#if {flag}")).unwrap_or_else(|| panic!("{call} is not guarded by {flag}:\n{h}"));
+        assert!(!before[open..].contains("#endif"), "{call} sits outside its `#if {flag}`:\n{h}");
+    }
+}
+
+#[test]
 fn esphome_font_glyphs_are_only_characters_the_font_has() {
     // ESPHome rejects a `glyphs` entry the font file lacks ("Font ... is missing N glyphs"), so a character used
     // with another font (an icon font, a CJK fallback) must not end up in this font's list.

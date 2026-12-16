@@ -1413,9 +1413,14 @@ inline void ui_state_toggle(lv_obj_t * obj, lv_state_t state)
  * offset and the largest one in the row. */
 inline int32_t ui_baseline_of(lv_obj_t * o)
 {
+#if LV_USE_LABEL
     if(!lv_obj_check_type(o, &lv_label_class)) return 0;
     const lv_font_t * f = lv_obj_get_style_text_font(o, LV_PART_MAIN);
     return (f ? f->base_line : 0) + lv_obj_get_style_pad_bottom(o, LV_PART_MAIN) + lv_obj_get_style_border_width(o, LV_PART_MAIN);
+#else
+    (void)o;
+    return 0;
+#endif
 }
 
 inline void ui_flex_baseline(lv_obj_t * row)
@@ -1441,10 +1446,19 @@ inline void ui_anim_rot(void * o, int32_t v) { lv_obj_set_style_transform_rotati
 inline void ui_anim_scale(void * o, int32_t v) { lv_obj_set_style_transform_scale((lv_obj_t *)o, v, 0); }
 inline void ui_anim_value(void * p, int32_t v)
 {
+    /* ESPHome only switches on the widgets the YAML uses (LV_USE_<WIDGET> is 0 for the others, so their classes and
+     * functions are not declared): ask for each one before touching it. */
     lv_obj_t * o = (lv_obj_t *)p;
-    if(lv_obj_check_type(o, &lv_arc_class)) lv_arc_set_value(o, v);
-    else if(lv_obj_check_type(o, &lv_slider_class)) lv_slider_set_value(o, v, LV_ANIM_OFF);
-    else if(lv_obj_check_type(o, &lv_bar_class)) lv_bar_set_value(o, v, LV_ANIM_OFF);
+    (void)o; (void)v;
+#if LV_USE_ARC
+    if(lv_obj_check_type(o, &lv_arc_class)) { lv_arc_set_value(o, v); return; }
+#endif
+#if LV_USE_SLIDER
+    if(lv_obj_check_type(o, &lv_slider_class)) { lv_slider_set_value(o, v, LV_ANIM_OFF); return; }
+#endif
+#if LV_USE_BAR
+    if(lv_obj_check_type(o, &lv_bar_class)) { lv_bar_set_value(o, v, LV_ANIM_OFF); return; }
+#endif
 }
 
 inline void ui_anim_start(lv_obj_t * obj, ui_anim_prop_t prop, int32_t from, int32_t to, uint32_t duration,
