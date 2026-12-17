@@ -232,6 +232,42 @@ fn micropython_assets_are_written_next_to_the_ui() {
 }
 
 #[test]
+fn esphome_button_taps_are_opt_in_and_keep_local_actions() {
+    let mut p = templates::thermostat();
+    let id = p.find_by_name("btn_plus").unwrap().id;
+    assert!(!p.to_json().contains("esphome_tap"));
+    let baseline = p.clone();
+    p.find_mut(id).unwrap().esphome_tap = true;
+    let p = Project::from_json(&p.to_json()).unwrap();
+    for lang in ["c", "micropython", "circuitpython", "esphome"] {
+        let export = |project: Project| generate(&with_language(project, lang, "9.6"), None).unwrap().0;
+        let before = export(baseline.clone());
+        let after = export(p.clone());
+        if lang != "esphome" {
+            assert_eq!(before.len(), after.len());
+            for f in &before {
+                assert_eq!(f.content, after.iter().find(|a| a.path == f.path).unwrap().content);
+            }
+            continue;
+        }
+        let old = text(&before, "ui.yaml");
+        let ui = text(&after, "ui.yaml");
+        assert!(!old.contains("\nevent:"));
+        assert_eq!(ui.matches("on_click:").count(), old.matches("on_click:").count());
+        assert_eq!(ui.matches("event.trigger:").count(), 1);
+        assert_eq!(ui.matches("id: lvs_tap_ui_btn_plus").count(), 2);
+        assert!(ui.contains("btn_plus tap") && ui.contains("event_type: tap"));
+        let dir = scratch("tap");
+        write_files(&after, &dir).unwrap();
+        std::fs::write(dir.join("device.yaml"), "api:\n").unwrap();
+        write_files(&before, &dir).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("device.yaml")).unwrap(), "api:\n");
+        assert_eq!(std::fs::read_to_string(dir.join("ui.yaml")).unwrap(), old);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn esphome_files_and_structure() {
     let p = with_language(templates::thermostat(), "esphome", "9.6");
     let (files, warnings) = generate(&p, None).unwrap();
@@ -553,7 +589,10 @@ fn esphome_packages_validate() {
         return;
     }
     let work = scratch("esphome");
-    for (name, p) in examples() {
+    let mut panel = templates::thermostat();
+    let id = panel.find_by_name("btn_plus").unwrap().id;
+    panel.find_mut(id).unwrap().esphome_tap = true;
+    for (name, p) in examples().into_iter().chain([("button-tap".into(), panel)]) {
         let p = with_language(p, "esphome", "9.6");
         let (files, _) = generate(&p, None).unwrap();
         let dir = work.join(&name);

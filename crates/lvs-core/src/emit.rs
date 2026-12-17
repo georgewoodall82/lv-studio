@@ -347,6 +347,7 @@ impl<'a> Ctx<'a> {
                 root.component = None;
                 root.cell = w.cell.clone();
                 root.events.extend(w.events.iter().cloned());
+                root.esphome_tap |= w.esphome_tap;
                 for (k, v) in &w.flags {
                     root.flags.insert(k.clone(), *v);
                 }
@@ -414,7 +415,14 @@ impl<'a> Ctx<'a> {
         cc.widget = Some(w.id);
         out.push(Stmt::Call(cc));
         sp.globals.push((var.to_string(), OBJ));
-        sp.widgets.push(WidgetInfo { id: w.id, var: var.to_string(), kind: w.kind.clone(), name: w.name.clone(), parent: parent.as_ref().map(|(pw, _)| pw.id) });
+        sp.widgets.push(WidgetInfo {
+            id: w.id,
+            var: var.to_string(),
+            kind: w.kind.clone(),
+            name: w.name.clone(),
+            parent: parent.as_ref().map(|(pw, _)| pw.id),
+            esphome_tap: w.esphome_tap,
+        });
         let o = || obj(var);
 
         // ---- geometry ---------------------------------------------------------------------

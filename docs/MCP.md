@@ -496,6 +496,9 @@ Generate the code for the project: LVGL 9 C by default, MicroPython (lv_micropyt
 
 #### `export_code`
 
+ESPHome exports include any button taps enabled in the editor under **Interactions**.
+This option is saved on the widget and is independent of the MCP event action list.
+
 Write the generated code (C, MicroPython, CircuitPython or ESPHome YAML, see set_export `language`) to a directory on disk.
 
 | argument | | description |

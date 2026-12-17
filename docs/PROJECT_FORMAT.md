@@ -63,5 +63,8 @@ Colors are `#RRGGBB`. Text may contain LVGL symbol glyphs (private-use code poin
 style tokens. Fonts are `montserrat_8 … montserrat_48`, `unscii_8/16` or `ttf:<asset>:<px>`.
 Radius `32767` means `LV_RADIUS_CIRCLE`.
 
+A button may set `"esphome_tap": true` alongside `events`. It defaults to false and is omitted
+when off. Only ESPHome exports publish the button's clicks as a named event entity.
+
 The complete catalog — widget types, properties, style properties, enums, events and actions — is machine readable:
 `lv-studio mcp` → `get_catalog`, or the `lvstudio://catalog` resource.

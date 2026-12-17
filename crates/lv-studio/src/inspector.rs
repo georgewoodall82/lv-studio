@@ -1015,6 +1015,12 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     let is_screen = w.kind == "screen";
 
     let mut add = false;
+    if w.kind == "button" && cx.s.project.export.language == "esphome" {
+        ui.checkbox(&mut w.esphome_tap, "Expose tap to Home Assistant");
+        if w.esphome_tap {
+            crate::fields::hint(ui, theme::muted(ui, format!("ESPHome event: {} tap", w.name)).size(11.0));
+        }
+    }
     let open = theme::section_header(ui, "sec-events", "Events", true, |ui| {
         add = theme::icon_button(ui, icons::PLUS, "Add event", false).clicked();
     });

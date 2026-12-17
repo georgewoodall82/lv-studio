@@ -89,6 +89,8 @@ pub struct WidgetInfo {
     pub kind: String,
     pub name: String,
     pub parent: Option<Id>,
+    #[serde(default)]
+    pub esphome_tap: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -370,6 +370,9 @@ pub struct Widget {
     pub cell: Cell,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<EventHandler>,
+    /// Publish clicks as a named event entity in ESPHome exports.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub esphome_tap: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bindings: Vec<Binding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -419,6 +422,7 @@ impl Widget {
             layout: Layout::default(),
             cell: Cell::default(),
             events: vec![],
+            esphome_tap: false,
             bindings: vec![],
             children: vec![],
             locked: false,

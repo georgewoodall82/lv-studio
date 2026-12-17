@@ -212,6 +212,25 @@ lv_subject_set_int(ui_var_target_temp, 23); /* variables drive bound widgets (LV
 * **MicroPython and ESPHome:** *Project ▸ Export settings ▸ Export as* (or `lv-studio export --language micropython|esphome`) writes the same UI as Python for lv_micropython or as an ESPHome package instead of C. The generated code is run against real lv_micropython and a real ESPHome build in the tests; what maps and what does not is in [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md).
 * `ui_events.c` is created once and then belongs to you: put the bodies of your `Call C function` actions there. Prefer your own files (or a `main.cpp`)? Turn off *Event stubs* in Project settings; the prototypes stay in `ui_events.h`.
 
+## Toggle a Home Assistant switch from a touchscreen button
+
+1. Choose *Project ▸ Export settings ▸ Export as ▸ ESPHome*. Select the **Button** in the outline
+   (its child label has separate interactions). Give it a unique name such as `desk_lamp`.
+2. Open **Interactions** and tick **Expose tap to Home Assistant**. Export and upload the updated
+   firmware using your working panel configuration. The panel needs networking, the ESPHome native
+   API (`api:`) and the [ESPHome integration](https://www.home-assistant.io/integrations/esphome/).
+   LV Studio regenerates `ui.yaml` and leaves an existing `device.yaml` alone.
+3. In Home Assistant, find **desk_lamp tap** under the panel. Tap twice and check that the
+   [event entity](https://www.home-assistant.io/integrations/event/) timestamp updates each time.
+4. Create an automation with the **Event received** entity trigger, select **desk_lamp tap** and
+   event type **tap**, then choose **Switch: Toggle** and select your switch. Save and try it.
+   On older versions use a state trigger on the entity's timestamp, excluding transitions from
+   or to `unknown` and `unavailable`. The event type stays the same on consecutive taps.
+
+The switch target lives in Home Assistant, so you can change it without reflashing. The button
+still runs its local click actions. This sends taps only and does not mirror switch state. If
+you already toggle the switch with a press sensor, disable that automation to avoid double toggles.
+
 ## AI agents (MCP)
 
 Start the editor and connect any MCP client to `http://127.0.0.1:7421/mcp`:

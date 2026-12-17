@@ -99,6 +99,7 @@ How things map:
 | style properties and parts × states | the same names; `indicator:`, `knob:`, `pressed:`, `checked:` … blocks |
 | shared styles | `style_definitions:` (applied to the main part only) |
 | theme (dark, primary and secondary colour) | `theme:` and per widget colours: ESPHome sets the default theme up with its own colours |
+| Button ▸ Interactions ▸ Expose tap to Home Assistant | A template event named `<widget name> tap` and an `event.trigger` action on click. See the [switch example](../README.md#toggle-a-home-assistant-switch-from-a-touchscreen-button). |
 | events and actions | `on_click:`, `on_press:`, … with ESPHome actions; what has none (animations, toggles) is a C++ lambda using `ui_helpers.h` |
 | variables | `globals:`; changing one runs its `script:`, which updates every bound widget; bound widgets write back through `on_change` |
 

@@ -1565,6 +1565,28 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
         }
     }
 
+    // Append to existing click actions. widget_yaml groups them under one on_click.
+    let mut tap_events = vec![];
+    for widget in prog.screens.iter().flat_map(|sc| &sc.widgets) {
+        if !widget.esphome_tap || widget.kind != "button" {
+            continue;
+        }
+        let Some(&n) = g.by_var.get(&widget.var) else { continue };
+        let mut id = format!("lvs_tap_{}", widget.var);
+        while g.by_var.contains_key(&id) {
+            id.insert(0, '_');
+        }
+        tap_events.push(m(vec![
+            ("platform", Y::P("template".into())),
+            ("id", Y::P(id.clone())),
+            ("name", Y::S(format!("{} tap", widget.name))),
+            ("device_class", Y::P("button".into())),
+            ("event_types", Y::L(vec![Y::P("tap".into())])),
+        ]));
+        let action = m(vec![("event.trigger", m(vec![("id", Y::P(id)), ("event_type", Y::P("tap".into()))]))]);
+        g.nodes[n].events.push(("on_click".into(), vec![action]));
+    }
+
     // ---- shared styles ----------------------------------------------------------------------
     let mut style_defs: Vec<Y> = vec![];
     for st in &prog.styles {
@@ -1626,6 +1648,10 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
 
     // ---- top level pieces ------------------------------------------------------------------
     let mut top: Vec<(String, Y)> = vec![];
+
+    if !tap_events.is_empty() {
+        top.push(("event".into(), Y::L(tap_events)));
+    }
 
     // variables
     if !prog.subjects.is_empty() {
