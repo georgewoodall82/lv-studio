@@ -1,3 +1,4 @@
-## LV Studio 0.4.4
+## LV Studio 0.4.5
 
-- Fixed ESPHome builds failing with "'lv_arc_class' was not declared in this scope" (and the same for slider and bar). `ui_helpers.h` now only touches the widgets ESPHome has switched on, so a UI with animations or toggles but no arc, slider or bar compiles.
+- Expose ESPHome button taps as Home Assistant events and use them to trigger automations.
+- Link string and integer variables to Home Assistant entity states or attributes. Links are read-only by default. For integer variables, enable writing to adjust an `input_number` value or a climate target temperature from the display.
