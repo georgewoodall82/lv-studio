@@ -27,6 +27,13 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     if p.screens.is_empty() {
         push(Level::Error, "The project has no screens".into(), None);
     }
+    if p.export.language == "esphome" {
+        for v in &p.variables {
+            if let Some(problem) = v.home_assistant.as_ref().and_then(|h| h.problem(&v.kind)) {
+                push(Level::Error, format!("Home Assistant · {}: {problem}", v.name), None);
+            }
+        }
+    }
     let mut seen: HashSet<String> = HashSet::new();
     let (dw, dh) = (p.display.width as i32, p.display.height as i32);
 

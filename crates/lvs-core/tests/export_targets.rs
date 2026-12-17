@@ -592,14 +592,120 @@ fn esphome_packages_validate() {
     let mut panel = templates::thermostat();
     let id = panel.find_by_name("btn_plus").unwrap().id;
     panel.find_mut(id).unwrap().esphome_tap = true;
-    for (name, p) in examples().into_iter().chain([("button-tap".into(), panel)]) {
+    let mut thermostat = templates::thermostat();
+    templates::connect_thermostat(&mut thermostat, "climate.study").unwrap();
+    for (name, p) in examples().into_iter().chain([
+        ("button-tap".into(), panel),
+        ("custom-panel".into(), custom_panel()),
+        ("linked-thermostat".into(), thermostat),
+    ]) {
         let p = with_language(p, "esphome", "9.6");
         let (files, _) = generate(&p, None).unwrap();
         let dir = work.join(&name);
         write_files(&files, &dir).unwrap();
-        let out = Command::new("esphome").current_dir(&dir).args(["config", "preview.yaml"]).output().expect("run esphome");
-        let log = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-        assert!(out.status.success() && log.contains("Configuration is valid"), "{name}: esphome rejected the package:\n{}", log.lines().rev().take(40).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+        // Also validate the live package with the same SDL host hardware fixture.
+        let mut configs = vec!["preview.yaml"];
+        if files.iter().any(|f| f.path == "preview-ui.yaml") {
+            let live = text(&files, "preview.yaml").replace("!include preview-ui.yaml", "!include ui.yaml");
+            std::fs::write(dir.join("live.yaml"), live).unwrap();
+            configs.push("live.yaml");
+        }
+        for config in configs {
+            let out = Command::new("esphome").current_dir(&dir).args(["config", config]).output().expect("run esphome");
+            let log = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success() && log.contains("Configuration is valid"), "{name}: esphome rejected the package:\n{}", log.lines().rev().take(40).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+        }
     }
     let _ = std::fs::remove_dir_all(work);
+}
+
+fn custom_panel() -> Project {
+    let mut p = templates::blank("Panel", 480, 320);
+    p.export.set_language("esphome");
+    ops::add_variable(&mut p, "room", "string", serde_json::json!("waiting")).unwrap();
+    ops::add_variable(&mut p, "level", "int", serde_json::json!(0)).unwrap();
+    p.variables[0].home_assistant = Some(HomeAssistant { entity: "sensor.deck_temperature".into(), ..Default::default() });
+    p.variables[1].home_assistant = Some(HomeAssistant { entity: "input_number.brightness".into(), write: true, ..Default::default() });
+    let root = p.screens[0].id;
+    for (kind, name) in [("label", "room"), ("label", "level"), ("slider", "level"), ("spinbox", "level")] {
+        let id = ops::add_widget(&mut p, root, kind, None).unwrap();
+        p.find_mut(id).unwrap().bindings.push(Binding {
+            prop: if kind == "label" { "text" } else { "value" }.into(),
+            variable: name.into(),
+            format: String::new(),
+            value: 0,
+        });
+    }
+    p
+}
+
+#[test]
+fn home_assistant_is_shared_and_only_local_edits_write() {
+    let p = Project::from_json(&custom_panel().to_json()).unwrap();
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ui = text(&files, "ui.yaml");
+    assert_eq!(ui.matches("platform: homeassistant").count(), 2);
+    assert_eq!(ui.matches("action: input_number.set_value").count(), 1);
+    assert_eq!(ui.matches("script.execute: ui_send_level").count(), 2);
+    let (sync, widgets) = ui.split_once("\nlvgl:").unwrap();
+    assert!(!sync.contains("script.execute: ui_send_"));
+    assert!(sync.contains("mode: restart") && sync.contains("delay: 450ms"));
+    assert!(sync.contains("std::isfinite") && sync.contains("unavailable"));
+    assert!(sync.contains("on_client_disconnected") && sync.contains("script.stop: ui_send_level"));
+    assert!(sync.contains("state_subscription_only: true") && sync.contains("text: \"--\""));
+    assert!(widgets.contains("lv_spinbox_get_value") && widgets.contains("lv_slider_get_value"));
+    assert!(widgets.contains("!id(ui_update_level).is_running()"));
+    assert!(text(&files, "preview.yaml").contains("!include preview-ui.yaml"));
+    assert!(!text(&files, "preview-ui.yaml").contains("homeassistant"));
+    assert!(!text(&files, "preview-ui.yaml").contains("api:"));
+    let mut local = p.clone();
+    for v in &mut local.variables {
+        v.home_assistant = None;
+    }
+    let dir = scratch("panel-reexport");
+    write_files(&files, &dir).unwrap();
+    std::fs::write(dir.join("device.yaml"), "# panel settings").unwrap();
+    let (plain, _) = generate(&local, None).unwrap();
+    write_files(&plain, &dir).unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("device.yaml")).unwrap(), "# panel settings");
+    assert_eq!(std::fs::read_to_string(dir.join("ui.yaml")).unwrap(), text(&files, "preview-ui.yaml"));
+    std::fs::remove_dir_all(dir).unwrap();
+    for lang in ["c", "micropython", "circuitpython"] {
+        let export = |q| generate(&with_language(q, lang, "9.6"), None).unwrap().0;
+        let linked = export(p.clone());
+        let unlinked = export(local.clone());
+        assert_eq!(linked.len(), unlinked.len());
+        for (a, b) in linked.iter().zip(&unlinked) {
+            assert_eq!(a.path, b.path);
+            assert_eq!(a.content, b.content);
+        }
+    }
+}
+
+#[test]
+fn home_assistant_validates_before_writing_and_defaults_to_read_only() {
+    let mut p = custom_panel();
+    let h: HomeAssistant = serde_json::from_str(r#"{"entity":"sensor.room"}"#).unwrap();
+    assert!(!h.write);
+    p.variables[1].home_assistant = Some(h);
+    let (files, _) = generate(&p, None).unwrap();
+    assert!(!text(&files, "ui.yaml").contains("homeassistant.action"));
+    for (entity, attribute, write) in [
+        ("bad id", "", false), ("sensor.room", "not a key", false),
+        ("sensor.room", "", true), ("climate.room", "current_temperature", true),
+        ("input_number.test", "min", true),
+    ] {
+        p.variables[1].home_assistant = Some(HomeAssistant { entity: entity.into(), attribute: attribute.into(), write });
+        assert!(generate(&p, None).is_err());
+        assert!(validate::validate(&p).iter().any(|i| i.level == validate::Level::Error));
+    }
+    let mut t = templates::thermostat();
+    assert!(templates::connect_thermostat(&mut t, "climate.office").is_ok());
+    assert!(templates::connect_thermostat(&mut t, "climate.other").is_err());
+    let (files, _) = generate(&with_language(t, "esphome", "9.6"), None).unwrap();
+    let ui = text(&files, "ui.yaml");
+    assert!(ui.contains("attribute: \"temperature\"") && ui.contains("attribute: \"hvac_action\""));
+    assert_eq!(ui.matches("action: climate.set_temperature").count(), 1);
+    assert_eq!(ui.matches("script.execute: ui_send_target_temp").count(), 3);
 }

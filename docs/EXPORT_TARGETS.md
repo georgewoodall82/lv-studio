@@ -75,6 +75,13 @@ writes one. With *Example main* on, the export also writes a `code.py` that star
 
 ## ESPHome
 
+See [Connect a display to Home Assistant](../README.md#connect-a-display-to-home-assistant)
+for the custom panel and thermostat walkthroughs. For linked projects, `ui.yaml` imports
+each variable once using internal Home Assistant sensors. Incoming values run only the
+widget refresh script. Local edits can also schedule an opted-in write. The generated
+`preview.yaml` uses a separate `preview-ui.yaml` package with local variables and no
+Home Assistant connection. The editor simulator also uses the project's starting values.
+
 ```bash
 lv-studio export project.lvstudio -o esphome/ --language esphome
 cd esphome

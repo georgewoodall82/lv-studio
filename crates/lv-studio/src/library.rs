@@ -411,6 +411,73 @@ pub fn delete_style(cx: &mut Cx, name: &str) {
 
 // ---------------------------------------------------------------------------------------------
 
+/// Shared by Data and the inspector so editing either changes the same subscription.
+pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
+    ui.push_id(("ha", v.id), |ui| {
+        let mut enabled = v.home_assistant.is_some();
+        if ui.checkbox(&mut enabled, "Link to Home Assistant").changed() {
+            v.home_assistant = enabled.then(HomeAssistant::default);
+        }
+        let Some(h) = &mut v.home_assistant else { return };
+        let hint = |ui: &mut Ui, s: &str| fields::hint(ui, theme::muted(ui, s).size(11.0));
+        hint(ui, "Shared by all widgets using this variable. Enables the ESPHome API. Configure encryption on the panel.");
+        ui.label("Entity ID");
+        let example = if v.kind == "int" { "input_number.brightness" } else { "sensor.living_room" };
+        if ui.add(egui::TextEdit::singleline(&mut h.entity).desired_width(f32::INFINITY).hint_text(example)).changed() {
+            h.entity = h.entity.trim().to_owned();
+            h.write = false;
+        }
+        ui.label("Attribute (optional)");
+        if ui.add(egui::TextEdit::singleline(&mut h.attribute).desired_width(f32::INFINITY).hint_text("Blank reads the state")).changed() {
+            h.write = false;
+        }
+        if h.entity.starts_with("climate.") {
+            ui.horizontal_wrapped(|ui| {
+                for (attr, title) in [("temperature", "Setpoint"), ("current_temperature", "Room"), ("hvac_action", "Status")] {
+                    if ui.small_button(title).on_hover_text(attr).clicked() {
+                        h.attribute = attr.into();
+                        h.write = false;
+                    }
+                }
+            });
+        }
+        if v.kind == "int" && (h.write_action().is_some() || h.write) {
+            ui.checkbox(&mut h.write, "Send changes to Home Assistant");
+            if h.write {
+                hint(ui, "Allow the panel to perform actions in Home Assistant. Edits are sent after a short pause.");
+            }
+        } else if v.kind == "int" {
+            hint(ui, "Read only. To send edits, use an input_number state or climate setpoint.");
+        }
+        if let Some(problem) = h.problem(&v.kind) {
+            fields::warn_label(ui, problem);
+        } else if v.kind == "int" {
+            hint(ui, "Rounded to whole numbers. Match the control range to the entity. Use String for exact label text.");
+        }
+    });
+}
+
+fn thermostat_preset(ui: &mut Ui, cx: &mut Cx) {
+    let p = &cx.s.project;
+    if !p.variable("target_temp").is_some_and(|v| v.kind == "int" && v.home_assistant.is_none())
+        || !p.variable("status").is_some_and(|v| v.kind == "string" && v.home_assistant.is_none()) {
+        return;
+    }
+    ui.collapsing("Connect thermostat", |ui| {
+        fields::hint(ui, theme::muted(ui, "Read status and send whole-degree setpoint changes. Allow this panel to perform actions in Home Assistant.").size(11.0));
+        let id = ui.id().with("climate");
+        let mut entity = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
+        ui.add(egui::TextEdit::singleline(&mut entity).hint_text("climate.living_room").desired_width(f32::INFINITY));
+        if ui.button("Link setpoint and status").clicked() {
+            match lvs_core::templates::connect_thermostat(&mut cx.s.project, entity.trim()) {
+                Ok(()) => cx.toast("Linked target_temp and status"),
+                Err(_) => cx.toast_err("Enter a climate entity ID, for example climate.living_room"),
+            }
+        }
+        ui.data_mut(|d| d.insert_temp(id, entity));
+    });
+}
+
 fn data_tab(ui: &mut Ui, cx: &mut Cx) {
     let refs = Refs::from_project(&cx.s.project);
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("data-scroll").show(ui, |ui| {
@@ -428,6 +495,10 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
             }
         }
         if open {
+            let esphome = cx.s.project.export.language == "esphome";
+            if esphome {
+                thermostat_preset(ui, cx);
+            }
             if cx.s.project.variables.is_empty() {
                 ui.add_space(6.0);
                 crate::fields::hint(ui, theme::faint(ui, "Variables hold state (LVGL subjects) that widgets can bind to.").size(11.0));
@@ -451,6 +522,9 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                     });
                     if kind != v.kind {
                         v.kind = kind.clone();
+                        if let Some(h) = &mut v.home_assistant {
+                            h.write = false;
+                        }
                         v.value = if kind == "int" { json!(0) } else { json!("") };
                     }
                     if v.kind == "int" {
@@ -468,6 +542,10 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                         remove = Some(i);
                     }
                 });
+                if esphome {
+                    home_assistant_editor(ui, &mut cx.s.project.variables[i]);
+                    ui.separator();
+                }
             }
             if let Some((i, new)) = rename {
                 let old = cx.s.project.variables[i].name.clone();

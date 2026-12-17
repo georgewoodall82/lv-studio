@@ -1128,6 +1128,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     }
 
     // bindings ------------------------------------------------------------------------------
+    let esphome = cx.s.project.export.language == "esphome";
     let mut add_b = false;
     let open = theme::section_header(ui, "sec-bind", "Data bindings", true, |ui| {
         add_b = theme::icon_button(ui, icons::LINK, "Bind to a variable", false).clicked();
@@ -1135,11 +1136,12 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     if add_b {
         let prop = match w.kind.as_str() {
             "label" => "text",
+            "spinbox" if esphome => "value",
             "arc" | "slider" | "roller" | "dropdown" => "value",
             _ => "checked",
         };
         if !w.bindings.iter().any(|b| b.prop == prop) {
-            let var = match refs.variables.first() {
+            let var = match refs.variables.iter().find(|(_, kind)| !esphome || prop == "text" || kind == "int") {
                 Some((v, _)) => Some(v.clone()),
                 None => {
                     // nothing to bind to yet: make a starter variable instead of sending the user away
@@ -1164,6 +1166,31 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         }
     }
     if open {
+        if esphome && matches!(w.kind.as_str(), "label" | "slider" | "arc" | "spinbox") {
+            let label = w.kind == "label";
+            let prop = if label { "text" } else { "value" };
+            if !w.bindings.iter().any(|b| b.prop == prop) {
+                if ui.button("Link new Home Assistant variable").clicked() {
+                    let base = ops::sanitize_name(&format!("{}_value", w.name));
+                    let mut name = base.clone();
+                    let mut n = 2;
+                    while cx.s.project.variable(&name).is_some() {
+                        name = format!("{base}_{n}");
+                        n += 1;
+                    }
+                    let kind = if label { "string" } else { "int" };
+                    let initial = if label { json!("--") } else { w.props.get("value").cloned().unwrap_or(json!(0)) };
+                    match ops::add_variable(&mut cx.s.project, &name, kind, initial) {
+                        Ok(_) => {
+                            cx.s.project.variables.last_mut().unwrap().home_assistant = Some(HomeAssistant::default());
+                            w.bindings.push(Binding { prop: prop.into(), variable: name, format: String::new(), value: 0 });
+                        }
+                        Err(e) => cx.toast_err(e),
+                    }
+                }
+                fields::hint(ui, theme::faint(ui, "To reuse a variable, click the link icon above.").size(11.0));
+            }
+        }
         if w.bindings.is_empty() {
             crate::fields::hint(ui, theme::faint(ui, "Keep a property in sync with a variable, e.g. a label that always shows the current temperature.").size(11.0));
         }
@@ -1190,10 +1217,15 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                             remove = Some(i);
                         }
                     });
-                    let names: Vec<String> = refs.variables.iter().map(|(n, _)| n.clone()).collect();
+                    let names: Vec<String> = refs.variables.iter()
+                        .filter(|(_, k)| !esphome || b.prop == "text" || k == "int")
+                        .map(|(n, _)| n.clone()).collect();
                     let old_var = b.variable.clone();
                     fields::row(ui, "Variable", |ui| fields::name_combo(ui, ("bvar", id, i), &names, &mut b.variable, false));
                     let (vkind, vval) = vars.get(&b.variable).cloned().unwrap_or(("int".into(), json!(0)));
+                    if esphome && b.prop != "text" && vkind == "string" {
+                        fields::warn_label(ui, "Choose an Integer variable for this control.");
+                    }
                     if b.variable != old_var && b.prop == "text" {
                         // keep the user's wording, only switch %d <-> %s
                         let tpl = ops::format_to_template(&b.format);
@@ -1201,6 +1233,11 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                     }
                     let kind_label = if vkind == "string" { "Text variable" } else { "Number variable" };
                     ui.label(theme::faint(ui, format!("{kind_label}, starts as {}", ops::preview_template("{value}", &vval))).size(10.5));
+                    if esphome {
+                        if let Some(v) = cx.s.project.variables.iter_mut().find(|v| v.name == b.variable) {
+                            ui.push_id(i, |ui| crate::library::home_assistant_editor(ui, v));
+                        }
+                    }
                     match b.prop.as_str() {
                         "text" => {
                             let mut tpl = if b.format.is_empty() { "{value}".to_string() } else { ops::format_to_template(&b.format) };
@@ -1229,6 +1266,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         "hidden_if_eq" => {
                             fields::row(ui, "Hidden when =", |ui| fields::int_edit(ui, &mut b.value, -100000, 100000));
                         }
+                        "value" if esphome && kind == "spinbox" => {}
                         "value" if !matches!(kind.as_str(), "arc" | "slider" | "roller" | "dropdown") => {
                             fields::warn_label(ui, "Value binding works on arc, slider, roller and dropdown");
                         }

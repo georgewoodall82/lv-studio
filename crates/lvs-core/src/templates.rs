@@ -52,6 +52,27 @@ pub fn apply_device(p: &mut Project, d: &DevicePreset) {
     }
 }
 
+/// Connect the two existing thermostat variables using ordinary bindings.
+pub fn connect_thermostat(p: &mut Project, entity: &str) -> Result<(), String> {
+    let target = HomeAssistant { entity: entity.into(), attribute: "temperature".into(), write: true };
+    if let Some(problem) = target.problem("int") {
+        return Err(problem.into());
+    }
+    for (name, kind) in [("target_temp", "int"), ("status", "string")] {
+        if !p.variable(name).is_some_and(|v| v.kind == kind && v.home_assistant.is_none()) {
+            return Err(format!("The preset needs an unlinked {kind} variable named {name}."));
+        }
+    }
+    for v in &mut p.variables {
+        match v.name.as_str() {
+            "target_temp" => v.home_assistant = Some(target.clone()),
+            "status" => v.home_assistant = Some(HomeAssistant { entity: entity.into(), attribute: "hvac_action".into(), write: false }),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 pub fn blank(name: &str, width: u32, height: u32) -> Project {
     let mut p = Project::new(name, width, height);
     ops::add_screen(&mut p, Some("home")).unwrap();

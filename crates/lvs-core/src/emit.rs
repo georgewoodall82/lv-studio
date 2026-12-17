@@ -604,6 +604,7 @@ impl<'a> Ctx<'a> {
                 }
                 ("value", "arc") => out.push(call("lv_arc_bind_value", vec![o(), vref])),
                 ("value", "slider") => out.push(call("lv_slider_bind_value", vec![o(), vref])),
+                ("value", "spinbox") if self.p.export.language == "esphome" => out.push(call("lv_spinbox_bind_value", vec![o(), vref])),
                 ("value", "roller") => out.push(call("lv_roller_bind_value", vec![o(), vref])),
                 ("value", "dropdown") => out.push(call("lv_dropdown_bind_value", vec![o(), vref])),
                 ("checked", _) => out.push(call("lv_obj_bind_checked", vec![o(), vref])),

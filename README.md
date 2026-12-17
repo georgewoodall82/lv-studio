@@ -212,6 +212,62 @@ lv_subject_set_int(ui_var_target_temp, 23); /* variables drive bound widgets (LV
 * **MicroPython and ESPHome:** *Project ▸ Export settings ▸ Export as* (or `lv-studio export --language micropython|esphome`) writes the same UI as Python for lv_micropython or as an ESPHome package instead of C. The generated code is run against real lv_micropython and a real ESPHome build in the tests; what maps and what does not is in [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md).
 * `ui_events.c` is created once and then belongs to you: put the bodies of your `Call C function` actions there. Prefer your own files (or a `main.cpp`)? Turn off *Event stubs* in Project settings; the prototypes stay in `ui_events.h`.
 
+## Connect a display to Home Assistant
+
+Choose **Project ▸ Export settings ▸ Export as ▸ ESPHome**. The editor and the exported
+`preview.yaml` use local values, so trying a control in preview cannot change your home.
+The display uses the same design with live values from Home Assistant.
+
+### Start with a blank panel
+
+1. Add a **Label**. In **Interactions ▸ Data bindings**, click **Link new Home Assistant variable**.
+   Paste an entity ID such as `sensor.deck_temperature`. Leave **Attribute** empty to read
+   the state. Set **Text** to `Outside: {value} °C` if the sensor reports Celsius.
+   The shortcut creates a String so readings like 18.5 keep their decimals.
+2. Add a **Slider**. Use the same shortcut, enter `input_number.brightness` and tick
+   **Send changes to Home Assistant**. Set the slider minimum and maximum in Design to match
+   the helper. Number controls use whole units, so choose a helper with step 1.
+3. To show the slider's value beside it, add another label. Click the **link icon** in
+   Data bindings and pick the slider's variable from **Variable**. Set **Text** to
+   `Brightness: {value}%`. The two widgets now share one subscription.
+4. Export, install the updated firmware and try changing the helper in Home Assistant.
+   The slider and label should follow. Move the slider and check the helper after you pause.
+
+Use **Data ▸ Variables ▸ Link to Home Assistant** to connect existing variables. Editing
+a link affects all its widgets. **Integer** rounds incoming numbers to the nearest whole
+unit. **String** displays text or a number exactly as received. To read an attribute,
+enter its key, for example `current_temperature` on `climate.study`. Links start read-only.
+You can enable writes for an Integer reading an `input_number` state or a `climate` entity's
+`temperature` attribute. Slider, arc and spinbox value bindings and **Set variable** or
+**Increment variable** actions can all edit the same number.
+
+### Try the thermostat
+
+Open the thermostat example. Under **Data ▸ Variables ▸ Connect thermostat**, enter
+`climate.study` (replace it with your entity) and click **Link setpoint and status**.
+This connects `target_temp` to `temperature` with writes enabled, and `status` to
+`hvac_action`. The arc and +/− buttons set the same target. Use a single-setpoint
+thermostat and match its units and range. The example uses 10–30 and whole steps.
+If your thermostat lacks `hvac_action`, clear **Attribute** on `status` to show its mode instead.
+
+### Set up the panel once
+
+- Keep your working board, display, touch and network configuration in `device.yaml`.
+  Use the generated `ui.yaml` package. On a new panel the device file is a starting point
+  and needs hardware setup. Re-export leaves an existing `device.yaml` untouched.
+- Linked variables enable the [ESPHome native API](https://esphome.io/components/api/) in the
+  package. Configure API encryption in the device file before installation. Add the panel
+  through the [ESPHome integration](https://www.home-assistant.io/integrations/esphome/).
+- For writes, open **Settings ▸ Devices & services ▸ ESPHome**, configure this panel and enable
+  **Allow the device to perform Home Assistant actions**. Only grant this to a trusted panel.
+  Reads and tap events do not require this permission.
+- Labels show `--` until a valid reading arrives, on an invalid reading, or after the last
+  subscribed API client disconnects. Controls may still show their previous position.
+  No offline edits are queued. A new reading cancels a pending edit. Writes wait for
+  450 ms without another edit and use `input_number.set_value` or `climate.set_temperature`.
+  The display updates locally first. Check Home Assistant for confirmation if the action
+  is denied, the number is outside the allowed range or an attribute stops updating.
+
 ## Toggle a Home Assistant switch from a touchscreen button
 
 1. Choose *Project ▸ Export settings ▸ Export as ▸ ESPHome*. Select the **Button** in the outline

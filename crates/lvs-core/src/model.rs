@@ -622,6 +622,47 @@ pub struct Variable {
     pub kind: String,
     #[serde(default)]
     pub value: Value,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_assistant: Option<HomeAssistant>,
+}
+
+/// A subscription shared by all bindings to a variable. The domain determines
+/// the only action we can send, and writing always requires explicit opt-in.
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct HomeAssistant {
+    pub entity: String,
+    #[serde(default)]
+    pub attribute: String,
+    #[serde(default)]
+    pub write: bool,
+}
+
+impl HomeAssistant {
+    pub fn write_action(&self) -> Option<(&'static str, &'static str)> {
+        match (self.entity.split_once('.')?.0, self.attribute.as_str()) {
+            ("input_number", "") => Some(("input_number.set_value", "value")),
+            ("climate", "temperature") => Some(("climate.set_temperature", "temperature")),
+            _ => None,
+        }
+    }
+
+    pub fn problem(&self, kind: &str) -> Option<&'static str> {
+        let slug = |s: &str| !s.is_empty() && !s.starts_with('_') && !s.ends_with('_') && !s.contains("__")
+            && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if !self.entity.split_once('.').is_some_and(|(domain, name)| slug(domain) && slug(name)) {
+            return Some("Paste an entity ID like sensor.living_room, without spaces.");
+        }
+        if !self.attribute.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            return Some("Use an attribute key like current_temperature or leave it blank.");
+        }
+        if !matches!(kind, "int" | "string") {
+            return Some("Choose an Integer or String variable.");
+        }
+        if self.write && (kind != "int" || self.write_action().is_none()) {
+            return Some("To send changes, use an Integer with input_number state or climate temperature.");
+        }
+        None
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

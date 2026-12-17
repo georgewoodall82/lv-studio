@@ -66,5 +66,12 @@ Radius `32767` means `LV_RADIUS_CIRCLE`.
 A button may set `"esphome_tap": true` alongside `events`. It defaults to false and is omitted
 when off. Only ESPHome exports publish the button's clicks as a named event entity.
 
+An optional `home_assistant` object on a variable applies only to ESPHome. For example,
+`"home_assistant": {"entity":"climate.study","attribute":"temperature","write":true}`.
+Omit the object for a local variable. The default attribute is empty (entity state) and
+`write` defaults to false. String and Integer variables can read states and attributes.
+Only Integer variables linked to an input_number state or climate temperature allow writes.
+Widget bindings still refer to the variable by name.
+
 The complete catalog — widget types, properties, style properties, enums, events and actions — is machine readable:
 `lv-studio mcp` → `get_catalog`, or the `lvstudio://catalog` resource.

@@ -498,6 +498,8 @@ Generate the code for the project: LVGL 9 C by default, MicroPython (lv_micropyt
 
 ESPHome exports include any button taps enabled in the editor under **Interactions**.
 This option is saved on the widget and is independent of the MCP event action list.
+Exports also honor links configured in **Data ▸ Variables ▸ Link to Home Assistant**.
+The editor saves the connection on the variable. Use ordinary widget bindings to share it.
 
 Write the generated code (C, MicroPython, CircuitPython or ESPHome YAML, see set_export `language`) to a directory on disk.
 

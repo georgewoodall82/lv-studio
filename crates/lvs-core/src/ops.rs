@@ -684,7 +684,7 @@ pub fn add_variable(p: &mut Project, name: &str, kind: &str, value: Value) -> Re
         ("string", v) => json!(v.as_str().ok_or("string variable needs a string")?),
         _ => unreachable!(),
     };
-    p.variables.push(Variable { id, name, kind: kind.into(), value });
+    p.variables.push(Variable { id, name, kind: kind.into(), value, home_assistant: None });
     Ok(id)
 }
 

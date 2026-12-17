@@ -249,6 +249,7 @@ enum Bind {
 
 struct Gen<'a> {
     prog: &'a Program,
+    links: BTreeMap<&'a str, &'a HomeAssistant>,
     nodes: Vec<W>,
     by_var: BTreeMap<String, usize>,
     warnings: Vec<String>,
@@ -851,13 +852,14 @@ impl<'a> Gen<'a> {
                 let name = self.nodes[n].name.clone();
                 self.warn(format!("the start tab / tile of `{name}` cannot be set by ESPHome's configuration, the first one is shown"));
             }
-            "lv_label_bind_text" | "lv_arc_bind_value" | "lv_slider_bind_value" | "lv_roller_bind_value" | "lv_dropdown_bind_value" | "lv_obj_bind_checked" | "lv_obj_bind_flag_if_eq" => {
+            "lv_label_bind_text" | "lv_arc_bind_value" | "lv_slider_bind_value" | "lv_spinbox_bind_value" | "lv_roller_bind_value" | "lv_dropdown_bind_value" | "lv_obj_bind_checked" | "lv_obj_bind_flag_if_eq" => {
                 let Some(Arg::Var(vn)) = a.get(1) else { return };
                 let var = self.nodes[n].var.clone();
                 let b = match f {
                     "lv_label_bind_text" => Bind::Text(arg_s(2)),
                     "lv_arc_bind_value" => Bind::Value("arc"),
                     "lv_slider_bind_value" => Bind::Value("slider"),
+                    "lv_spinbox_bind_value" => Bind::Value("spinbox"),
                     "lv_roller_bind_value" => Bind::Value("roller"),
                     "lv_dropdown_bind_value" => Bind::Value("dropdown"),
                     "lv_obj_bind_checked" => Bind::Checked,
@@ -872,6 +874,9 @@ impl<'a> Gen<'a> {
         }
     }
 }
+
+mod home_assistant;
+use home_assistant::{branch, test};
 
 /// The `lambda:` action running a C++ statement.
 fn act(code: String) -> Y {
@@ -1013,10 +1018,7 @@ impl<'a> Gen<'a> {
                             ("lv_subject_set_string", Some(Arg::Str(s))) => format!("id({g}) = {};", crate::codegen::c_string(s)),
                             _ => continue,
                         };
-                        out.push(act(code));
-                        if self.binds.contains_key(vn) {
-                            out.push(m(vec![("script.execute", Y::P(format!("{}_update_{}", self.prog.prefix, vn)))]));
-                        }
+                        out.extend(self.local_edit(vn, code));
                     }
                 }
                 "ui_state_toggle" | "ui_flex_baseline" | "ui_anim_start" => {
@@ -1270,6 +1272,15 @@ impl<'a> Gen<'a> {
                 let read = match &b {
                     Bind::Value("arc") => Some(format!("id({g}) = lv_arc_get_value(ui_obj(id({id})));")),
                     Bind::Value("slider") => Some(format!("id({g}) = lv_slider_get_value(ui_obj(id({id})));")),
+                    Bind::Value("spinbox") => {
+                        // ESPHome scales spinbox values by 10^decimal_places.
+                        let decimals = self.nodes[idx].cfg.iter().find_map(|(key, v)| match v {
+                            Y::P(s) if key == "decimal_places" => s.parse::<u32>().ok(),
+                            _ => None,
+                        }).unwrap_or(0);
+                        let scale = 10_u64.pow(decimals.min(10));
+                        Some(format!("id({g}) = lroundf(lv_spinbox_get_value(ui_obj(id({id}))) / {scale}.0f);"))
+                    }
                     Bind::Value("roller") => Some(format!("id({g}) = lv_roller_get_selected(ui_obj(id({id})));")),
                     Bind::Value(_) => Some(format!("id({g}) = lv_dropdown_get_selected(ui_obj(id({id})));")),
                     Bind::Checked => Some(format!("id({g}) = lv_obj_has_state(ui_obj(id({id})), LV_STATE_CHECKED) ? 1 : 0;")),
@@ -1278,8 +1289,7 @@ impl<'a> Gen<'a> {
                 if let Some(code) = read {
                     self.has_lambda_helpers = true;
                     let acts = by_trigger.entry("on_change".into()).or_default();
-                    acts.insert(0, act(code));
-                    acts.insert(1, m(vec![("script.execute", Y::P(format!("{}_update_{}", self.prog.prefix, vn)))]));
+                    acts.splice(0..0, self.local_edit(&vn, code));
                 }
             }
         }
@@ -1494,10 +1504,32 @@ fn slug(s: &str) -> String {
 }
 
 pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
+    for v in &p.variables {
+        if let Some(problem) = v.home_assistant.as_ref().and_then(|h| h.problem(&v.kind)) {
+            return Err(format!("Home Assistant · {}: {problem}", v.name));
+        }
+    }
+    let (mut files, warnings) = package(p, project_dir)?;
+    if p.variables.iter().any(|v| v.home_assistant.is_some()) {
+        // The host preview must never send actions to a real home or open an API port.
+        let mut local = p.clone();
+        for v in &mut local.variables {
+            v.home_assistant = None;
+        }
+        let (offline, _) = package(&local, project_dir)?;
+        let mut ui = offline.into_iter().find(|f| f.path == "ui.yaml").unwrap();
+        ui.path = "preview-ui.yaml".into();
+        files.push(ui);
+    }
+    Ok((files, warnings))
+}
+
+fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
     let prog = build_program(p);
     let mut files: Vec<GeneratedFile> = vec![];
     let mut g = Gen {
         prog: &prog,
+        links: p.variables.iter().filter_map(|v| v.home_assistant.as_ref().map(|h| (v.name.as_str(), h))).collect(),
         nodes: vec![],
         by_var: BTreeMap::new(),
         warnings: prog.warnings.clone(),
@@ -1537,6 +1569,12 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
         }
         if g.nodes.len() > before {
             pages.push(before);
+        }
+    }
+
+    for (&name, _) in &g.links {
+        if g.var_kind(name) == "string" && g.binds.get(name).is_some_and(|uses| uses.iter().any(|(_, b)| !matches!(b, Bind::Text(_)))) {
+            return Err(format!("Home Assistant · {name}: use an Integer variable for controls. Strings bind to label text."));
         }
     }
 
@@ -1654,8 +1692,10 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
     }
 
     // variables
+    let mut scripts = vec![];
     if !prog.subjects.is_empty() {
         let mut gl = vec![];
+        g.home_assistant(&mut top, &mut gl, &mut scripts);
         for s in &prog.subjects {
             let string = s.kind == "string";
             let init = if string { crate::codegen::c_string(s.init.as_str().unwrap_or("")) } else { s.init.as_i64().unwrap_or(0).to_string() };
@@ -1670,7 +1710,6 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
     }
 
     // scripts that refresh the widgets bound to a variable
-    let mut scripts: Vec<Y> = vec![];
     let mut boot_scripts: Vec<Y> = vec![];
     for (vn, bs) in g.binds.clone() {
         let gid = g.global_id(&vn);
@@ -1685,13 +1724,26 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
             let val = if string { format!("id({gid}).c_str()") } else { format!("id({gid})") };
             match b {
                 Bind::Text(fmt) => {
-                    let fmt = if fmt.is_empty() { if string { "%s".into() } else { "%d".into() } } else { fmt };
-                    acts.push(m(vec![("lvgl.label.update", m(vec![("id", Y::P(id)), ("text", m(vec![("format", Y::S(fmt)), ("args", Y::L(vec![Y::S(val)]))]))]))]));
+                    let fmt = if fmt.is_empty() {
+                        if string { "%s".into() } else { "%d".into() }
+                    } else if g.links.contains_key(vn.as_str()) {
+                        crate::ops::template_to_format(&crate::ops::format_to_template(&fmt), if string { "string" } else { "int" })
+                    } else {
+                        fmt
+                    };
+                    let label = |text| m(vec![("lvgl.label.update", m(vec![("id", Y::P(id.clone())), ("text", text)]))]);
+                    let update = label(m(vec![("format", Y::S(fmt)), ("args", Y::L(vec![Y::S(val)]))]));
+                    if g.links.contains_key(vn.as_str()) {
+                        acts.push(branch(test(format!("return id({}_ready_{vn});", prog.prefix)), vec![update], vec![label(Y::S("--".into()))]));
+                    } else {
+                        acts.push(update);
+                    }
                 }
                 Bind::Value(kind) => {
                     let (key, field) = match kind {
                         "arc" => ("lvgl.arc.update", "value"),
                         "slider" => ("lvgl.slider.update", "value"),
+                        "spinbox" => ("lvgl.spinbox.update", "value"),
                         "roller" => ("lvgl.roller.update", "selected_index"),
                         _ => ("lvgl.dropdown.update", "selected_index"),
                     };
@@ -1829,6 +1881,7 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
         "{}# Runs the UI in a window on your computer: `esphome run preview.yaml` (needs SDL2 and a C++ compiler).\n# The mouse acts as the touch screen.\nesphome:\n  name: {name}-preview\n\nhost:\n\nlogger:\n\ndisplay:\n  - platform: sdl\n    id: preview_display\n    dimensions:\n      width: {w}\n      height: {h}\n\ntouchscreen:\n  - platform: sdl\n    id: preview_touch\n\nlvgl:\n  touchscreens:\n    - preview_touch\n\npackages:\n  ui: !include ui.yaml\n",
         header("preview.yaml")
     );
+    let prev = if g.links.is_empty() { prev } else { prev.replace("!include ui.yaml", "!include preview-ui.yaml") };
     files.push(GeneratedFile::text("preview.yaml", prev));
 
     // ---- README ---------------------------------------------------------------------------------------
@@ -1839,6 +1892,9 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
         "Generated by {GENERATOR} {} for ESPHome's [`lvgl`](https://esphome.io/components/lvgl/) component ({w}x{h}). ESPHome bundles LVGL 9.6, the version the preview in LV Studio runs.\n",
         env!("CARGO_PKG_VERSION")
     );
+    if !g.links.is_empty() {
+        readme.push_str("## Home Assistant\n\nUse ui.yaml on the panel. Configure networking and native API encryption in device.yaml, then add the panel to Home Assistant. For writable variables, allow the device to perform Home Assistant actions in the ESPHome integration. Labels show -- until a valid value arrives. preview.yaml uses preview-ui.yaml with local values only.\n\n");
+    }
     let _ = writeln!(readme, "## Files\n\n- `ui.yaml`: the UI (`lvgl:`, fonts, images, variables) as an ESPHome package. Regenerated on every export.");
     let _ = writeln!(readme, "- `preview.yaml`: runs the UI in a window on your computer with the SDL display: `esphome run preview.yaml`.");
     let _ = writeln!(readme, "- `device.yaml`: the part that is yours (board, display, touch, Wi-Fi, sensors). Created once, never overwritten; it includes `ui.yaml`.");
