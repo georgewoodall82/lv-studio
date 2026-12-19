@@ -4,7 +4,7 @@
 Drag, style and wire up embedded UIs on a canvas that is rendered by the <i>real</i> LVGL library,<br>
 then export clean C code. Comes with an MCP server so AI agents can design alongside you.</p>
 
-<p align="center"><a href="https://georgewoodall82.github.io/lv-studio/"><b>Website</b></a> · <a href="#install">Install</a> · <a href="docs/MCP.md">MCP reference</a></p>
+<p align="center"><a href="docs/GETTING_STARTED.md"><b>Getting started</b></a> · <a href="docs/HOME_ASSISTANT.md">Home Assistant guide</a> · <a href="docs/README.md">All docs</a> · <a href="https://georgewoodall82.github.io/lv-studio/">Website</a> · <a href="#install">Install</a></p>
 
 <p align="center"><img src="docs/screenshots/editor-dark.png" alt="LV Studio editing a 3D printer UI" width="900"></p>
 
@@ -213,6 +213,8 @@ lv_subject_set_int(ui_var_target_temp, 23); /* variables drive bound widgets (LV
 * `ui_events.c` is created once and then belongs to you: put the bodies of your `Call C function` actions there. Prefer your own files (or a `main.cpp`)? Turn off *Event stubs* in Project settings; the prototypes stay in `ui_events.h`.
 
 ## Connect a display to Home Assistant
+
+> Full step-by-step guide, including on/off switch links and button tap events: [docs/HOME_ASSISTANT.md](docs/HOME_ASSISTANT.md).
 
 Choose **Project ▸ Export settings ▸ Export as ▸ ESPHome**. The editor and the exported
 `preview.yaml` use local values, so trying a control in preview cannot change your home.

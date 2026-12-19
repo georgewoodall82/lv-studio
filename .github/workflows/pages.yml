@@ -1,13 +1,15 @@
 name: Deploy site
 
-# The GitHub Pages site: the hand-written website (site/) at the root and the browser build of the editor (web/) in /app/.
-# The editor is built from source on every deploy (see docs/WEB.md); pull requests only build it, to catch breakage.
+# The GitHub Pages site: the hand-written website (site/) at the root, the documentation pages built from docs/*.md
+# in /docs/, and the browser build of the editor (web/) in /app/. The editor is built from source on every deploy
+# (see docs/WEB.md); pull requests only build it, to catch breakage.
 
 on:
   push:
     branches: [main]
     paths:
       - "site/**"
+      - "docs/**"
       - "web/**"
       - "crates/**"
       - "examples/**"
@@ -116,6 +118,15 @@ jobs:
         with:
           name: web-dist
           path: pages/app
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build the documentation pages
+        run: |
+          python -m pip install --quiet markdown==3.7
+          python site/build_docs.py
+          test -f site/docs/index.html && test -f site/docs/getting-started.html && test -f site/docs/home-assistant.html
+          test -f site/screenshots/editor-dark.png
       - name: Assemble the site
         run: cp -r site/. pages/
       - uses: actions/configure-pages@v5

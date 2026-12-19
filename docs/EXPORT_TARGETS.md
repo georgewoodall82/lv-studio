@@ -75,8 +75,8 @@ writes one. With *Example main* on, the export also writes a `code.py` that star
 
 ## ESPHome
 
-See [Connect a display to Home Assistant](../README.md#connect-a-display-to-home-assistant)
-for the custom panel and thermostat walkthroughs. For linked projects, `ui.yaml` imports
+See the [Home Assistant guide](HOME_ASSISTANT.md) for the panel and thermostat
+walkthroughs, on/off switch links and button taps. For linked projects, `ui.yaml` imports
 each variable once using internal Home Assistant sensors: numeric states and attributes as
 `sensor`, strings as `text_sensor`, and an Integer reading the state (no attribute) of a
 `switch`, `light`, `input_boolean`, `fan` or `binary_sensor` as a `binary_sensor` whose
@@ -112,7 +112,7 @@ How things map:
 | style properties and parts × states | the same names; `indicator:`, `knob:`, `pressed:`, `checked:` … blocks |
 | shared styles | `style_definitions:` (applied to the main part only) |
 | theme (dark, primary and secondary colour) | `theme:` and per widget colours: ESPHome sets the default theme up with its own colours |
-| Button ▸ Interactions ▸ Expose tap to Home Assistant | A template event named `<widget name> tap` and an `event.trigger` action on click. See the [switch example](../README.md#toggle-a-home-assistant-switch-from-a-touchscreen-button). |
+| Button ▸ Interactions ▸ Expose tap to Home Assistant | A template event named `<widget name> tap` and an `event.trigger` action on click. See [toggling a switch from a button](HOME_ASSISTANT.md#toggle-a-switch-from-a-touchscreen-button). |
 | events and actions | `on_click:`, `on_press:`, … with ESPHome actions; what has none (animations, toggles) is a C++ lambda using `ui_helpers.h` |
 | variables | `globals:`; changing one runs its `script:`, which updates every bound widget; bound widgets write back through `on_change` |
 

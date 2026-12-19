@@ -11,7 +11,8 @@
     if (t) return t;
     return window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
   }
-  $("#theme").addEventListener("click", function () {
+  var themeBtn = $("#theme");
+  if (themeBtn) themeBtn.addEventListener("click", function () {
     var next = currentTheme() === "light" ? "dark" : "light";
     root.setAttribute("data-theme", next);
     try { localStorage.setItem("lvs-theme", next); } catch (e) {}
@@ -21,7 +22,7 @@
 
   /* ---------- nav shadow ---------- */
   var nav = $("#nav");
-  function onScroll() { nav.classList.toggle("scrolled", window.scrollY > 8); }
+  function onScroll() { if (nav) nav.classList.toggle("scrolled", window.scrollY > 8); }
   window.addEventListener("scroll", onScroll, { passive: true });
   onScroll();
 
@@ -48,28 +49,33 @@
   }
 
   /* ---------- screens showcase ---------- */
-  var showImg = $("#showImg"), showCap = $("#showCap");
-  tabs($("#showTabs"), function (tab) {
-    var name = tab.getAttribute("data-img");
-    showImg.classList.remove("fade-swap");
-    void showImg.offsetWidth;
-    showImg.src = "assets/img/" + name + ".webp";
-    showImg.alt = "Forge X1 " + tab.querySelector("strong").textContent.toLowerCase() + " screen rendered by LVGL";
-    showCap.textContent = tab.getAttribute("data-cap");
-    showImg.classList.add("fade-swap");
-  });
-  // warm the cache so switching is instant
-  $$("#showTabs [data-img]").forEach(function (t) { var i = new Image(); i.src = "assets/img/" + t.getAttribute("data-img") + ".webp"; });
+  var showImg = $("#showImg"), showCap = $("#showCap"), showTabs = $("#showTabs");
+  if (showImg && showCap && showTabs) {
+    tabs(showTabs, function (tab) {
+      var name = tab.getAttribute("data-img");
+      showImg.classList.remove("fade-swap");
+      void showImg.offsetWidth;
+      showImg.src = "assets/img/" + name + ".webp";
+      showImg.alt = "Forge X1 " + tab.querySelector("strong").textContent.toLowerCase() + " screen rendered by LVGL";
+      showCap.textContent = tab.getAttribute("data-cap");
+      showImg.classList.add("fade-swap");
+    });
+    // warm the cache so switching is instant
+    $$("#showTabs [data-img]").forEach(function (t) { var i = new Image(); i.src = "assets/img/" + t.getAttribute("data-img") + ".webp"; });
+  }
 
   /* ---------- OS tabs (start on the visitor's system) ---------- */
-  var ua = (navigator.userAgent || "") + " " + (navigator.platform || "");
-  var mine = /Android|iPhone|iPad/i.test(ua) ? "linux" : /Win/i.test(ua) ? "win" : /Mac/i.test(ua) ? "mac" : "linux";
-  $$("#osTabs [data-os]").forEach(function (t) { t.setAttribute("aria-selected", t.getAttribute("data-os") === mine ? "true" : "false"); });
-  $$(".panel[data-os]").forEach(function (p) { p.hidden = p.getAttribute("data-os") !== mine; });
-  tabs($("#osTabs"), function (tab) {
-    var os = tab.getAttribute("data-os");
-    $$(".panel[data-os]").forEach(function (p) { p.hidden = p.getAttribute("data-os") !== os; });
-  });
+  var osTabs = $("#osTabs");
+  if (osTabs) {
+    var ua = (navigator.userAgent || "") + " " + (navigator.platform || "");
+    var mine = /Android|iPhone|iPad/i.test(ua) ? "linux" : /Win/i.test(ua) ? "win" : /Mac/i.test(ua) ? "mac" : "linux";
+    $$("#osTabs [data-os]").forEach(function (t) { t.setAttribute("aria-selected", t.getAttribute("data-os") === mine ? "true" : "false"); });
+    $$(".panel[data-os]").forEach(function (p) { p.hidden = p.getAttribute("data-os") !== mine; });
+    tabs(osTabs, function (tab) {
+      var os = tab.getAttribute("data-os");
+      $$(".panel[data-os]").forEach(function (p) { p.hidden = p.getAttribute("data-os") !== os; });
+    });
+  }
 
   /* ---------- exported-code switcher (real output of the thermostat example) ---------- */
   // Each entry is [text, changedComparedTo96]. Text comes verbatim from the exporter.
@@ -131,8 +137,11 @@
       return '<span class="ln' + (l[1] ? " chg" : "") + '">' + (highlight(l[0]) || "&nbsp;") + "</span>";
     }).join("");
   }
-  renderCode("96");
-  tabs($("#verTabs"), function (tab) { renderCode(tab.getAttribute("data-v")); });
+  var verTabs = $("#verTabs");
+  if (block && verTabs) {
+    renderCode("96");
+    tabs(verTabs, function (tab) { renderCode(tab.getAttribute("data-v")); });
+  }
 
   /* ---------- copy buttons ---------- */
   $$(".copy").forEach(function (btn) {
