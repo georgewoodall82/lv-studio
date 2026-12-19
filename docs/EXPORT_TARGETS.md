@@ -77,8 +77,14 @@ writes one. With *Example main* on, the export also writes a `code.py` that star
 
 See [Connect a display to Home Assistant](../README.md#connect-a-display-to-home-assistant)
 for the custom panel and thermostat walkthroughs. For linked projects, `ui.yaml` imports
-each variable once using internal Home Assistant sensors. Incoming values run only the
-widget refresh script. Local edits can also schedule an opted-in write. The generated
+each variable once using internal Home Assistant sensors: numeric states and attributes as
+`sensor`, strings as `text_sensor`, and an Integer reading the state (no attribute) of a
+`switch`, `light`, `input_boolean`, `fan` or `binary_sensor` as a `binary_sensor` whose
+`on_state` maps true to 1 and false to 0. Incoming values run only the widget refresh
+script. Local edits can also schedule an opted-in write: `input_number` and `climate`
+temperature links send their fixed action, while a writable on/off state sends
+`<domain>.turn_on` when the Integer is nonzero and `<domain>.turn_off` when it is zero.
+`binary_sensor` links and links with an attribute stay read-only for writes. The generated
 `preview.yaml` uses a separate `preview-ui.yaml` package with local variables and no
 Home Assistant connection. The editor simulator also uses the project's starting values.
 

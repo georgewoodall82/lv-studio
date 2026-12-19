@@ -638,12 +638,40 @@ pub struct HomeAssistant {
 }
 
 impl HomeAssistant {
+    fn domain(&self) -> Option<&str> {
+        self.entity.split_once('.').map(|(domain, _)| domain)
+    }
+
+    /// An Integer reading the state (no attribute) of an on/off entity maps true/false to 1/0.
+    pub fn on_off(&self) -> bool {
+        self.attribute.is_empty() && self.domain().is_some_and(|d| matches!(d, "switch" | "light" | "input_boolean" | "fan" | "binary_sensor"))
+    }
+
+    /// The pair of Home Assistant actions that drives a writable on/off entity.
+    pub fn on_off_actions(&self) -> Option<(&'static str, &'static str)> {
+        if !self.attribute.is_empty() {
+            return None;
+        }
+        match self.domain()? {
+            "switch" => Some(("switch.turn_on", "switch.turn_off")),
+            "light" => Some(("light.turn_on", "light.turn_off")),
+            "input_boolean" => Some(("input_boolean.turn_on", "input_boolean.turn_off")),
+            "fan" => Some(("fan.turn_on", "fan.turn_off")),
+            _ => None,
+        }
+    }
+
     pub fn write_action(&self) -> Option<(&'static str, &'static str)> {
         match (self.entity.split_once('.')?.0, self.attribute.as_str()) {
             ("input_number", "") => Some(("input_number.set_value", "value")),
             ("climate", "temperature") => Some(("climate.set_temperature", "temperature")),
             _ => None,
         }
+    }
+
+    /// Whether an Integer variable linked to this entity can send changes.
+    pub fn can_write(&self) -> bool {
+        self.write_action().is_some() || self.on_off_actions().is_some()
     }
 
     pub fn problem(&self, kind: &str) -> Option<&'static str> {
@@ -658,8 +686,8 @@ impl HomeAssistant {
         if !matches!(kind, "int" | "string") {
             return Some("Choose an Integer or String variable.");
         }
-        if self.write && (kind != "int" || self.write_action().is_none()) {
-            return Some("To send changes, use an Integer with input_number state or climate temperature.");
+        if self.write && (kind != "int" || !self.can_write()) {
+            return Some("To send changes, use an Integer with input_number state, climate temperature, or a switch/light/input_boolean/fan state.");
         }
         None
     }

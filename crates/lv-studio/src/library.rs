@@ -422,7 +422,7 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
         let hint = |ui: &mut Ui, s: &str| fields::hint(ui, theme::muted(ui, s).size(11.0));
         hint(ui, "Shared by all widgets using this variable. Enables the ESPHome API. Configure encryption on the panel.");
         ui.label("Entity ID");
-        let example = if v.kind == "int" { "input_number.brightness" } else { "sensor.living_room" };
+        let example = if v.kind == "int" { "input_number.brightness or switch.desk_lamp" } else { "sensor.living_room" };
         if ui.add(egui::TextEdit::singleline(&mut h.entity).desired_width(f32::INFINITY).hint_text(example)).changed() {
             h.entity = h.entity.trim().to_owned();
             h.write = false;
@@ -441,13 +441,13 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
                 }
             });
         }
-        if v.kind == "int" && (h.write_action().is_some() || h.write) {
+        if v.kind == "int" && (h.can_write() || h.write) {
             ui.checkbox(&mut h.write, "Send changes to Home Assistant");
             if h.write {
                 hint(ui, "Allow the panel to perform actions in Home Assistant. Edits are sent after a short pause.");
             }
         } else if v.kind == "int" {
-            hint(ui, "Read only. To send edits, use an input_number state or climate setpoint.");
+            hint(ui, "Read only. To send edits, use an input_number state, climate setpoint, or a switch/light/input_boolean/fan state.");
         }
         if let Some(problem) = h.problem(&v.kind) {
             fields::warn_label(ui, problem);

@@ -598,6 +598,7 @@ fn esphome_packages_validate() {
         ("button-tap".into(), panel),
         ("custom-panel".into(), custom_panel()),
         ("linked-thermostat".into(), thermostat),
+        ("switch-panel".into(), linked_switch("switch.kerstboom", "int", true)),
     ]) {
         let p = with_language(p, "esphome", "9.6");
         let (files, _) = generate(&p, None).unwrap();
@@ -708,4 +709,126 @@ fn home_assistant_validates_before_writing_and_defaults_to_read_only() {
     assert!(ui.contains("attribute: \"temperature\"") && ui.contains("attribute: \"hvac_action\""));
     assert_eq!(ui.matches("action: climate.set_temperature").count(), 1);
     assert_eq!(ui.matches("script.execute: ui_send_target_temp").count(), 3);
+}
+
+fn linked_switch(entity: &str, kind: &str, write: bool) -> Project {
+    let mut p = templates::blank("Switch panel", 320, 240);
+    p.export.set_language("esphome");
+    let initial = if kind == "string" { serde_json::json!("off") } else { serde_json::json!(0) };
+    ops::add_variable(&mut p, "lamp", kind, initial).unwrap();
+    p.variables[0].home_assistant = Some(HomeAssistant { entity: entity.into(), write, ..Default::default() });
+    let root = p.screens[0].id;
+    let id = ops::add_widget(&mut p, root, "switch", None).unwrap();
+    p.find_mut(id).unwrap().bindings.push(Binding { prop: "checked".into(), variable: "lamp".into(), format: String::new(), value: 0 });
+    p
+}
+
+#[test]
+fn home_assistant_on_off_entities_read_as_binary_sensors() {
+    for domain in ["switch", "light", "input_boolean", "fan", "binary_sensor"] {
+        let entity = format!("{domain}.kerstboom");
+        let p = linked_switch(&entity, "int", false);
+        let (files, warnings) = generate(&p, None).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let ui = text(&files, "ui.yaml");
+        assert!(ui.contains("binary_sensor:\n  - platform: homeassistant\n"), "{domain}:\n{ui}");
+        assert!(ui.contains("id: ui_source_lamp") && ui.contains("internal: true"));
+        assert!(ui.contains(&format!("entity_id: \"{entity}\"")));
+        assert!(ui.contains("on_state:\n      then:\n        - lambda: |-\n            id(ui_ready_lamp) = true;\n            id(ui_var_lamp) = x ? 1 : 0;"), "{ui}");
+        assert!(ui.contains("        - script.execute: ui_update_lamp"));
+        assert!(!ui.contains("\nsensor:") && !ui.contains("\ntext_sensor:"));
+        assert!(!ui.contains("on_value:") && !ui.contains("homeassistant.action"));
+        assert!(!ui.contains("ui_send_lamp"));
+        assert!(ui.contains("on_client_disconnected") && ui.contains("id(ui_ready_lamp) = false;"));
+        assert!(ui.contains("on_boot:") && ui.contains("script.execute: ui_update_lamp"));
+    }
+}
+
+#[test]
+fn home_assistant_on_off_entities_write_turn_on_and_off() {
+    for (domain, on, off) in [
+        ("switch", "switch.turn_on", "switch.turn_off"),
+        ("light", "light.turn_on", "light.turn_off"),
+        ("input_boolean", "input_boolean.turn_on", "input_boolean.turn_off"),
+        ("fan", "fan.turn_on", "fan.turn_off"),
+    ] {
+        let entity = format!("{domain}.kerstboom");
+        let p = linked_switch(&entity, "int", true);
+        assert_eq!(p.variables[0].home_assistant.as_ref().unwrap().problem("int"), None);
+        let (files, warnings) = generate(&p, None).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let ui = text(&files, "ui.yaml");
+        assert!(ui.contains(&format!("action: {on}")), "{domain}:\n{ui}");
+        assert!(ui.contains(&format!("action: {off}")), "{domain}:\n{ui}");
+        assert!(ui.contains(&format!("entity_id: \"{entity}\"")));
+        assert!(ui.contains("mode: restart") && ui.contains("delay: 450ms"));
+        assert!(ui.contains("return id(ui_ready_lamp) && id(ui_var_lamp) != (id(ui_source_lamp).state ? 1 : 0);"), "{ui}");
+        assert!(!ui.contains("lroundf(id(ui_source_lamp).state)"));
+        assert!(ui.contains("return id(ui_var_lamp) != 0;"));
+        let (sync, widgets) = ui.split_once("\nlvgl:").unwrap();
+        assert!(!sync.contains("script.execute: ui_send_lamp"), "{domain}: incoming updates must not send:\n{sync}");
+        assert!(sync.contains("script.stop: ui_send_lamp"));
+        assert!(widgets.contains("script.execute: ui_send_lamp"));
+        assert!(sync.contains("binary_sensor:"));
+        assert!(!sync.contains("\nsensor:") && !sync.contains("\ntext_sensor:"));
+    }
+}
+
+#[test]
+fn home_assistant_rejects_writes_that_cannot_be_actions() {
+    let message = "To send changes, use an Integer with input_number state, climate temperature, or a switch/light/input_boolean/fan state.";
+    let p = linked_switch("binary_sensor.door", "int", true);
+    assert_eq!(p.variables[0].home_assistant.as_ref().unwrap().problem("int"), Some(message));
+    assert!(generate(&p, None).is_err());
+    assert!(validate::validate(&p).iter().any(|i| i.level == validate::Level::Error));
+    for (entity, attribute) in [("light.desk", "brightness"), ("switch.kerstboom", "icon"), ("fan.kitchen", "speed")] {
+        let h = HomeAssistant { entity: entity.into(), attribute: attribute.into(), write: true };
+        assert_eq!(h.problem("int"), Some(message));
+        let mut p = linked_switch(entity, "int", true);
+        p.variables[0].home_assistant = Some(h);
+        assert!(generate(&p, None).is_err());
+        assert!(validate::validate(&p).iter().any(|i| i.level == validate::Level::Error));
+    }
+    let string_write = HomeAssistant { entity: "switch.kerstboom".into(), write: true, ..Default::default() };
+    assert_eq!(string_write.problem("string"), Some(message));
+    let p = linked_switch("switch.kerstboom", "string", true);
+    assert!(generate(&p, None).is_err());
+    assert!(validate::validate(&p).iter().any(|i| i.level == validate::Level::Error));
+    assert_eq!(
+        HomeAssistant { entity: "bad id".into(), ..Default::default() }.problem("int"),
+        Some("Paste an entity ID like sensor.living_room, without spaces.")
+    );
+}
+
+#[test]
+fn home_assistant_keeps_numeric_and_string_paths() {
+    for (entity, attribute) in [
+        ("sensor.deck_temperature", ""),
+        ("input_number.brightness", ""),
+        ("climate.study", "temperature"),
+        ("light.desk", "brightness"),
+    ] {
+        let mut p = linked_switch(entity, "int", false);
+        p.variables[0].home_assistant.as_mut().unwrap().attribute = attribute.into();
+        let (files, _) = generate(&p, None).unwrap();
+        let ui = text(&files, "ui.yaml");
+        assert!(ui.contains("\nsensor:\n  - platform: homeassistant\n"), "{entity} {attribute}:\n{ui}");
+        assert!(ui.contains("on_value:"));
+        assert!(!ui.contains("binary_sensor:"), "{entity} {attribute}");
+        if !attribute.is_empty() {
+            assert!(ui.contains(&format!("attribute: \"{attribute}\"")));
+        }
+    }
+    let mut p = linked_switch("light.desk", "int", true);
+    p.variables[0].home_assistant.as_mut().unwrap().attribute = "brightness".into();
+    assert!(generate(&p, None).is_err());
+
+    let mut p = templates::blank("String panel", 320, 240);
+    p.export.set_language("esphome");
+    ops::add_variable(&mut p, "status", "string", serde_json::json!("off")).unwrap();
+    p.variables[0].home_assistant = Some(HomeAssistant { entity: "switch.kerstboom".into(), ..Default::default() });
+    let (files, _) = generate(&p, None).unwrap();
+    let ui = text(&files, "ui.yaml");
+    assert!(ui.contains("\ntext_sensor:\n  - platform: homeassistant\n"), "{ui}");
+    assert!(ui.contains("on_value:") && !ui.contains("binary_sensor:") && !ui.contains("homeassistant.action"));
 }
