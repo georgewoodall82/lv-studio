@@ -1678,8 +1678,10 @@ fn hardware_package(hw: &Hw, w: u32, h: u32, sleep_s: u32, warnings: &mut Vec<St
             }
             wake.push(m(vec![("lvgl.resume", Y::M(vec![]))]));
             wake.push(m(vec![("lvgl.widget.redraw", Y::M(vec![]))]));
+            // Wake on release, not on touch: ESPHome only delivers touches to LVGL once it is resumed, so resuming
+            // inside `on_touch` would make the rest of the wake tap press whatever widget is under the finger.
             touch.push((
-                "on_touch",
+                "on_release",
                 m(vec![(
                     "then",
                     Y::L(vec![m(vec![(
@@ -2155,7 +2157,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     if p.export.esphome_sleep_s > 0 {
         let _ = writeln!(
             readme,
-            "\nDisplay sleep: after {} seconds without a touch the backlight turns off and LVGL pauses; a touch turns the light back on and resumes it. Set **Display sleep** to 0 in the export settings to turn this off.\n",
+            "\nDisplay sleep: after {} seconds without a touch the backlight turns off and LVGL pauses; releasing a touch turns the light back on and resumes it, so the wake tap does not click a widget. Set **Display sleep** to 0 in the export settings to turn this off.\n",
             p.export.esphome_sleep_s
         );
     }

@@ -351,6 +351,7 @@ fn esphome_hardware_package_and_sleep() {
     let hw = text(&files, "hardware.yaml");
     for part in [
         "on_idle:\n    timeout: 5s\n    then:\n      - light.turn_off: display_backlight\n      - lvgl.pause:\n          show_snow: false",
+        "    on_release:\n      then:\n        - if:\n            condition:\n              lvgl.is_paused: {}\n            then:\n              - light.turn_on: display_backlight\n              - lvgl.resume: {}\n              - lvgl.widget.redraw: {}",
         "lvgl.is_paused: {}",
         "light.turn_on: display_backlight",
         "lvgl.resume: {}",
@@ -358,6 +359,7 @@ fn esphome_hardware_package_and_sleep() {
     ] {
         assert!(hw.contains(part), "sleep YAML is missing `{part}`:\n{hw}");
     }
+    assert!(!hw.contains("on_touch"), "the wake touch trigger must be on_release:\n{hw}");
     let ui = text(&files, "ui.yaml");
     assert!(!ui.contains("on_idle") && !ui.contains("lvgl.pause"), "{ui}");
 }

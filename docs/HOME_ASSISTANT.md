@@ -26,7 +26,7 @@ A linked variable turns on ESPHome's [native API](https://esphome.io/components/
 ## Set up the panel once
 
 1. Create or open a project and set **Export as** to **ESPHome**.
-2. Export. For a supported board (such as the Sunton ESP32-4848S040) the export also writes `hardware.yaml` with the display, touch, backlight and LVGL wiring; add Wi-Fi and `api:` in `device.yaml`. For any other board, describe the display and touch controller in `device.yaml` yourself. If you have a starter project, a working `device.yaml` is already there. Set **Display sleep (seconds)** under Export settings to turn the backlight off and pause LVGL after a period without touches.
+2. Export. For a supported board (such as the Sunton ESP32-4848S040) the export also writes `hardware.yaml` with the display, touch, backlight and LVGL wiring; add Wi-Fi and `api:` in `device.yaml`. For any other board, describe the display and touch controller in `device.yaml` yourself. If you have a starter project, a working `device.yaml` is already there. Set **Display sleep (seconds)** under Export settings to turn the backlight off and pause LVGL after a period without touches; releasing a touch wakes it (`on_release`, so the wake tap does not click a widget).
 3. API encryption: the generated package enables the native API. To encrypt it, add the key to `api:` in `device.yaml` before installing (see ESPHome's [native API](https://esphome.io/components/api/) docs for the key format). Re-exports never touch `device.yaml`.
 4. Build and upload the panel from the export folder:
 

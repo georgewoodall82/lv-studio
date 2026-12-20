@@ -118,8 +118,10 @@ esphome run device.yaml      # after describing your display and touch controlle
 
 **Display sleep.** Under *Project ▸ Export settings ▸ Display sleep (seconds)*, set a number from 1 to 3600 to turn the
 backlight off and pause LVGL after that long without a touch (`on_idle` → `light.turn_off: display_backlight` and
-`lvgl.pause: {show_snow: false}`). A touch resumes it (`lvgl.is_paused`, `light.turn_on`, `lvgl.resume`,
-`lvgl.widget.redraw`). 0 (the default) writes no sleep actions. Sleep needs the generated `hardware.yaml`: without a
+`lvgl.pause: {show_snow: false}`). Releasing a touch resumes it (`on_release:` →
+`lvgl.is_paused`, `light.turn_on`, `lvgl.resume`, `lvgl.widget.redraw`). It waits for the finger to
+lift: with `on_touch:`, resuming while the finger is still down makes LVGL see the rest of the wake tap as a press on
+whatever widget is under it. 0 (the default) writes no sleep actions. Sleep needs the generated `hardware.yaml`: without a
 supported board, or without a backlight / touchscreen, LV Studio omits the actions that would refer to missing ids and
 warns instead.
 
