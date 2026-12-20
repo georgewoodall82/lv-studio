@@ -102,7 +102,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("delete_asset", "Remove an asset from the project.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("set_display", "Change the display: pass `device` (a preset name from list_devices) or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
         t("set_theme", "Configure the LVGL theme.", schema(json!({"kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
-        t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}}), &[]), true, false),
+        t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}, "esphome_sleep_s": {"type": "integer", "minimum": 0, "maximum": 3600}}), &[]), true, false),
         t("create_component", "Turn a widget (and its subtree) into a reusable component; the widget becomes an instance.", schema(json!({"widget": widget_ref(), "name": {"type": "string"}}), &["widget", "name"]), true, false),
         t("instantiate_component", "Place an instance of a component.", with_patch(json!({"component": {"type": "string"}, "parent": widget_ref(), "index": {"type": "integer"}}), &["component"]), true, false),
         t("detach_component", "Replace a component instance with a plain copy of its widgets.", schema(json!({"widget": widget_ref()}), &["widget"]), true, false),
@@ -385,33 +385,13 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
         }
         "update_variable" => {
             let name = str_arg(args, "name")?.to_string();
-            let var = p.variables.iter_mut().find(|v| v.name == name).ok_or_else(|| format!("no variable named `{name}`"))?;
+            let id = p.variables.iter().find(|v| v.name == name).ok_or_else(|| format!("no variable named `{name}`"))?.id;
             if let Some(v) = args.get("value") {
+                let var = p.variables.iter_mut().find(|v| v.id == id).unwrap();
                 var.value = if var.kind == "int" { json!(v.as_i64().ok_or("int variable needs a number")?) } else { json!(v.as_str().ok_or("string variable needs a string")?) };
             }
             if let Some(new) = opt_str(args, "rename") {
-                let new = ops::sanitize_name(new);
-                var.name = new.clone();
-                fn fix(w: &mut Widget, old: &str, new: &str) {
-                    for b in w.bindings.iter_mut() {
-                        if b.variable == old {
-                            b.variable = new.to_string();
-                        }
-                    }
-                    for e in w.events.iter_mut() {
-                        if let Some(Value::String(s)) = e.args.get_mut("variable") {
-                            if s == old {
-                                *s = new.to_string();
-                            }
-                        }
-                    }
-                    for c in w.children.iter_mut() {
-                        fix(c, old, new);
-                    }
-                }
-                for s in p.screens.iter_mut() {
-                    fix(s, &name, &new);
-                }
+                ops::rename_variable(p, id, new)?;
             }
             Ok(json!({"ok": true}))
         }
@@ -563,6 +543,13 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
                 e.build_system = v.into()
             }
             if let Some(v) = opt_str(args, "lvgl_component") { e.lvgl_component = v.into() }
+            if let Some(v) = args.get("esphome_sleep_s") {
+                let n = v.as_i64().ok_or("esphome_sleep_s must be an integer from 0 to 3600")?;
+                if !(0..=3600).contains(&n) {
+                    return Err("esphome_sleep_s must be an integer from 0 to 3600".into());
+                }
+                e.esphome_sleep_s = n as u32;
+            }
             if let Some(v) = opt_str(args, "language") {
                 if !lvs_core::LANGUAGES.iter().any(|(id, _)| *id == v) {
                     return Err(format!("language must be one of {}", lvs_core::LANGUAGES.iter().map(|(id, _)| *id).collect::<Vec<_>>().join(", ")));

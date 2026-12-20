@@ -126,6 +126,35 @@ pub fn hw_editor(ui: &mut Ui, id: &str, hw_opt: &mut Option<Hw>, size: (u32, u32
             });
         }
     }
+    // ESPHome's byte-wise start-up table, edited as one command per line. The draft lives in egui's temp store: a local
+    // String would be lost every frame and the text could never be edited. An invalid line is shown, never stored.
+    if h.display.driver == "st7701" {
+        let init_id = crate::fields::sid(&(id, "esphome-init"));
+        let editing = ui.ctx().memory(|m| m.has_focus(init_id));
+        let formatted = hw::format_esphome_init_sequence(&h.display.esphome_init_sequence);
+        let mut draft: String = ui.data(|d| d.get_temp::<String>(init_id)).unwrap_or_else(|| formatted.clone());
+        if !editing && draft != formatted {
+            draft = formatted;
+        }
+        ui.label(theme::muted(ui, "ESPHome init sequence").size(11.0));
+        let r = ui.add_sized(
+            [(ui.available_width() - 4.0).max(120.0), 64.0],
+            egui::TextEdit::multiline(&mut draft).desired_rows(3).font(egui::TextStyle::Monospace).hint_text("1\n0xFF 0x77 0x01"),
+        );
+        match hw::parse_esphome_init_sequence(&draft) {
+            Ok(seq) => {
+                if r.changed() {
+                    h.display.esphome_init_sequence = seq;
+                }
+            }
+            Err(e) => {
+                ui.label(theme::faint(ui, format!("Invalid line: {e}")).size(10.5));
+            }
+        }
+        ui.label(theme::faint(ui, "One command per line, bytes in hex or decimal, e.g. `0xFF 0x77 0x01`; blank lines ignored.").size(10.5));
+        ui.data_mut(|d| d.insert_temp(init_id, draft));
+    }
+
     // a controller that can be wired in more than one way
     if let Some(d) = hw::display_driver(&h.display.driver) {
         if d.buses.len() > 1 {

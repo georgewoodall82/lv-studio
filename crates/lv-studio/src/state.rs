@@ -1,6 +1,6 @@
 //! Editor UI state that is not part of the document.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
 use eframe::egui::{self, Vec2};
@@ -144,6 +144,10 @@ pub struct UiState {
     pub style_states: Vec<String>,
     pub inspect_style: Option<String>,
     pub collapsed: HashSet<Id>,
+    /// Variables whose Home Assistant link editor is collapsed (session only; new ones start expanded).
+    pub variables_collapsed: HashSet<Id>,
+    /// In-progress variable name drafts, kept while a name is being edited (session only).
+    pub variable_name_edits: BTreeMap<Id, String>,
     /// Tab view / tile view -> index of the page shown in the editor (follows the selection; not saved).
     pub view_pages: std::collections::BTreeMap<Id, usize>,
     pub rename: Option<(Id, String)>,
@@ -198,6 +202,8 @@ impl Default for UiState {
             style_states: vec![],
             inspect_style: None,
             collapsed: HashSet::new(),
+            variables_collapsed: HashSet::new(),
+            variable_name_edits: BTreeMap::new(),
             rename: None,
             tree_filter: String::new(),
             palette_filter: String::new(),

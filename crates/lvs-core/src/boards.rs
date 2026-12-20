@@ -22,6 +22,7 @@ pub const VENDORS: &[Vendor] = &[
     Vendor { id: "custom", name: "Custom" },
     Vendor { id: "elecrow", name: "Elecrow" },
     Vendor { id: "makerfabs", name: "Makerfabs" },
+    Vendor { id: "sunton", name: "Sunton" },
     Vendor { id: "waveshare", name: "Waveshare" },
 ];
 
@@ -357,6 +358,32 @@ pub const BOARDS: &[Board] = &[
         starter_notes: "The AMOLED has no backlight: `display_set_backlight(percent)` sets the brightness in the display controller. GPIO 9 powers the panel and is switched on at start-up. The memory size is not printed on the product page; the project assumes **16 MB flash and 8 MB PSRAM** like the other MaTouch boards: check the label on the module. The QSPI display is driven by the **GFX Library for Arduino** (this project does not use LovyanGFX). The touch panel is read directly over I2C.",
     },
     Board {
+        id: "esp32-4848s040",
+        vendor: "sunton",
+        name: "ESP32-4848S040 4.0\" HMI",
+        summary: "4-inch 480 × 480 square IPS touch display (ST7701S, RGB + 3-wire SPI) with an ESP32-S3, GT911 touch and PWM backlight.",
+        // The generic ST7701 board photo stands in here; no product photo is bundled for this board.
+        image: "makerfabs-matouch-4-st7701",
+        width: 480,
+        height: 480,
+        round: false,
+        custom_size: false,
+        color_formats: &["RGB565"],
+        dpi: 170,
+        lvgl_version: "9.1",
+        specs: &[
+            ("Display", "4.0\" IPS, 480 × 480, ST7701S (RGB565 + 3-wire SPI set-up)"),
+            ("Touch", "capacitive, GT911 (I2C)"),
+            ("Colours", "RGB565"),
+            ("Chip", "ESP32-S3, 240 MHz, 8 MB octal PSRAM"),
+            ("Backlight", "PWM on GPIO 38"),
+            ("Starter", "Arduino project (GFX Library for Arduino), ESPHome hardware.yaml"),
+        ],
+        url: "",
+        hardware: Some(esp32_4848s040),
+        starter_notes: "The pins and the three ESPHome start-up commands come from an ESPHome configuration for this board. The Arduino starter uses the GFX Library for Arduino's ST7701 type 1 start-up instead; the ESPHome export writes the three commands into `hardware.yaml`, where they can be edited under Project settings ▸ Hardware. GPIO 0 is a display data line and the BOOT button: hold BOOT while pressing RESET if uploading fails.",
+    },
+    Board {
         id: "waveshare-esp32-c6-lcd-1-3",
         vendor: "waveshare",
         name: "ESP32-C6-LCD-1.3",
@@ -437,6 +464,7 @@ fn crowpanel_advance_7() -> Hw {
             gap_x: 0,
             gap_y: 0,
             init: String::new(),
+            esphome_init_sequence: Vec::new(),
         },
         touch: Some(TouchHw::new("gt911", TouchBus::I2c { port: 0, sda: 15, scl: 16, freq_hz: 400_000, addr: 0x5D }, 1, TouchReset::I2cByte { helper_addr: 0x30, value: 250, int_pin: 1 })),
         backlight: Backlight::I2cByte { helper_addr: 0x30, full: 0, dimmest: 244, off: 245 },
@@ -639,6 +667,49 @@ fn matouch_4_st7701() -> Hw {
         },
         touch: Some(TouchHw::new("gt911", TouchBus::I2c { port: 0, sda: 17, scl: 18, freq_hz: 400_000, addr: 0x5D }, -1, TouchReset::Pin { pin: 38 })),
         backlight: Backlight::Pwm { pin: 44, active_high: true },
+        native_usb: false,
+        memory: Memory { flash_mb: 16, psram: Some("octal".into()) },
+    }
+}
+
+/// Sunton ESP32-4848S040: ESP32-S3, 480 × 480 ST7701S RGB panel set up over a 3-wire SPI, GT911 touch (SDA 19, SCL 45),
+/// PWM backlight on GPIO 38. The pins and the three ESPHome start-up commands come from a working ESPHome configuration
+/// for this board; the Arduino starter uses the GFX Library for Arduino's type 1 start-up instead.
+fn esp32_4848s040() -> Hw {
+    Hw {
+        mcu: "esp32s3".into(),
+        display: DisplayHw {
+            init: "type1".into(),
+            esphome_init_sequence: vec![vec![1], vec![0xFF, 0x77, 0x01, 0x00, 0x00, 0x10], vec![0xCD, 0x00]],
+            ..DisplayHw::new(
+                "st7701",
+                480,
+                480,
+                Bus::Rgb16(RgbBus {
+                    de: 18,
+                    vsync: 17,
+                    hsync: 16,
+                    pclk: 21,
+                    // B0..B4, G0..G5, R0..R4 (the order the generators expect).
+                    data: [4, 5, 6, 7, 15, 8, 20, 3, 46, 9, 10, 11, 12, 13, 14, 0],
+                    pclk_hz: 12_000_000,
+                    hsync_pulse: 8,
+                    hsync_back: 20,
+                    hsync_front: 10,
+                    vsync_pulse: 8,
+                    vsync_back: 10,
+                    vsync_front: 10,
+                    pclk_active_neg: false,
+                    pclk_idle_high: false,
+                    de_idle_high: false,
+                    hsync_idle_low: false,
+                    vsync_idle_low: false,
+                    init_spi: Some(ThreeWireSpi { cs: 39, sclk: 48, mosi: 47 }),
+                }),
+            )
+        },
+        touch: Some(TouchHw::new("gt911", TouchBus::I2c { port: 0, sda: 19, scl: 45, freq_hz: 400_000, addr: 0x5D }, -1, TouchReset::None)),
+        backlight: Backlight::Pwm { pin: 38, active_high: true },
         native_usb: false,
         memory: Memory { flash_mb: 16, psram: Some("octal".into()) },
     }

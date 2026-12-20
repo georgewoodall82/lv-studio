@@ -164,6 +164,57 @@ pub fn parse_color(s: &str) -> Option<u32> {
     }
 }
 
+/// Strict parser for a user-entered RGB hex colour (`#RRGGBB` or the shorthand `#RGB`).
+///
+/// Unlike [`parse_color`], this rejects `0x`, alpha and partially typed strings so a hex editor
+/// can keep an invalid draft without committing it.
+pub fn parse_hex_rgb(s: &str) -> Option<[u8; 3]> {
+    let t = s.trim();
+    let digits = t.strip_prefix('#').unwrap_or(t).as_bytes();
+    if digits.len() != 3 && digits.len() != 6 {
+        return None;
+    }
+    let mut nibbles = [0u8; 6];
+    for (i, b) in digits.iter().enumerate() {
+        nibbles[i] = match b {
+            b'0'..=b'9' => b - b'0',
+            b'a'..=b'f' => b - b'a' + 10,
+            b'A'..=b'F' => b - b'A' + 10,
+            _ => return None,
+        };
+    }
+    if digits.len() == 3 {
+        Some([nibbles[0] * 17, nibbles[1] * 17, nibbles[2] * 17])
+    } else {
+        Some([
+            nibbles[0] * 16 + nibbles[1],
+            nibbles[2] * 16 + nibbles[3],
+            nibbles[4] * 16 + nibbles[5],
+        ])
+    }
+}
+
 pub fn color_to_hex(c: u32) -> String {
     format!("#{:06X}", c & 0xFFFFFF)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_hex_rgb_accepts_three_or_six_digits() {
+        assert_eq!(parse_hex_rgb("#B34"), Some([0xBB, 0x33, 0x44]));
+        assert_eq!(parse_hex_rgb("b34"), Some([0xBB, 0x33, 0x44]));
+        assert_eq!(parse_hex_rgb(" #1a2B3c "), Some([0x1A, 0x2B, 0x3C]));
+        assert_eq!(parse_hex_rgb("000000"), Some([0, 0, 0]));
+        assert_eq!(parse_hex_rgb("#ffffff"), Some([0xFF, 0xFF, 0xFF]));
+    }
+
+    #[test]
+    fn parse_hex_rgb_rejects_partial_and_non_rgb_text() {
+        for s in ["", "#", "12", "#12", "#1234", "#12345", "#1234567", "0x123456", "#12345678", "#GGHHII", "#12 456", "red"] {
+            assert_eq!(parse_hex_rgb(s), None, "unexpectedly accepted {s:?}");
+        }
+    }
 }

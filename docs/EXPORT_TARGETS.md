@@ -10,7 +10,7 @@ widget, a property or an action means the same thing everywhere. What differs is
 
 | | C | MicroPython | CircuitPython | ESPHome |
 |---|---|---|---|---|
-| Output | `ui.c/h`, one file per screen, helpers, build files | `ui.py`, `ui_helpers.py`, `ui_events.py`, `assets/` | the same files | `ui.yaml` (a package), `device.yaml`, `preview.yaml`, helper headers |
+| Output | `ui.c/h`, one file per screen, helpers, build files | `ui.py`, `ui_helpers.py`, `ui_events.py`, `assets/` | the same files | `ui.yaml` (a package), `device.yaml`, optional `hardware.yaml`, `preview.yaml`, helper headers |
 | Runs on | any LVGL 9 build | [lv_micropython](https://github.com/lvgl/lv_micropython) or [lvgl_micropython](https://github.com/lvgl-micropython/lvgl_micropython) (`import lvgl`) | CircuitPython firmware with the `lvgl` module of [omnipython-lvgl](https://github.com/PyDevices/omnipython-lvgl) | ESPHome's [`lvgl:`](https://esphome.io/components/lvgl/) component |
 | LVGL version | 9.0 – 9.6, your choice | the one your firmware bundles (set it in the export settings; 9.3 for lv_micropython, 9.4 for lvgl_micropython) | 9.6 (what omnipython-lvgl bundles) | 9.6 (what ESPHome bundles) |
 | Custom fonts | TinyTTF, cut down to the used characters | TinyTTF if the firmware binds it, same subsetting | not bound: the default font is used (LVGL `.bin` fonts can be loaded) | ESPHome `font:` with the used characters the font has as `glyphs` |
@@ -103,10 +103,25 @@ esphome run device.yaml      # after describing your display and touch controlle
 
 * `ui.yaml` is a package: `lvgl:` (pages, styles, theme), `font:`, `image:`, `globals:`, `script:`. It is regenerated on every
   export. Include it from your device configuration with `packages: ui: !include ui.yaml`.
-* `device.yaml` is created once and is yours: board, Wi-Fi, display, touch. LV Studio cannot know your wiring, so the
-  display and touch blocks are commented examples.
+* `hardware.yaml` is written for boards whose wiring LV Studio knows (the Sunton ESP32-4848S040 and similar ST7701S RGB
+  panels with GT911 touch): PSRAM, the `backlight_output` / `display_backlight` light, `lcd_spi`, `touchscreen_bus`,
+  `tft_display` and `tft_touch`, and the `lvgl:` display / touch keys. It is regenerated on every export from **Project ▸
+  Display & device ▸ Hardware**; keep a copy if you edit it yourself. The generated `device.yaml` includes it next to
+  `ui.yaml`. ESPHome merges the two `lvgl:` blocks, so the UI package stays free of hardware ids and still works in
+  `preview.yaml`.
+* `device.yaml` is created once and is yours: board, Wi-Fi, sensors. It includes `ui.yaml` and, for a supported board,
+  `hardware.yaml`. When there is no hardware description, LV Studio cannot know your wiring and the display and touch
+  blocks are commented examples. An existing `device.yaml` is never overwritten: add `hardware: !include hardware.yaml`
+  to it yourself when re-exporting an older project for such a board.
 * `preview.yaml` uses ESPHome's `host` platform and an SDL display; the mouse is the touch screen, so you can click through the UI.
-  It is also the quickest way to see what ESPHome makes of it.
+  It is also the quickest way to see what ESPHome makes of it, and needs none of the hardware ids.
+
+**Display sleep.** Under *Project ▸ Export settings ▸ Display sleep (seconds)*, set a number from 1 to 3600 to turn the
+backlight off and pause LVGL after that long without a touch (`on_idle` → `light.turn_off: display_backlight` and
+`lvgl.pause: {show_snow: false}`). A touch resumes it (`lvgl.is_paused`, `light.turn_on`, `lvgl.resume`,
+`lvgl.widget.redraw`). 0 (the default) writes no sleep actions. Sleep needs the generated `hardware.yaml`: without a
+supported board, or without a backlight / touchscreen, LV Studio omits the actions that would refer to missing ids and
+warns instead.
 
 How things map:
 

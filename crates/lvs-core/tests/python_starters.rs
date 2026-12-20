@@ -52,6 +52,7 @@ const EXPECTED: &[(&str, bool, bool)] = &[
     ("makerfabs-matouch-19-breakout", true, false),
     ("makerfabs-matouch-rotary-21", true, false),
     ("makerfabs-matouch-amoled-18", false, false),
+    ("esp32-4848s040", true, false),
     ("waveshare-esp32-c6-lcd-1-3", true, false),
 ];
 

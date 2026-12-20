@@ -236,10 +236,19 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                             match lang.as_str() {
                                 "micropython" => "Python for the lvgl module of lv_micropython: ui.py, ui_helpers.py, ui_events.py and the assets folder.",
                                 "circuitpython" => "The same Python for CircuitPython firmware with the lvgl module of omnipython-lvgl (LVGL 9.6): ui.py, ui_helpers.py, ui_events.py and the assets folder.",
-                                "esphome" => "YAML for ESPHome's lvgl: component: ui.yaml (a package), device.yaml, preview.yaml (runs on your computer). ESPHome bundles LVGL 9.6.",
+                                "esphome" => "YAML for ESPHome's lvgl: component: ui.yaml (a package), device.yaml, hardware.yaml for known boards, preview.yaml (runs on your computer). ESPHome bundles LVGL 9.6.",
                                 _ => "LVGL C sources with a CMake or ESP-IDF build file.",
                             },
                         ).size(10.5));
+                        if lang == "esphome" {
+                            form_row(ui, "Display sleep (seconds)", |ui| {
+                                ui.add_sized([80.0, 22.0], egui::DragValue::new(&mut e.esphome_sleep_s).range(0..=3600).suffix(" s"));
+                            });
+                            ui.label(theme::faint(
+                                ui,
+                                "0 = never sleep. Otherwise the backlight turns off and LVGL pauses after this many seconds without a touch; a touch wakes it. Uses the backlight and touchscreen in the generated hardware.yaml (needs a board with hardware settings).",
+                            ).size(10.5));
+                        }
                         if lang != "esphome" {
                             form_row(ui, "LVGL version", |ui| {
                                 egui::ComboBox::from_id_salt("ps-lvgl-version").selected_text(format!("LVGL {}", e.lvgl_version)).show_ui(ui, |ui| {

@@ -226,6 +226,9 @@ pub struct ExportCfg {
     /// saved before the question existed, with a language other than C, count as picked.
     #[serde(default)]
     pub language_chosen: bool,
+    /// ESPHome only: seconds without a touch before the backlight goes off and LVGL pauses. `0` keeps the display on.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub esphome_sleep_s: u32,
 }
 /// The LVGL release the lv_micropython builds bundle (at the time of writing).
 pub const MICROPYTHON_LVGL: &str = "9.3";
@@ -257,6 +260,9 @@ fn default_image_mode() -> String {
 }
 fn yes() -> bool {
     true
+}
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 impl ExportCfg {
     /// Switch the export target (and remember that the user picked one). lv_micropython bundles an older LVGL than
@@ -326,6 +332,7 @@ impl Default for ExportCfg {
             lvgl_version: default_lvgl_version(),
             language: default_language(),
             language_chosen: false,
+            esphome_sleep_s: 0,
         }
     }
 }

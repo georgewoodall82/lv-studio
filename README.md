@@ -31,7 +31,7 @@ alternative built around one idea: **the preview must never lie**.
 | **Reuse** | Components (linked prefabs), copy/paste, duplicate, wrap in container |
 | **Assets** | PNG/JPG/BMP/GIF/WebP → LVGL image arrays (ARGB8888, RGB565, RGB565A8, RGB888, L8, A8) or files; TTF/OTF via tiny_ttf |
 | **Simulate** | Press **F5**: the real LVGL runtime runs inside the editor — click, drag, type, switch screens, watch animations |
-| **Export** | LVGL 9 **C**: `ui.c/h`, one file per screen, styles, images, fonts, helpers, CMake, and a user-owned `ui_events.c` that is never overwritten. Or **MicroPython** (lv_micropython / lvgl_micropython), **CircuitPython** (omnipython-lvgl), or an **ESPHome** package (`lvgl:` YAML) — the first export asks which, once — see [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md) |
+| **Export** | LVGL 9 **C**: `ui.c/h`, one file per screen, styles, images, fonts, helpers, CMake, and a user-owned `ui_events.c` that is never overwritten. Or **MicroPython** (lv_micropython / lvgl_micropython), **CircuitPython** (omnipython-lvgl), or an **ESPHome** package (`ui.yaml`, optional generated `hardware.yaml`, display sleep) — the first export asks which, once — see [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md) |
 | **Devices** | A display catalog on the *New project* screen (tabs per manufacturer; picking a display fills in resolution, colour format and pixel density), 21 generic size presets, any custom size, light/dark LVGL theme, RGB565/ARGB preview formats |
 | **Starter projects** | For supported boards: a ready-to-flash **ESP-IDF**, **Arduino**, **MicroPython** or **CircuitPython** project with the screen and touch working, your UI exported into it, and a beginner README. Offered after creating a project, or any time via *File ▸ Create starter project* (`lv-studio starter`) |
 | **AI** | MCP server: 50+ tools, a design guide, prompts. Agents render screenshots, click through the UI, validate and export |
@@ -148,6 +148,7 @@ at any time from the *File* menu, or with `lv-studio starter project.lvstudio --
 | Makerfabs MaTouch 1.9″ TFT Breakout, MA1989BRK (320 × 170, ST7789V2) | Arduino, MicroPython |
 | Makerfabs MaTouch 4.0″ ST7701 (480 × 480), Rotary IPS 2.1″ ST7701 (480 × 480, round) | Arduino (GFX Library for Arduino), MicroPython |
 | Makerfabs MaTouch AMOLED 1.8″ SH8601 (368 × 448) | Arduino (GFX Library for Arduino) |
+| Sunton ESP32-4848S040 4.0″ HMI (ESP32-S3, 480 × 480, ST7701S, GT911) | Arduino (GFX Library for Arduino), MicroPython |
 | Waveshare ESP32-C6-LCD-1.3 (ESP32-C6, 240 × 240, no touch) | ESP-IDF, Arduino, MicroPython |
 
 The starter projects for these boards compile (ESP-IDF 5.5, Arduino ESP32 core 3.3.12, earlephilhower RP2040 core), but
@@ -209,7 +210,7 @@ lv_subject_set_int(ui_var_target_temp, 23); /* variables drive bound widgets (LV
   directly. Change it any time under *Project ▸ Export settings ▸ Output folder*.
 * Pick the display **colour format** (e.g. RGB565) under *Project ▸ Display & device*: the preview renders in it, so gradients
   show the banding your device will have.
-* **MicroPython and ESPHome:** *Project ▸ Export settings ▸ Export as* (or `lv-studio export --language micropython|esphome`) writes the same UI as Python for lv_micropython or as an ESPHome package instead of C. The generated code is run against real lv_micropython and a real ESPHome build in the tests; what maps and what does not is in [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md).
+* **MicroPython and ESPHome:** *Project ▸ Export settings ▸ Export as* (or `lv-studio export --language micropython|esphome`) writes the same UI as Python for lv_micropython or as an ESPHome package instead of C. For ESPHome, boards whose wiring LV Studio knows (such as the Sunton ESP32-4848S040) also get a `hardware.yaml` package with the display, touch, backlight and LVGL wiring; **Display sleep (seconds)** adds after-touch idle sleep. The generated code is run against real lv_micropython and a real ESPHome build in the tests; what maps and what does not is in [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md).
 * `ui_events.c` is created once and then belongs to you: put the bodies of your `Call C function` actions there. Prefer your own files (or a `main.cpp`)? Turn off *Event stubs* in Project settings; the prototypes stay in `ui_events.h`.
 
 ## Connect a display to Home Assistant
@@ -276,9 +277,11 @@ If your thermostat lacks `hvac_action`, clear **Attribute** on `status` to show 
 
 ### Set up the panel once
 
-- Keep your working board, display, touch and network configuration in `device.yaml`.
-  Use the generated `ui.yaml` package. On a new panel the device file is a starting point
-  and needs hardware setup. Re-export leaves an existing `device.yaml` untouched.
+- Keep your working board and network configuration in `device.yaml`. Use the generated
+  `ui.yaml` package and, for a supported board, `hardware.yaml` (display, touch, backlight
+  and LVGL wiring). On a new panel the device file is a starting point and needs Wi-Fi and
+  `api:` setup. Re-export leaves an existing `device.yaml` untouched, so add
+  `hardware: !include hardware.yaml` to an older one yourself.
 - Linked variables enable the [ESPHome native API](https://esphome.io/components/api/) in the
   package. Configure API encryption in the device file before installation. Add the panel
   through the [ESPHome integration](https://www.home-assistant.io/integrations/esphome/).

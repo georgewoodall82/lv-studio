@@ -290,6 +290,110 @@ fn esphome_files_and_structure() {
     assert!(text(&files, "device.yaml").contains("!include ui.yaml"));
 }
 
+fn board_4848(sleep_s: u32) -> Project {
+    let b = boards::board("esp32-4848s040").expect("no 4848S040 board");
+    let mut p = templates::blank("Panel 4848", 480, 480);
+    boards::apply_board(&mut p, b, &boards::Choices::for_board(b));
+    p.export.set_language("esphome");
+    p.export.esphome_sleep_s = sleep_s;
+    p
+}
+
+#[test]
+fn esphome_hardware_package_and_sleep() {
+    let (files, warnings) = generate(&board_4848(0), None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let hw = text(&files, "hardware.yaml");
+    for part in [
+        "psram:\n  mode: octal\n  speed: 80MHz",
+        "platform: ledc",
+        "id: backlight_output",
+        "pin: GPIO38",
+        "id: display_backlight",
+        "id: lcd_spi",
+        "clk_pin: GPIO48",
+        "mosi_pin: GPIO47",
+        "id: touchscreen_bus",
+        "sda: GPIO19",
+        "number: GPIO45",
+        "platform: st7701s",
+        "id: tft_display",
+        "spi_mode: MODE3",
+        "data_rate: 2MHz",
+        "color_order: RGB",
+        "pclk_frequency: 12MHz",
+        "hsync_pulse_width: 8",
+        "vsync_back_porch: 10",
+        "init_sequence:\n      - [0x01]\n      - [0xFF, 0x77, 0x01, 0x00, 0x00, 0x10]\n      - [0xCD, 0x00]",
+        "red:\n        - GPIO11",
+        "blue:\n        - GPIO4",
+        "platform: gt911",
+        "id: tft_touch",
+        "x_max: 480",
+        "displays:\n    - tft_display",
+        "touchscreens:\n    - tft_touch",
+    ] {
+        assert!(hw.contains(part), "hardware.yaml is missing `{part}`:\n{hw}");
+    }
+    for absent in ["on_idle", "lvgl.pause", "lvgl.is_paused", "lvgl.resume", "lvgl.widget.redraw", "light.turn_on", "light.turn_off"] {
+        assert!(!hw.contains(absent), "sleep is off but hardware.yaml has `{absent}`:\n{hw}");
+    }
+    assert!(files.iter().find(|f| f.path == "hardware.yaml").unwrap().overwrite, "hardware.yaml follows the board settings on every export");
+    let dev = text(&files, "device.yaml");
+    assert!(dev.contains("  ui: !include ui.yaml\n  hardware: !include hardware.yaml\n"), "{dev}");
+    assert!(!files.iter().find(|f| f.path == "device.yaml").unwrap().overwrite);
+    let ui = text(&files, "ui.yaml");
+    assert!(ui.contains("\nlvgl:\n") && !ui.contains("tft_display"), "the UI package stays hardware free:\n{ui}");
+    let prev = text(&files, "preview.yaml");
+    assert!(prev.contains("platform: sdl") && !prev.contains("hardware.yaml") && !prev.contains("tft_display"), "{prev}");
+
+    let (files, _) = generate(&board_4848(5), None).unwrap();
+    let hw = text(&files, "hardware.yaml");
+    for part in [
+        "on_idle:\n    timeout: 5s\n    then:\n      - light.turn_off: display_backlight\n      - lvgl.pause:\n          show_snow: false",
+        "lvgl.is_paused: {}",
+        "light.turn_on: display_backlight",
+        "lvgl.resume: {}",
+        "lvgl.widget.redraw: {}",
+    ] {
+        assert!(hw.contains(part), "sleep YAML is missing `{part}`:\n{hw}");
+    }
+    let ui = text(&files, "ui.yaml");
+    assert!(!ui.contains("on_idle") && !ui.contains("lvgl.pause"), "{ui}");
+}
+
+#[test]
+fn esphome_sleep_without_backlight_never_references_a_missing_light() {
+    let mut p = board_4848(5);
+    let board = lvs_core::boards::board("esp32-4848s040").unwrap();
+    let mut hw = (board.hardware.unwrap())();
+    hw.backlight = lvs_core::hw::Backlight::None;
+    p.display.hw = Some(hw);
+    let (files, warnings) = generate(&p, None).unwrap();
+    let yaml = text(&files, "hardware.yaml");
+    assert!(yaml.contains("lvgl.pause:") && yaml.contains("lvgl.resume:"), "{yaml}");
+    for absent in ["display_backlight", "backlight_output", "light.turn_on", "light.turn_off"] {
+        assert!(!yaml.contains(absent), "no backlight but hardware.yaml has `{absent}`:\n{yaml}");
+    }
+    assert!(warnings.iter().any(|w| w.contains("no backlight")), "{warnings:?}");
+}
+
+#[test]
+fn esphome_sleep_without_hardware_never_references_missing_ids() {
+    let mut p = with_language(templates::blank("No board", 320, 240), "esphome", "9.6");
+    p.export.esphome_sleep_s = 5;
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(!files.iter().any(|f| f.path == "hardware.yaml"), "no hardware description, no hardware.yaml");
+    assert!(warnings.iter().any(|w| w.contains("sleep")), "the user is told why sleep is off: {warnings:?}");
+    for f in &files {
+        let text = f.as_str();
+        for absent in ["on_idle", "display_backlight", "lvgl.pause", "lvgl.is_paused", "lvgl.resume", "lvgl.widget.redraw"] {
+            assert!(!text.contains(absent), "{} has a dangling `{absent}`:\n{text}", f.path);
+        }
+    }
+    assert!(!text(&files, "device.yaml").contains("hardware.yaml"));
+}
+
 #[test]
 fn esphome_helpers_only_use_widgets_esphome_enabled() {
     // ESPHome writes `LV_USE_<WIDGET> 0` into lv_conf.h for every widget the YAML does not use, which removes the
@@ -600,6 +704,7 @@ fn esphome_packages_validate() {
         ("linked-thermostat".into(), thermostat),
         ("switch-panel".into(), linked_switch("switch.kerstboom", "int", true)),
         ("brightness-panel".into(), linked_brightness("light.desk_lamp", true)),
+        ("4848-sleep".into(), board_4848(5)),
     ]) {
         let p = with_language(p, "esphome", "9.6");
         let (files, _) = generate(&p, None).unwrap();
@@ -607,6 +712,9 @@ fn esphome_packages_validate() {
         write_files(&files, &dir).unwrap();
         // Also validate the live package with the same SDL host hardware fixture.
         let mut configs = vec!["preview.yaml"];
+        if files.iter().any(|f| f.path == "hardware.yaml") {
+            configs.push("device.yaml");
+        }
         if files.iter().any(|f| f.path == "preview-ui.yaml") {
             let live = text(&files, "preview.yaml").replace("!include preview-ui.yaml", "!include ui.yaml");
             std::fs::write(dir.join("live.yaml"), live).unwrap();

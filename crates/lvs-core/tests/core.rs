@@ -487,6 +487,36 @@ fn export_folder_setting() {
 }
 
 #[test]
+fn esphome_sleep_setting_is_backwards_compatible() {
+    let p = project();
+    assert_eq!(p.export.esphome_sleep_s, 0, "a new project never sleeps");
+    let mut v: serde_json::Value = serde_json::from_str(&p.to_json()).unwrap();
+    assert!(v["export"].get("esphome_sleep_s").is_none(), "zero is omitted from the file");
+    v["export"].as_object_mut().unwrap().remove("esphome_sleep_s");
+    assert_eq!(Project::from_json(&v.to_string()).unwrap().export.esphome_sleep_s, 0);
+    let mut p = p;
+    p.export.esphome_sleep_s = 5;
+    assert_eq!(Project::from_json(&p.to_json()).unwrap().export.esphome_sleep_s, 5);
+}
+
+#[test]
+fn esphome_init_sequence_parses_decimal_hex_and_mixed_bytes() {
+    use lvs_core::hw::{format_esphome_init_sequence, parse_esphome_init_sequence};
+    let seq = parse_esphome_init_sequence("1\n0xFF 0x77 0x01 0x00 0x00 0x10\n\n0xcd\t205\n").unwrap();
+    assert_eq!(seq, vec![vec![1], vec![255, 119, 1, 0, 0, 16], vec![205, 205]]);
+    assert_eq!(parse_esphome_init_sequence("  \n\t\n").unwrap(), Vec::<Vec<u8>>::new());
+    assert_eq!(
+        format_esphome_init_sequence(&seq),
+        "0x01\n0xFF 0x77 0x01 0x00 0x00 0x10\n0xCD 0xCD"
+    );
+    assert_eq!(parse_esphome_init_sequence(&format_esphome_init_sequence(&seq)).unwrap(), seq);
+    for bad in ["0x100", "256", "hello", "0xZZ", "0x01 nope", "-1"] {
+        assert!(parse_esphome_init_sequence(bad).is_err(), "{bad} should be rejected");
+    }
+    assert!(parse_esphome_init_sequence("0x01\n0xFF 0xZZ").unwrap_err().contains("line 2"));
+}
+
+#[test]
 fn board_catalog_and_starter_projects() {
     use lvs_core::hw::*;
     use lvs_core::{board_project, boards};
@@ -742,6 +772,38 @@ fn board_starter(id: &str, fw: lvs_core::hw::Framework) -> std::collections::BTr
 }
 
 #[test]
+fn esp32_4848s040_board_carries_esphome_hardware() {
+    use lvs_core::boards;
+    use lvs_core::hw::{Backlight, Bus, TouchBus};
+
+    let b = boards::board("esp32-4848s040").expect("the board is in the catalog");
+    assert_eq!((b.width, b.height), (480, 480));
+    assert_eq!(b.vendor, "sunton");
+    assert!(boards::vendor(b.vendor).is_some());
+    assert!(!b.image.is_empty());
+    let hw = (b.hardware.expect("board has hardware"))();
+    assert!(hw.problems().is_empty(), "{:?}", hw.problems());
+    assert_eq!(hw.mcu, "esp32s3");
+    assert_eq!(hw.display.driver, "st7701");
+    assert_eq!(hw.display.esphome_init_sequence, vec![vec![1], vec![0xFF, 0x77, 0x01, 0x00, 0x00, 0x10], vec![0xCD, 0x00]]);
+    let Bus::Rgb16(rgb) = &hw.display.bus else { panic!("an RGB panel") };
+    assert_eq!(rgb.data, [4, 5, 6, 7, 15, 8, 20, 3, 46, 9, 10, 11, 12, 13, 14, 0]);
+    assert_eq!((rgb.de, rgb.hsync, rgb.vsync, rgb.pclk), (18, 16, 17, 21));
+    assert_eq!(rgb.pclk_hz, 12_000_000);
+    let spi = rgb.init_spi.as_ref().unwrap();
+    assert_eq!((spi.cs, spi.sclk, spi.mosi), (39, 48, 47));
+    let touch = hw.touch.as_ref().unwrap();
+    assert_eq!(touch.driver, "gt911");
+    assert!(matches!(touch.bus, TouchBus::I2c { sda: 19, scl: 45, .. }));
+    assert_eq!(hw.backlight, Backlight::Pwm { pin: 38, active_high: true });
+    assert_eq!(hw.memory.psram.as_deref(), Some("octal"));
+    // the other boards keep their old defaults: no ESPHome byte sequence unless one was written for them
+    let old = (boards::board("makerfabs-matouch-4-st7701").unwrap().hardware.unwrap())();
+    assert!(old.display.esphome_init_sequence.is_empty());
+    assert_eq!(old.display.init, "type1");
+}
+
+#[test]
 fn catalog_boards_from_squareline_list() {
     use lvs_core::board_project;
     use lvs_core::hw::Framework;
@@ -861,8 +923,14 @@ fn hardware_description_new_fields_round_trip() {
     let hw = (lvs_core::boards::board("makerfabs-matouch-19-breakout").unwrap().hardware.unwrap())();
     let json = serde_json::to_string(&hw).unwrap();
     assert!(json.contains("\"kind\":\"i80\""), "{json}");
+    assert!(!json.contains("esphome_init_sequence"), "an empty ESPHome table is omitted: {json}");
     let back: Hw = serde_json::from_str(&json).unwrap();
     assert_eq!(back, hw);
+    let mut with_seq = hw.clone();
+    with_seq.display.esphome_init_sequence = vec![vec![1], vec![0xFF, 0x77, 0x01, 0x00, 0x00, 0x10], vec![0xCD, 0x00]];
+    let json = serde_json::to_string(&with_seq).unwrap();
+    assert!(json.contains("\"esphome_init_sequence\":[[1],[255,119,1,0,0,16],[205,0]]"), "{json}");
+    assert_eq!(serde_json::from_str::<Hw>(&json).unwrap(), with_seq);
     // old descriptions (without the new fields) still load
     let old = r#"{"mcu":"esp32s3","display":{"driver":"rgb16","width":800,"height":480,"bus":{"kind":"rgb16","de":42,"vsync":41,"hsync":40,"pclk":39,"data":[21,47,48,45,38,9,10,11,12,13,14,7,17,18,3,46],"pclk_hz":16000000,"hsync_pulse":4,"hsync_back":8,"hsync_front":8,"vsync_pulse":4,"vsync_back":8,"vsync_front":8}},"touch":{"driver":"gt911","bus":{"kind":"i2c","port":0,"sda":15,"scl":16,"freq_hz":400000,"addr":93}}}"#;
     let h: Hw = serde_json::from_str(old).unwrap();
@@ -1011,4 +1079,49 @@ fn zip_export_keeps_relative_paths() {
     let zip = vfs::zip_files(std::path::Path::new(""), &files).unwrap();
     let got: Vec<String> = vfs::unzip(&zip).unwrap().into_iter().map(|f| f.0).collect();
     assert_eq!(got, ["ui.c", "screens/ui_home.c"]);
+}
+
+#[test]
+fn rename_variable_rewrites_references_in_screens_and_components() {
+    let mut p = templates::blank("t", 320, 240);
+    let var = ops::add_variable(&mut p, "temp", "int", json!(1)).unwrap();
+    let screen = p.screens[0].id;
+    let panel = ops::add_widget(&mut p, screen, "container", None).unwrap();
+    let label = ops::add_widget(&mut p, panel, "label", None).unwrap();
+    p.find_mut(label).unwrap().bindings.push(Binding { prop: "text".into(), variable: "temp".into(), format: "%d".into(), value: 0 });
+    ops::add_event(&mut p, label, "clicked", "set_variable", json!({"variable": "temp", "value": "7"})).unwrap();
+
+    let root_id = p.alloc_id();
+    let component_id = p.alloc_id();
+    let mut root = Widget::new(root_id, "card", "container");
+    root.bindings.push(Binding { prop: "value".into(), variable: "temp".into(), format: String::new(), value: 0 });
+    p.components.push(Component { id: component_id, name: "card".into(), root });
+    ops::add_event(&mut p, root_id, "clicked", "increment_variable", json!({"variable": "temp", "delta": 1})).unwrap();
+
+    ops::rename_variable(&mut p, var, " TEMP new ").unwrap();
+    assert!(p.variable("temp").is_none());
+    assert_eq!(p.variable("temp_new").unwrap().id, var);
+    let label = p.find(label).unwrap();
+    assert_eq!(label.bindings[0].variable, "temp_new");
+    assert_eq!(label.events[0].args["variable"], "temp_new");
+    assert_eq!(p.components[0].root.bindings[0].variable, "temp_new");
+    assert_eq!(p.components[0].root.events[0].args["variable"], "temp_new");
+}
+
+#[test]
+fn rename_variable_validates_name_and_id() {
+    let mut p = templates::blank("t", 320, 240);
+    let a = ops::add_variable(&mut p, "a", "int", json!(0)).unwrap();
+    let b = ops::add_variable(&mut p, "b", "int", json!(0)).unwrap();
+    assert!(ops::rename_variable(&mut p, a, "   ").is_err());
+    assert!(ops::rename_variable(&mut p, a, "").is_err());
+    assert!(p.variable("item").is_none(), "blank input must not be sanitized into a name");
+    assert!(ops::rename_variable(&mut p, a, "b").is_err(), "duplicate name");
+    assert!(ops::rename_variable(&mut p, 999_999, "c").is_err(), "unknown id");
+    assert_eq!(p.variable("a").unwrap().id, a);
+    ops::rename_variable(&mut p, a, " A B ").unwrap();
+    assert_eq!(p.variable("a_b").unwrap().id, a);
+    ops::rename_variable(&mut p, a, "a_b").unwrap(); // identical name is a no-op
+    assert_eq!(p.variables.len(), 2);
+    assert_eq!(p.variable("b").unwrap().id, b);
 }

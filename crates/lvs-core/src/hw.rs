@@ -135,6 +135,10 @@ pub struct DisplayHw {
     /// empty for the first). Different panels on the same controller need different register settings.
     #[serde(default)]
     pub init: String,
+    /// ESPHome's `init_sequence:` for the panel: one command per entry, each byte written as a number. Only panels with
+    /// a byte-wise start-up table (ST7701S and friends) need it; the Arduino starters use [`DisplayHw::init`] instead.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub esphome_init_sequence: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -305,8 +309,51 @@ pub struct TouchHw {
 impl DisplayHw {
     /// A display with the usual colours and orientation: not inverted, RGB order, not flipped, no gap.
     pub fn new(driver: &str, width: u32, height: u32, bus: Bus) -> DisplayHw {
-        DisplayHw { driver: driver.to_string(), width, height, bus, invert: false, bgr: false, flip: false, gap_x: 0, gap_y: 0, init: String::new() }
+        DisplayHw {
+            driver: driver.to_string(),
+            width,
+            height,
+            bus,
+            invert: false,
+            bgr: false,
+            flip: false,
+            gap_x: 0,
+            gap_y: 0,
+            init: String::new(),
+            esphome_init_sequence: Vec::new(),
+        }
     }
+}
+
+/// Read an ESPHome `init_sequence:` table from the hardware editor: one command per line, bytes separated by spaces or
+/// tabs, each byte decimal (`1`) or hex (`0xFF`). Blank lines are ignored. The error names the first bad line.
+pub fn parse_esphome_init_sequence(text: &str) -> Result<Vec<Vec<u8>>, String> {
+    let mut out = Vec::new();
+    for (i, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let mut cmd = Vec::new();
+        for tok in line.split_whitespace() {
+            let byte = if let Some(hex) = tok.strip_prefix("0x").or_else(|| tok.strip_prefix("0X")) {
+                u8::from_str_radix(hex, 16).map_err(|_| format!("line {}: `{tok}` is not a byte in hex", i + 1))?
+            } else {
+                tok.parse::<u8>().map_err(|_| format!("line {}: `{tok}` is not a byte in decimal or hex", i + 1))?
+            };
+            cmd.push(byte);
+        }
+        out.push(cmd);
+    }
+    Ok(out)
+}
+
+/// Write an `init_sequence:` table back into the editor, one command per line, bytes in hex.
+pub fn format_esphome_init_sequence(seq: &[Vec<u8>]) -> String {
+    seq.iter()
+        .map(|cmd| cmd.iter().map(|b| format!("0x{b:02X}")).collect::<Vec<_>>().join(" "))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 impl TouchHw {

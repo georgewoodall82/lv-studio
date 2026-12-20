@@ -153,20 +153,61 @@ pub fn text_edit(ui: &mut Ui, v: &mut String, multiline: bool) -> bool {
     }
 }
 
-/// Checkerboard-free colour swatch with a popup: Material palette, picker and hex field.
+/// Commit a valid hex draft, returning its canonical `#RRGGBB` form.
+fn commit_hex_draft(draft: &str, hex: &mut String) -> Option<String> {
+    let [r, g, b] = palette::parse_hex_rgb(draft)?;
+    let c = ((r as u32) << 16) | ((g as u32) << 8) | b as u32;
+    let canonical = palette::color_to_hex(c);
+    *hex = canonical.clone();
+    Some(canonical)
+}
+
+/// Shared behaviour of the row and popup hex fields: commit valid drafts as they are typed,
+/// cancel on Escape, and normalize (or drop an incomplete draft) when the field loses focus.
+fn hex_edit_response(ui: &Ui, r: &Response, buf: &mut String, hex: &mut String, changed: &mut bool) {
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) && r.has_focus() {
+        *buf = palette::color_to_hex(parse_color(hex).unwrap_or(0));
+        r.surrender_focus();
+        return;
+    }
+    if r.changed() && commit_hex_draft(buf, hex).is_some() {
+        *changed = true;
+    }
+    if r.lost_focus() {
+        *buf = palette::color_to_hex(parse_color(hex).unwrap_or(0));
+    }
+}
+
+/// Colour swatch with a live editable hex field and a Material palette / picker popup.
 pub fn color_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, hex: &mut String) -> bool {
     let p = pal(ui);
     let mut changed = false;
-    let rgb = parse_color(hex).unwrap_or(0);
-    let col = Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
-    let w = fill_width(ui);
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
-    ui.painter().rect(rect, 3.0, p.bg_input, Stroke::new(1.0, if resp.hovered() { p.border_strong } else { p.border }), egui::StrokeKind::Inside);
-    let sw = egui::Rect::from_min_size(rect.min + Vec2::new(3.0, 3.0), Vec2::new(26.0, 16.0));
-    ui.painter().rect(sw, 2.0, col, Stroke::new(1.0, Color32::from_black_alpha(80)), egui::StrokeKind::Inside);
-    ui.painter().text(rect.left_center() + Vec2::new(36.0, 0.0), egui::Align2::LEFT_CENTER, palette::color_to_hex(rgb), egui::FontId::monospace(12.0), p.text);
+    let mut rgb = parse_color(hex).unwrap_or(0);
+    let mut col = Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+    let edit_id = sid(&id).with("hex-edit");
+    let row_id = edit_id.with("row");
+    let popup_id = edit_id.with("popup");
+    // One draft for both fields; only clobber it when neither is being edited and `hex` changed elsewhere.
+    let editing = ui.ctx().memory(|m| m.has_focus(row_id) || m.has_focus(popup_id));
+    let mut buf: String = ui.data(|d| d.get_temp::<String>(edit_id)).unwrap_or_default();
+    let buf_rgb = palette::parse_hex_rgb(&buf).map(|[r, g, b]| ((r as u32) << 16) | ((g as u32) << 8) | b as u32);
+    if !editing && buf_rgb != Some(rgb) {
+        buf = palette::color_to_hex(rgb);
+    }
 
-    let popup = egui::Popup::from_toggle_button_response(&resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).id(sid(&id).with("popup"));
+    let w = fill_width(ui);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::hover());
+    ui.painter().rect(rect, 3.0, p.bg_input, Stroke::new(1.0, if resp.hovered() { p.border_strong } else { p.border }), egui::StrokeKind::Inside);
+    let sw = egui::Rect::from_min_size(rect.min + Vec2::new(3.0, 3.0), Vec2::new(24.0, 16.0));
+    let sw_resp = ui.interact(sw, sid(&id).with("swatch"), Sense::click());
+    ui.painter().rect(sw, 2.0, col, Stroke::new(1.0, Color32::from_black_alpha(80)), egui::StrokeKind::Inside);
+    let hex_rect = egui::Rect::from_min_size(rect.min + Vec2::new(32.0, 1.0), Vec2::new((rect.width() - 34.0).clamp(20.0, 110.0), 20.0));
+    let r = ui.put(hex_rect, TextEdit::singleline(&mut buf).id(row_id).desired_width(hex_rect.width()).font(egui::TextStyle::Monospace));
+    hex_edit_response(ui, &r, &mut buf, &mut *hex, &mut changed);
+    rgb = parse_color(hex).unwrap_or(0);
+    col = Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);
+
+    let popup = egui::Popup::from_toggle_button_response(&sw_resp).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).id(sid(&id).with("popup"));
     popup.show(|ui| {
         ui.set_width(236.0);
         ui.spacing_mut().item_spacing = Vec2::new(2.0, 2.0);
@@ -180,6 +221,8 @@ pub fn color_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, hex: &mut String
                     ui.painter().rect_filled(r, 2.0, Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8));
                     if rr.clicked() {
                         *hex = palette::color_to_hex(c);
+                        buf = hex.clone();
+                        col = Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
                         changed = true;
                     }
                     rr.on_hover_text(palette::color_to_hex(c));
@@ -194,6 +237,8 @@ pub fn color_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, hex: &mut String
                 ui.painter().rect(r, 2.0, Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8), Stroke::new(1.0, Color32::from_gray(80)), egui::StrokeKind::Inside);
                 if rr.clicked() {
                     *hex = palette::color_to_hex(c);
+                    buf = hex.clone();
+                    col = Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
                     changed = true;
                 }
             }
@@ -201,21 +246,18 @@ pub fn color_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, hex: &mut String
         ui.add_space(6.0);
         let mut c32 = col;
         if egui::color_picker::color_picker_color32(ui, &mut c32, Alpha::Opaque) {
-            *hex = palette::color_to_hex(((c32.r() as u32) << 16) | ((c32.g() as u32) << 8) | c32.b() as u32);
+            let c = ((c32.r() as u32) << 16) | ((c32.g() as u32) << 8) | c32.b() as u32;
+            *hex = palette::color_to_hex(c);
+            buf = hex.clone();
             changed = true;
         }
         ui.horizontal(|ui| {
             ui.label(theme::muted(ui, "Hex"));
-            let mut t = hex.clone();
-            let r = ui.add(TextEdit::singleline(&mut t).desired_width(90.0).font(egui::TextStyle::Monospace));
-            if r.changed() {
-                if let Some(c) = parse_color(&t) {
-                    *hex = palette::color_to_hex(c);
-                    changed = true;
-                }
-            }
+            let r = ui.add(TextEdit::singleline(&mut buf).id(popup_id).desired_width(90.0).font(egui::TextStyle::Monospace));
+            hex_edit_response(ui, &r, &mut buf, &mut *hex, &mut changed);
         });
     });
+    ui.data_mut(|d| d.insert_temp(edit_id, buf));
     changed
 }
 

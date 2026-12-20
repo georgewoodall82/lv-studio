@@ -149,7 +149,7 @@ The first time you export a project, LV Studio asks **What do you want to export
 * **CircuitPython** for CircuitPython firmware with the `lvgl` module from [omnipython-lvgl](https://github.com/PyDevices/omnipython-lvgl).
 * **ESPHome** for [ESPHome's LVGL component](https://esphome.io/components/lvgl/). See the [Home Assistant guide](HOME_ASSISTANT.md).
 
-The answer is saved in the project and remembered as the default for new projects. Change it any time under **Project ▸ Export settings ▸ Export as**. The same screen has **Output folder**: the first export asks where to write and remembers it, and later exports write there directly. (In the browser, Export downloads a zip instead.)
+The answer is saved in the project and remembered as the default for new projects. Change it any time under **Project ▸ Export settings ▸ Export as**. The same screen has **Output folder**: the first export asks where to write and remembers it, and later exports write there directly. For ESPHome it also has **Display sleep (seconds)**: 0 keeps the backlight on, or set 1–3600 to turn it off and pause LVGL after that long without a touch (a touch wakes it; this needs a board with generated `hardware.yaml`). (In the browser, Export downloads a zip instead.)
 
 For **C** you get `ui.c`, `ui.h`, one file per screen in `screens/`, styles, images, fonts, `ui_events.c` and `ui_events.h`, and a build file (CMake by default, or an ESP-IDF component). The generated `README.md` lists the `lv_conf.h` options the UI needs, such as `LV_USE_OBSERVER`, `LV_USE_TINY_TTF`, the fonts and the colour depth that matches your colour format.
 
@@ -177,7 +177,7 @@ The other targets write the same design in their own form:
 | Target | Files | To run it |
 |---|---|---|
 | MicroPython / CircuitPython | `ui.py`, `ui_helpers.py`, `ui_events.py`, `assets/` | copy them to your board and call `ui.init()` from your `main.py` / `code.py` |
-| ESPHome | `ui.yaml` (a package), `device.yaml` (yours), `preview.yaml`, helper headers | `esphome run preview.yaml` on your computer, or `esphome run device.yaml` on the panel |
+| ESPHome | `ui.yaml` (a package), `device.yaml` (yours), optional `hardware.yaml` for supported boards, `preview.yaml`, helper headers | `esphome run preview.yaml` on your computer, or `esphome run device.yaml` on the panel |
 
 [Export targets](EXPORT_TARGETS.md) explains what maps to each language and what does not, and the [Home Assistant guide](HOME_ASSISTANT.md) covers the ESPHome connection in detail.
 

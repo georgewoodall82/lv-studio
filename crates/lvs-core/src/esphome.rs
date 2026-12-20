@@ -14,7 +14,8 @@
 //! * Widgets ESPHome does not have (chart, scale, calendar, message box) are left out with a warning.
 //!
 //! Output: `ui.yaml` (a package: `lvgl:`, fonts, images, variables, scripts), `device.yaml` (the part you fill in: board,
-//! display, touch), `preview.yaml` (runs the UI in a window on your computer) and the helper headers.
+//! Wi-Fi, sensors), `hardware.yaml` for boards whose wiring is known (display, touch, backlight, LVGL display/touch/idle
+//! wiring), `preview.yaml` (runs the UI in a window on your computer) and the helper headers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -23,6 +24,7 @@ use std::path::Path;
 use crate::assets;
 use crate::codegen::{subset_font_bytes, GeneratedFile, GENERATOR};
 use crate::emit::build_program;
+use crate::hw::{Backlight, Bus, Hw, TouchBus};
 use crate::ir::*;
 use crate::model::*;
 
@@ -1503,6 +1505,219 @@ fn slug(s: &str) -> String {
     }
 }
 
+/// ESPHome spells GPIOs `GPIO12` (plain numbers work too, but this matches what `esphome config` prints).
+fn gpio(pin: i32) -> Y {
+    Y::P(format!("GPIO{pin}"))
+}
+
+/// ESPHome wants a frequency with a unit.
+fn frequency(hz: u32) -> Y {
+    if hz != 0 && hz % 1_000_000 == 0 {
+        Y::P(format!("{}MHz", hz / 1_000_000))
+    } else {
+        Y::P(format!("{hz}Hz"))
+    }
+}
+
+/// One `init_sequence:` command as a YAML flow sequence, e.g. `[0xFF, 0x77]` (the first command is a plain number).
+fn init_yaml(seq: &[Vec<u8>]) -> Y {
+    Y::L(
+        seq.iter()
+            .map(|cmd| Y::P(format!("[{}]", cmd.iter().map(|b| format!("0x{b:02X}")).collect::<Vec<_>>().join(", "))))
+            .collect(),
+    )
+}
+
+/// The hardware package: board wiring from `hw.rs` plus the `lvgl:` display / touch / idle wiring. It is written to
+/// `hardware.yaml` and included next to `ui.yaml` by the generated `device.yaml`. The `lvgl:` keys merge with the ones
+/// in `ui.yaml` (ESPHome packages merge maps), so the UI package stays usable on its own in `preview.yaml`.
+///
+/// Returns the YAML and whether a backlight light was written. Only panels whose pins and start-up table can be
+/// described faithfully (ST7701S RGB with a 3-wire SPI set-up) get a file: other boards keep the commented example in
+/// `device.yaml`.
+fn hardware_package(hw: &Hw, w: u32, h: u32, sleep_s: u32, warnings: &mut Vec<String>) -> Option<(String, bool)> {
+    let unsupported = |what: &str, warnings: &mut Vec<String>| {
+        warnings.push(format!("no ESPHome hardware.yaml for {what}; describe it in device.yaml instead"));
+        None
+    };
+    if hw.display.driver != "st7701" {
+        return unsupported(&format!("display driver `{}`", hw.display.driver), warnings);
+    }
+    let (rgb, init_spi) = match &hw.display.bus {
+        Bus::Rgb16(b) => (b, b.init_spi.as_ref()),
+        _ => return unsupported("this display bus", warnings),
+    };
+    let Some(init_spi) = init_spi else {
+        return unsupported("an RGB panel without a 3-wire SPI set-up", warnings);
+    };
+    if rgb.data.iter().any(|p| *p < 0) || rgb.de < 0 || rgb.hsync < 0 || rgb.vsync < 0 || rgb.pclk < 0 || init_spi.cs < 0 || init_spi.sclk < 0 || init_spi.mosi < 0 {
+        return unsupported("an RGB panel with an unconnected pin", warnings);
+    }
+    let i2c = match hw.touch.as_ref().map(|t| &t.bus) {
+        Some(TouchBus::I2c { sda, scl, .. }) => Some((*sda, *scl)),
+        _ => None,
+    };
+    if hw.touch.as_ref().is_some_and(|t| t.driver != "gt911" || i2c.is_none()) {
+        return unsupported("a touch controller other than GT911 on I2C", warnings);
+    }
+
+    let mut top: Vec<(String, Y)> = vec![];
+    if let Some(mode) = hw.memory.psram.as_deref() {
+        top.push(("psram".into(), m(vec![("mode", Y::P(mode.into())), ("speed", Y::P("80MHz".into()))])));
+    }
+
+    // Backlight: a PWM pin becomes an LEDC output plus a monochromatic light. A plain GPIO does the same with a digital
+    // output. Anything else (a controller register or an I2C helper chip) is left to the user's device.yaml.
+    let mut has_light = false;
+    match &hw.backlight {
+        Backlight::Pwm { pin, active_high: true } => {
+            let out = vec![("platform", Y::P("ledc".into())), ("id", Y::P("backlight_output".into())), ("pin", gpio(*pin)), ("frequency", Y::P("100Hz".into()))];
+            top.push(("output".into(), Y::L(vec![m(out)])));
+            top.push((
+                "light".into(),
+                Y::L(vec![m(vec![
+                    ("platform", Y::P("monochromatic".into())),
+                    ("name", Y::S("Backlight".into())),
+                    ("id", Y::P("display_backlight".into())),
+                    ("output", Y::P("backlight_output".into())),
+                    ("restore_mode", Y::P("ALWAYS_ON".into())),
+                ])]),
+            ));
+            has_light = true;
+        }
+        Backlight::Gpio { pin, active_high: true } => {
+            top.push(("output".into(), Y::L(vec![m(vec![("platform", Y::P("gpio".into())), ("id", Y::P("backlight_output".into())), ("pin", gpio(*pin))])])));
+            top.push((
+                "light".into(),
+                Y::L(vec![m(vec![
+                    ("platform", Y::P("monochromatic".into())),
+                    ("name", Y::S("Backlight".into())),
+                    ("id", Y::P("display_backlight".into())),
+                    ("output", Y::P("backlight_output".into())),
+                    ("restore_mode", Y::P("ALWAYS_ON".into())),
+                ])]),
+            ));
+            has_light = true;
+        }
+        _ => {}
+    }
+
+    top.push((
+        "spi".into(),
+        Y::L(vec![m(vec![
+            ("id", Y::P("lcd_spi".into())),
+            ("clk_pin", gpio(init_spi.sclk)),
+            ("mosi_pin", gpio(init_spi.mosi)),
+        ])]),
+    ));
+    if let Some((sda, scl)) = i2c {
+        let scl_yaml = if scl == 45 {
+            m(vec![("number", gpio(scl)), ("ignore_strapping_warning", Y::P("true".into()))])
+        } else {
+            gpio(scl)
+        };
+        top.push(("i2c".into(), Y::L(vec![m(vec![("id", Y::P("touchscreen_bus".into())), ("sda", gpio(sda)), ("scl", scl_yaml)])])));
+    }
+
+    let pins = |from: usize, to: usize| Y::L(rgb.data[from..to].iter().map(|p| gpio(*p)).collect());
+    let mut display = vec![
+        ("platform", Y::P("st7701s".into())),
+        ("id", Y::P("tft_display".into())),
+        ("dimensions", m(vec![("width", num(w)), ("height", num(h))])),
+        ("spi_mode", Y::P("MODE3".into())),
+        ("data_rate", Y::P("2MHz".into())),
+        ("color_order", Y::P(if hw.display.bgr { "BGR" } else { "RGB" }.into())),
+        ("invert_colors", Y::P(hw.display.invert.to_string())),
+        ("transform", m(vec![("mirror_x", Y::P("false".into())), ("mirror_y", Y::P("false".into()))])),
+        ("cs_pin", gpio(init_spi.cs)),
+        ("de_pin", gpio(rgb.de)),
+        ("hsync_pin", gpio(rgb.hsync)),
+        ("vsync_pin", gpio(rgb.vsync)),
+        ("pclk_pin", gpio(rgb.pclk)),
+        ("pclk_frequency", frequency(rgb.pclk_hz)),
+        ("pclk_inverted", Y::P(rgb.pclk_active_neg.to_string())),
+        ("hsync_pulse_width", num(rgb.hsync_pulse)),
+        ("hsync_front_porch", num(rgb.hsync_front)),
+        ("hsync_back_porch", num(rgb.hsync_back)),
+        ("vsync_pulse_width", num(rgb.vsync_pulse)),
+        ("vsync_front_porch", num(rgb.vsync_front)),
+        ("vsync_back_porch", num(rgb.vsync_back)),
+        ("update_interval", Y::P("never".into())),
+        ("auto_clear_enabled", Y::P("false".into())),
+        (
+            "data_pins",
+            m(vec![("red", pins(11, 16)), ("green", pins(5, 11)), ("blue", pins(0, 5))]),
+        ),
+    ];
+    if !hw.display.esphome_init_sequence.is_empty() {
+        display.push(("init_sequence", init_yaml(&hw.display.esphome_init_sequence)));
+    }
+    top.push(("display".into(), Y::L(vec![m(display)])));
+
+    let mut lvgl = vec![("displays".into(), Y::L(vec![Y::P("tft_display".into())]))];
+    if let Some(t) = hw.touch.as_ref() {
+        let x_max = if t.raw_x_max != 0 { t.raw_x_max } else { w };
+        let y_max = if t.raw_y_max != 0 { t.raw_y_max } else { h };
+        let mut touch = vec![
+            ("platform", Y::P("gt911".into())),
+            ("id", Y::P("tft_touch".into())),
+            ("display", Y::P("tft_display".into())),
+            (
+                "calibration",
+                m(vec![("x_min", num(0)), ("x_max", num(x_max)), ("y_min", num(0)), ("y_max", num(y_max))]),
+            ),
+            (
+                "transform",
+                m(vec![("mirror_x", Y::P(t.mirror_x.to_string())), ("mirror_y", Y::P(t.mirror_y.to_string())), ("swap_xy", Y::P(t.swap_xy.to_string()))]),
+            ),
+        ];
+        if sleep_s > 0 {
+            let mut wake = vec![];
+            if has_light {
+                wake.push(m(vec![("light.turn_on", Y::P("display_backlight".into()))]));
+            }
+            wake.push(m(vec![("lvgl.resume", Y::M(vec![]))]));
+            wake.push(m(vec![("lvgl.widget.redraw", Y::M(vec![]))]));
+            touch.push((
+                "on_touch",
+                m(vec![(
+                    "then",
+                    Y::L(vec![m(vec![(
+                        "if",
+                        m(vec![
+                            ("condition", m(vec![("lvgl.is_paused", Y::M(vec![]))])),
+                            ("then", Y::L(wake)),
+                        ]),
+                    )])]),
+                )]),
+            ));
+        }
+        top.push(("touchscreen".into(), Y::L(vec![m(touch)])));
+        lvgl.push(("touchscreens".into(), Y::L(vec![Y::P("tft_touch".into())])));
+    } else if sleep_s > 0 {
+        warnings.push("this board has no touchscreen, so a touch cannot wake the display after it goes to sleep".into());
+    }
+
+    if sleep_s > 0 {
+        let mut then = vec![];
+        if has_light {
+            then.push(m(vec![("light.turn_off", Y::P("display_backlight".into()))]));
+        } else {
+            warnings.push("this board has no backlight: LVGL pauses when the display sleeps, but the panel stays lit".into());
+        }
+        then.push(m(vec![("lvgl.pause", m(vec![("show_snow", Y::P("false".into()))]))]));
+        lvgl.push((
+            "on_idle".into(),
+            m(vec![("timeout", Y::P(format!("{sleep_s}s"))), ("then", Y::L(then))]),
+        ));
+    }
+    top.push(("lvgl".into(), Y::M(lvgl)));
+
+    let mut out = String::new();
+    emit_map(&top, 0, &mut out);
+    Some((out, has_light))
+}
+
 pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
     for v in &p.variables {
         if let Some(problem) = v.home_assistant.as_ref().and_then(|h| h.problem(&v.kind)) {
@@ -1865,17 +2080,38 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         files.push(GeneratedFile { path: "ui_events.h".into(), content: h.into_bytes(), overwrite: false });
     }
 
-    // ---- the device configuration and the preview -------------------------------------------------
+    // ---- the hardware package, the device configuration and the preview ---------------------------
     let name = slug(&p.name);
-    let (board, framework) = match p.display.hw.clone().or_else(|| crate::boards::board(&p.display.board).and_then(|b| b.hardware.map(|f| f()))) {
+    let (w, h) = (p.display.width, p.display.height);
+    let hw = p.display.hw.clone().or_else(|| crate::boards::board(&p.display.board).and_then(|b| b.hardware.map(|f| f())));
+    let (board, framework) = match &hw {
         Some(hw) => esp_board(&hw.mcu),
         None => ("esp32dev", "esp-idf"),
     };
-    let (w, h) = (p.display.width, p.display.height);
-    let dev = format!(
-        "{}esphome:\n  name: {name}\n\nesp32:\n  board: {board}\n  framework:\n    type: {framework}\n\nlogger:\n\n# Fill in your panel and touch controller (see https://esphome.io/components/display/ and https://esphome.io/components/touchscreen/).\n# The size of this UI is {w} x {h}.\n#\n# display:\n#   - platform: mipi_rgb      # or ili9xxx, st7789v, mipi_spi, ...\n#     id: my_display\n#     dimensions:\n#       width: {w}\n#       height: {h}\n#     # pins, init sequence ...\n#\n# touchscreen:\n#   - platform: gt911         # or ft63x6, cst816, xpt2046, ...\n#     id: my_touch\n#     # pins ...\n#\n# lvgl:\n#   touchscreens:\n#     - my_touch\n#\n# (the `lvgl:` block itself comes from ui.yaml; add `displays:` there if you have more than one display)\n\npackages:\n  ui: !include ui.yaml\n",
+    let hardware = hw.as_ref().and_then(|desc| hardware_package(desc, w, h, p.export.esphome_sleep_s, &mut g.warnings));
+    if p.export.esphome_sleep_s > 0 && hardware.is_none() {
+        g.warnings.push("display sleep needs a board with ESPHome hardware settings, so no sleep actions were written".into());
+    }
+    if let Some((yaml, _)) = &hardware {
+        files.push(GeneratedFile::text("hardware.yaml", yaml.clone()));
+    }
+    let mut dev = format!(
+        "{}esphome:\n  name: {name}\n\nesp32:\n  board: {board}\n  framework:\n    type: {framework}\n\nlogger:\n\n",
         format!("# device.yaml\n# Created once by {GENERATOR} {}. This file is yours: it is never overwritten.\n\n", env!("CARGO_PKG_VERSION"))
     );
+    if hardware.is_some() {
+        dev.push_str("# The display, touchscreen, backlight and their LVGL wiring come from hardware.yaml, generated from\n# the board settings in LV Studio. Add Wi-Fi, `api:` and your own settings here.\n\n");
+    } else {
+        dev.push_str("# Fill in your panel and touch controller (see https://esphome.io/components/display/ and https://esphome.io/components/touchscreen/).\n");
+        let _ = writeln!(dev, "# The size of this UI is {w} x {h}.");
+        dev.push_str("#\n# display:\n#   - platform: mipi_rgb      # or ili9xxx, st7789v, mipi_spi, ...\n#     id: my_display\n#     dimensions:\n");
+        let _ = writeln!(dev, "#       width: {w}\n#       height: {h}");
+        dev.push_str("#     # pins, init sequence ...\n#\n# touchscreen:\n#   - platform: gt911         # or ft63x6, cst816, xpt2046, ...\n#     id: my_touch\n#     # pins ...\n#\n# lvgl:\n#   touchscreens:\n#     - my_touch\n#\n# (the `lvgl:` block itself comes from ui.yaml; add `displays:` there if you have more than one display)\n\n");
+    }
+    dev.push_str("packages:\n  ui: !include ui.yaml\n");
+    if hardware.is_some() {
+        dev.push_str("  hardware: !include hardware.yaml\n");
+    }
     files.push(GeneratedFile { path: "device.yaml".into(), content: dev.into_bytes(), overwrite: false });
     let prev = format!(
         "{}# Runs the UI in a window on your computer: `esphome run preview.yaml` (needs SDL2 and a C++ compiler).\n# The mouse acts as the touch screen.\nesphome:\n  name: {name}-preview\n\nhost:\n\nlogger:\n\ndisplay:\n  - platform: sdl\n    id: preview_display\n    dimensions:\n      width: {w}\n      height: {h}\n\ntouchscreen:\n  - platform: sdl\n    id: preview_touch\n\nlvgl:\n  touchscreens:\n    - preview_touch\n\npackages:\n  ui: !include ui.yaml\n",
@@ -1896,15 +2132,33 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         readme.push_str("## Home Assistant\n\nUse ui.yaml on the panel. Configure networking and native API encryption in device.yaml, then add the panel to Home Assistant. For writable variables, allow the device to perform Home Assistant actions in the ESPHome integration. Labels show -- until a valid value arrives. preview.yaml uses preview-ui.yaml with local values only.\n\n");
     }
     let _ = writeln!(readme, "## Files\n\n- `ui.yaml`: the UI (`lvgl:`, fonts, images, variables) as an ESPHome package. Regenerated on every export.");
+    if hardware.is_some() {
+        let _ = writeln!(readme, "- `hardware.yaml`: the board's display, touch, backlight and LVGL wiring, generated from the board settings in LV Studio. Regenerated on every export; edit the settings in LV Studio or copy the file into your own config.");
+    }
     let _ = writeln!(readme, "- `preview.yaml`: runs the UI in a window on your computer with the SDL display: `esphome run preview.yaml`.");
-    let _ = writeln!(readme, "- `device.yaml`: the part that is yours (board, display, touch, Wi-Fi, sensors). Created once, never overwritten; it includes `ui.yaml`.");
+    let _ = writeln!(
+        readme,
+        "- `device.yaml`: the part that is yours (board, Wi-Fi, sensors). Created once, never overwritten; it includes `ui.yaml{}`.",
+        if hardware.is_some() { " and `hardware.yaml`" } else { "" }
+    );
     if g.has_lambda_helpers {
         let _ = writeln!(readme, "- `ui_helpers.h`: C++ helpers for the animations and toggles in `ui.yaml`.");
     }
     if !g.user_fns.is_empty() {
         let _ = writeln!(readme, "- `ui_events.h`: the functions your `Call function` actions run. Yours, never overwritten.");
     }
-    let _ = writeln!(readme, "\n## Use it\n\n1. Describe your display and touch controller in `device.yaml`.\n2. `esphome run device.yaml`.\n");
+    if hardware.is_some() {
+        let _ = writeln!(readme, "\n## Use it\n\n1. Add Wi-Fi, `api:` and any other settings to `device.yaml`.\n2. `esphome run device.yaml`.\n3. In your own configuration, include both packages: `ui: !include ui.yaml` and `hardware: !include hardware.yaml`.\n");
+    } else {
+        let _ = writeln!(readme, "\n## Use it\n\n1. Describe your display and touch controller in `device.yaml`.\n2. `esphome run device.yaml`.\n");
+    }
+    if p.export.esphome_sleep_s > 0 {
+        let _ = writeln!(
+            readme,
+            "\nDisplay sleep: after {} seconds without a touch the backlight turns off and LVGL pauses; a touch turns the light back on and resumes it. Set **Display sleep** to 0 in the export settings to turn this off.\n",
+            p.export.esphome_sleep_s
+        );
+    }
     if !prog.subjects.is_empty() {
         let _ = writeln!(readme, "Variables are `globals` named `{}_var_<name>`. After changing one from your own automations run the script `{}_update_<name>` so bound widgets follow:\n\n```yaml\n- lambda: 'id({}_var_<name>) = 5;'\n- script.execute: {}_update_<name>\n```\n", prog.prefix, prog.prefix, prog.prefix, prog.prefix);
     }

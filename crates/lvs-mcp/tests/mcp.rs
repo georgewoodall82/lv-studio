@@ -201,9 +201,61 @@ fn export_and_display_options() {
     assert_eq!(s.session.lock().unwrap().project.export.lvgl_version, "9.3");
     let (err, text) = call(&s, "set_export", json!({"lvgl_version": "8.3"}));
     assert!(err && text.contains("9.0, 9.1"), "{text}");
+    let (err, text) = call(&s, "set_export", json!({"esphome_sleep_s": 5}));
+    assert!(!err, "{text}");
+    assert_eq!(s.session.lock().unwrap().project.export.esphome_sleep_s, 5);
+    let (err, text) = call(&s, "set_export", json!({"esphome_sleep_s": 0}));
+    assert!(!err && s.session.lock().unwrap().project.export.esphome_sleep_s == 0, "{text}");
+    for bad in [json!(-1), json!(3601), json!("5")] {
+        let (err, text) = call(&s, "set_export", json!({"esphome_sleep_s": bad}));
+        assert!(err && text.contains("0 to 3600"), "{bad}: {text}");
+    }
     let (err, _) = call(&s, "set_display", json!({"color_format": "rgb888"}));
     assert!(!err);
     assert_eq!(s.session.lock().unwrap().project.display.color_format, "RGB888");
     let (err, text) = call(&s, "set_display", json!({"color_format": "rgb999"}));
     assert!(err && text.contains("RGB565"), "{text}");
+}
+
+#[test]
+fn update_variable_uses_the_shared_rename_op() {
+    let s = server();
+    for name in ["temp", "other"] {
+        let (err, text) = call(&s, "create_variable", json!({"name": name, "kind": "int", "value": 1}));
+        assert!(!err, "{text}");
+    }
+    let (err, text) = call(&s, "add_widget", json!({"parent": "home", "kind": "label", "name": "lamp"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "bind", json!({"widget": "lamp", "prop": "value", "variable": "temp"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "add_event", json!({"widget": "lamp", "trigger": "clicked", "action": "set_variable", "args": {"variable": "temp", "value": "7"}}));
+    assert!(!err, "{text}");
+    // Component roots hold references too.
+    let (err, text) = call(&s, "add_widget", json!({"parent": "home", "kind": "container", "name": "card"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "bind", json!({"widget": "card", "prop": "value", "variable": "temp"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_component", json!({"widget": "card", "name": "card_comp"}));
+    assert!(!err, "{text}");
+
+    let (err, text) = call(&s, "update_variable", json!({"name": "temp", "value": 9, "rename": " new temp "}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let p = &sess.project;
+        assert!(p.variable("temp").is_none());
+        assert_eq!(p.variable("new_temp").unwrap().value, json!(9));
+        let lamp = p.find_by_name("lamp").unwrap();
+        assert_eq!(lamp.bindings[0].variable, "new_temp");
+        assert_eq!(lamp.events[0].args["variable"], "new_temp");
+        assert_eq!(p.components[0].root.bindings[0].variable, "new_temp");
+    }
+    for rename in ["  ", "other"] {
+        let (err, text) = call(&s, "update_variable", json!({"name": "new_temp", "rename": rename}));
+        assert!(err, "{text}");
+    }
+    let sess = s.session.lock().unwrap();
+    assert!(sess.project.variable("new_temp").is_some());
+    assert!(sess.project.variable("other").is_some());
+    assert_eq!(sess.project.find_by_name("lamp").unwrap().bindings[0].variable, "new_temp");
 }

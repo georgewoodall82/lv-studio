@@ -688,6 +688,62 @@ pub fn add_variable(p: &mut Project, name: &str, kind: &str, value: Value) -> Re
     Ok(id)
 }
 
+/// Rename a variable (sanitizing the new name) and every reference to it.
+pub fn rename_variable(p: &mut Project, id: Id, new_name: &str) -> Res<()> {
+    if new_name.trim().is_empty() {
+        return Err("variable name cannot be blank".into());
+    }
+    let new_name = sanitize_name(new_name);
+    let old = p.variables.iter().find(|v| v.id == id).ok_or_else(|| format!("no variable with id {id}"))?.name.clone();
+    if old == new_name {
+        return Ok(());
+    }
+    if p.variable(&new_name).is_some() {
+        return Err(format!("variable `{new_name}` already exists"));
+    }
+    p.variables.iter_mut().find(|v| v.id == id).unwrap().name = new_name.clone();
+    rename_variable_refs(p, &old, &new_name);
+    Ok(())
+}
+
+/// Update bindings and variable event arguments in screens and components after a rename.
+fn rename_variable_refs(p: &mut Project, old: &str, new: &str) {
+    fn fix(w: &mut Widget, old: &str, new: &str) {
+        for b in w.bindings.iter_mut() {
+            if b.variable == old {
+                b.variable = new.to_string();
+            }
+        }
+        for e in w.events.iter_mut() {
+            if let Some(Value::String(s)) = e.args.get_mut("variable") {
+                if s == old {
+                    *s = new.to_string();
+                }
+            }
+            if let Some(def) = registry::action_def(&e.action) {
+                for a in &def.args {
+                    if matches!(a.kind, PropKind::Variable) {
+                        if let Some(Value::String(s)) = e.args.get_mut(a.key) {
+                            if s == old {
+                                *s = new.to_string();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        for c in w.children.iter_mut() {
+            fix(c, old, new);
+        }
+    }
+    for s in p.screens.iter_mut() {
+        fix(s, old, new);
+    }
+    for c in p.components.iter_mut() {
+        fix(&mut c.root, old, new);
+    }
+}
+
 pub fn add_animation(p: &mut Project, name: &str) -> Res<Id> {
     let name = sanitize_name(name);
     if p.animations.iter().any(|a| a.name == name) {

@@ -15,7 +15,8 @@ Set **Project ▸ Export settings ▸ Export as** to **ESPHome** (the first expo
 | File | What it is |
 |---|---|
 | `ui.yaml` | The UI as an ESPHome package: `lvgl:` pages, styles and theme, `font:` and `image:` entries, `globals:` for variables, refresh scripts, and the Home Assistant sensors and send scripts for linked variables. Regenerated on every export |
-| `device.yaml` | Created once and yours: board, Wi-Fi, display, touch and `api:`. Never overwritten |
+| `hardware.yaml` | Written for boards whose wiring LV Studio knows: PSRAM, backlight, display, touch and the `lvgl:` display / touch / idle wiring. Regenerated on every export |
+| `device.yaml` | Created once and yours: board, Wi-Fi, sensors and `api:`. Includes `ui.yaml` and, when generated, `hardware.yaml`. Never overwritten |
 | `preview.yaml` | Runs the UI in an SDL window on your computer: `esphome run preview.yaml` |
 | `preview-ui.yaml` | Written when any variable is linked: the same UI with the links removed, so the preview uses local values and opens no API port |
 | `ui_helpers.h`, `README.md` | Helpers for the YAML's lambdas, and a short generated README |
@@ -25,7 +26,7 @@ A linked variable turns on ESPHome's [native API](https://esphome.io/components/
 ## Set up the panel once
 
 1. Create or open a project and set **Export as** to **ESPHome**.
-2. Export. Open `device.yaml` and describe your board, Wi-Fi, display and touch controller. If you have a starter project, a working `device.yaml` is already there.
+2. Export. For a supported board (such as the Sunton ESP32-4848S040) the export also writes `hardware.yaml` with the display, touch, backlight and LVGL wiring; add Wi-Fi and `api:` in `device.yaml`. For any other board, describe the display and touch controller in `device.yaml` yourself. If you have a starter project, a working `device.yaml` is already there. Set **Display sleep (seconds)** under Export settings to turn the backlight off and pause LVGL after a period without touches.
 3. API encryption: the generated package enables the native API. To encrypt it, add the key to `api:` in `device.yaml` before installing (see ESPHome's [native API](https://esphome.io/components/api/) docs for the key format). Re-exports never touch `device.yaml`.
 4. Build and upload the panel from the export folder:
 

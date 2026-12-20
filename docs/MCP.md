@@ -301,7 +301,7 @@ Create a variable (LVGL subject) that widgets can bind to.
 
 #### `update_variable`
 
-Change a variable's initial value or rename it.
+Change a variable's initial value or rename it. Renames reject blank and duplicate names and update bindings and variable event arguments in screens and components.
 
 | argument | | description |
 |---|---|---|
@@ -418,7 +418,7 @@ Configure the LVGL theme.
 
 #### `set_export`
 
-Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for).
+Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never).
 
 | argument | | description |
 |---|---|---|
@@ -433,6 +433,7 @@ Configure code export (language c|micropython|circuitpython|esphome: what the ex
 | `file_prefix` | string |  |
 | `split_screens` | boolean |  |
 | `event_stubs` | boolean |  |
+| `esphome_sleep_s` | integer | 0–3600 seconds before the display sleeps and LVGL pauses; 0 disables it (needs a board with ESPHome hardware settings) |
 
 #### `create_component`
 
