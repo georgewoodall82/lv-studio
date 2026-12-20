@@ -73,7 +73,9 @@ impl Gen<'_> {
                 let stop = m(vec![("script.stop", Y::P(send.clone()))]);
                 inbound.push(stop.clone());
                 offline.push(stop);
+                let mut on_off = false;
                 let call = if let Some((on, off)) = h.on_off_actions() {
+                    on_off = true;
                     let on = action(on, &h.entity);
                     let off = action(off, &h.entity);
                     branch(test(format!("return id({value}) != 0;")), vec![on], vec![off])
@@ -88,18 +90,24 @@ impl Gen<'_> {
                 } else {
                     panic!("validated Home Assistant binding")
                 };
-                // Coalesce dragging and repeated +/- presses. Never replay a stale
-                // edit after a disconnect or a newer incoming value.
+                // Never replay a stale edit after a disconnect or a newer incoming value.
                 let changed = if binary {
                     test(format!("return id({ready}) && id({value}) != (id({source}).state ? 1 : 0);"))
                 } else {
                     test(format!("return id({ready}) && id({value}) != lroundf(id({source}).state);"))
                 };
                 let condition = m(vec![("and", Y::L(vec![connected(), changed]))]);
+                // On/off links send straight away. Numeric writes keep a short delay so dragging
+                // and repeated +/- presses are coalesced into one action.
+                let mut then = Vec::new();
+                if !on_off {
+                    then.push(m(vec![("delay", Y::P("450ms".into()))]));
+                }
+                then.push(branch(condition, vec![call], vec![]));
                 scripts.push(m(vec![
                     ("id", Y::P(send)),
                     ("mode", Y::P("restart".into())),
-                    ("then", Y::L(vec![m(vec![("delay", Y::P("450ms".into()))]), branch(condition, vec![call], vec![])])),
+                    ("then", Y::L(then)),
                 ]));
             }
 
@@ -137,6 +145,9 @@ impl Gen<'_> {
                 config.push(("attribute", Y::S(h.attribute.clone())));
             }
             if binary {
+                // Fire on_state when HA sends the current state on boot/connect so the
+                // panel shows it even when the value is the same as the default.
+                config.push(("trigger_on_initial_state", Y::P("true".into())));
                 config.push(("on_state", m(vec![("then", Y::L(inbound))])));
             } else {
                 config.push(("on_value", Y::L(inbound)));

@@ -79,14 +79,16 @@ See the [Home Assistant guide](HOME_ASSISTANT.md) for the panel and thermostat
 walkthroughs, on/off switch links and button taps. For linked projects, `ui.yaml` imports
 each variable once using internal Home Assistant sensors: numeric states and attributes as
 `sensor`, strings as `text_sensor`, and an Integer reading the state (no attribute) of a
-`switch`, `light`, `input_boolean`, `fan` or `binary_sensor` as a `binary_sensor` whose
-`on_state` maps true to 1 and false to 0. Incoming values run only the widget refresh
-script. Local edits can also schedule an opted-in write: `input_number` and `climate`
-temperature links send their fixed action, while a writable on/off state sends
-`<domain>.turn_on` when the Integer is nonzero and `<domain>.turn_off` when it is zero.
-`binary_sensor` links and links with an attribute stay read-only for writes. The generated
-`preview.yaml` uses a separate `preview-ui.yaml` package with local variables and no
-Home Assistant connection. The editor simulator also uses the project's starting values.
+`switch`, `light`, `input_boolean`, `fan` or `binary_sensor` as a `binary_sensor` with
+`trigger_on_initial_state: true` whose `on_state` maps true to 1 and false to 0 (so the
+panel picks up the current state on boot). Incoming values run only the widget refresh
+script. Local edits can also schedule an opted-in write: a writable on/off state sends
+`<domain>.turn_on` when the Integer is nonzero and `<domain>.turn_off` when it is zero,
+straight away (no delay). `input_number` and `climate` temperature links keep a 450 ms
+debounce and send their fixed action. `binary_sensor` links and links with an attribute
+stay read-only for writes. The generated `preview.yaml` uses a separate `preview-ui.yaml`
+package with local variables and no Home Assistant connection. The editor simulator also
+uses the project's starting values.
 
 ```bash
 lv-studio export project.lvstudio -o esphome/ --language esphome

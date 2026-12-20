@@ -652,6 +652,7 @@ fn home_assistant_is_shared_and_only_local_edits_write() {
     let (sync, widgets) = ui.split_once("\nlvgl:").unwrap();
     assert!(!sync.contains("script.execute: ui_send_"));
     assert!(sync.contains("mode: restart") && sync.contains("delay: 450ms"));
+    assert!(!sync.contains("trigger_on_initial_state"), "numeric links do not use binary_sensor initial-state");
     assert!(sync.contains("std::isfinite") && sync.contains("unavailable"));
     assert!(sync.contains("on_client_disconnected") && sync.contains("script.stop: ui_send_level"));
     assert!(sync.contains("state_subscription_only: true") && sync.contains("text: \"--\""));
@@ -734,6 +735,7 @@ fn home_assistant_on_off_entities_read_as_binary_sensors() {
         assert!(ui.contains("binary_sensor:\n  - platform: homeassistant\n"), "{domain}:\n{ui}");
         assert!(ui.contains("id: ui_source_lamp") && ui.contains("internal: true"));
         assert!(ui.contains(&format!("entity_id: \"{entity}\"")));
+        assert!(ui.contains("trigger_on_initial_state: true\n    on_state:\n      then:\n"), "{domain} missing initial-state trigger:\n{ui}");
         assert!(ui.contains("on_state:\n      then:\n        - lambda: |-\n            id(ui_ready_lamp) = true;\n            id(ui_var_lamp) = x ? 1 : 0;"), "{ui}");
         assert!(ui.contains("        - script.execute: ui_update_lamp"));
         assert!(!ui.contains("\nsensor:") && !ui.contains("\ntext_sensor:"));
@@ -761,7 +763,8 @@ fn home_assistant_on_off_entities_write_turn_on_and_off() {
         assert!(ui.contains(&format!("action: {on}")), "{domain}:\n{ui}");
         assert!(ui.contains(&format!("action: {off}")), "{domain}:\n{ui}");
         assert!(ui.contains(&format!("entity_id: \"{entity}\"")));
-        assert!(ui.contains("mode: restart") && ui.contains("delay: 450ms"));
+        assert!(ui.contains("mode: restart"));
+        assert!(!ui.contains("delay: 450ms"), "{domain}: on/off writes should send straight away:\n{ui}");
         assert!(ui.contains("return id(ui_ready_lamp) && id(ui_var_lamp) != (id(ui_source_lamp).state ? 1 : 0);"), "{ui}");
         assert!(!ui.contains("lroundf(id(ui_source_lamp).state)"));
         assert!(ui.contains("return id(ui_var_lamp) != 0;"));
@@ -769,7 +772,7 @@ fn home_assistant_on_off_entities_write_turn_on_and_off() {
         assert!(!sync.contains("script.execute: ui_send_lamp"), "{domain}: incoming updates must not send:\n{sync}");
         assert!(sync.contains("script.stop: ui_send_lamp"));
         assert!(widgets.contains("script.execute: ui_send_lamp"));
-        assert!(sync.contains("binary_sensor:"));
+        assert!(sync.contains("binary_sensor:") && sync.contains("trigger_on_initial_state: true"));
         assert!(!sync.contains("\nsensor:") && !sync.contains("\ntext_sensor:"));
     }
 }
@@ -814,6 +817,7 @@ fn home_assistant_keeps_numeric_and_string_paths() {
         let ui = text(&files, "ui.yaml");
         assert!(ui.contains("\nsensor:\n  - platform: homeassistant\n"), "{entity} {attribute}:\n{ui}");
         assert!(ui.contains("on_value:"));
+        assert!(!ui.contains("trigger_on_initial_state"), "numeric sensor must not use binary_sensor initial-state");
         assert!(!ui.contains("binary_sensor:"), "{entity} {attribute}");
         if !attribute.is_empty() {
             assert!(ui.contains(&format!("attribute: \"{attribute}\"")));
@@ -831,4 +835,5 @@ fn home_assistant_keeps_numeric_and_string_paths() {
     let ui = text(&files, "ui.yaml");
     assert!(ui.contains("\ntext_sensor:\n  - platform: homeassistant\n"), "{ui}");
     assert!(ui.contains("on_value:") && !ui.contains("binary_sensor:") && !ui.contains("homeassistant.action"));
+    assert!(!ui.contains("trigger_on_initial_state"), "text_sensor must not use binary_sensor initial-state");
 }
