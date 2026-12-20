@@ -425,18 +425,14 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
         let example = if v.kind == "int" { "input_number.brightness or switch.desk_lamp" } else { "sensor.living_room" };
         if ui.add(egui::TextEdit::singleline(&mut h.entity).desired_width(f32::INFINITY).hint_text(example)).changed() {
             h.entity = h.entity.trim().to_owned();
-            h.write = false;
         }
         ui.label("Attribute (optional)");
-        if ui.add(egui::TextEdit::singleline(&mut h.attribute).desired_width(f32::INFINITY).hint_text("Blank reads the state")).changed() {
-            h.write = false;
-        }
+        ui.add(egui::TextEdit::singleline(&mut h.attribute).desired_width(f32::INFINITY).hint_text("Blank reads the state"));
         if h.entity.starts_with("climate.") {
             ui.horizontal_wrapped(|ui| {
                 for (attr, title) in [("temperature", "Setpoint"), ("current_temperature", "Room"), ("hvac_action", "Status")] {
                     if ui.small_button(title).on_hover_text(attr).clicked() {
                         h.attribute = attr.into();
-                        h.write = false;
                     }
                 }
             });
@@ -445,9 +441,14 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
             ui.checkbox(&mut h.write, "Send changes to Home Assistant");
             if h.write {
                 hint(ui, "Allow the panel to perform actions in Home Assistant. Edits are sent after a short pause.");
-            }
-            if h.brightness() {
-                hint(ui, "Brightness is 0-100%. With Send changes on, 0 sends light.turn_off and other levels send light.turn_on with brightness_pct.");
+                if h.brightness() {
+                    hint(ui, "Brightness is 0-100%. With Send changes on, 0 sends light.turn_off and other levels send light.turn_on with brightness_pct.");
+                }
+            } else {
+                hint(ui, "Read only. Tick Send changes to let the panel control it.");
+                if h.brightness() {
+                    hint(ui, "Brightness is 0-100%.");
+                }
             }
         } else if v.kind == "int" {
             hint(ui, "Read only. To send edits, use an input_number state, climate setpoint, light brightness, or a switch/light/input_boolean/fan state.");
