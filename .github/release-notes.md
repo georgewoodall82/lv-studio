@@ -1,5 +1,5 @@
-## LV Studio 0.4.6
+## LV Studio 0.4.7
 
-- Linking an Integer variable to a Home Assistant on/off entity (`switch.*`, `light.*`, `input_boolean.*`, `fan.*` or `binary_sensor.*`) with no attribute now reads it as a real on/off `binary_sensor`, so switches on the panel follow Home Assistant instead of getting a numeric sensor that can't read `on`/`off`.
-- On/off links can be two-way now. Tick **Send changes to Home Assistant** and flipping the switch on the display sends `switch.turn_on` / `switch.turn_off` (or the entity domain's equivalent) after the usual 450 ms pause, and Home Assistant's new state comes back to the panel. `binary_sensor` entities and attribute links like a light's brightness stay read-only.
-- Thanks to @ageurtse for the report and the YAML!
+- On/off Home Assistant links now pick up the entity's current state as soon as the panel connects after boot. The exported `binary_sensor` sets `trigger_on_initial_state: true`, so the switch shows Home Assistant's state straight away instead of staying at its local default until the entity gets toggled once. Thanks to @ageurtse for testing!
+- On/off links (`switch.*`, `light.*`, `input_boolean.*`, `fan.*`) now send `turn_on` / `turn_off` straight away with no 450 ms wait. Sliders, arcs and the numeric links (`input_number`, `climate` temperature) still wait 450 ms so dragging and repeated presses only send one action.
+- Docs: added a note that using a **Button** as an on/off switch needs **Checkable** ticked under Behavior ▸ Flags or it won't toggle its checked state.
