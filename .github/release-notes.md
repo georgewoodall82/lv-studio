@@ -1,5 +1,5 @@
-## LV Studio 0.4.8
+## LV Studio 0.4.9
 
-- Light brightness links are two-way now. Link an Integer variable to a `light.*` entity with attribute `brightness` and it reads as 0-100%, scaled from Home Assistant's 0-255, instead of the raw value. The export also follows the light's on/off state, so off shows 0 and the panel picks up the current level as soon as it connects on boot.
-- Tick **Send changes to Home Assistant** on a brightness link and moving a Slider or Arc sends `light.turn_on` with `brightness_pct`, or `light.turn_off` at 0, after the usual 450 ms pause. Read-only brightness links work too, they just follow the light. Other attributes like `color_temp` stay read-only. Thanks to @ageurtse for the idea and the YAML!
-- Docs updated for brightness links and the old "attributes stay read-only" notes now say light brightness is the exception.
+- Stop the editor losing the **Send changes to Home Assistant** tick when you edit a link. Changing the entity, the attribute or clicking the climate Setpoint/Room/Status buttons used to quietly turn it off, so no `ui_send_*` script got generated and nothing was sent. The tick stays put now; if you move a link to something that can't take writes, the editor shows its warning instead of dropping the tick.
+- Clearer hint when a writable link is left read-only: "Read only. Tick Send changes to let the panel control it." Light brightness also shows it's 0-100%.
+- If you're on 0.4.8 with a brightness or climate link that isn't sending: tick **Send changes to Home Assistant** after setting the entity/attribute, re-export and flash. Thanks to @ageurtse for reporting!
