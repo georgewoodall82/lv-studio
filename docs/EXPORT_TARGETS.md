@@ -75,20 +75,24 @@ writes one. With *Example main* on, the export also writes a `code.py` that star
 
 ## ESPHome
 
-See the [Home Assistant guide](HOME_ASSISTANT.md) for the panel and thermostat
-walkthroughs, on/off switch links and button taps. For linked projects, `ui.yaml` imports
-each variable once using internal Home Assistant sensors: numeric states and attributes as
+See the [Home Assistant guide](HOME_ASSISTANT.md) for the panel, thermostat, light
+brightness and button tap walkthroughs. For linked projects, `ui.yaml` imports each
+variable once using internal Home Assistant sensors: numeric states and attributes as
 `sensor`, strings as `text_sensor`, and an Integer reading the state (no attribute) of a
 `switch`, `light`, `input_boolean`, `fan` or `binary_sensor` as a `binary_sensor` with
 `trigger_on_initial_state: true` whose `on_state` maps true to 1 and false to 0 (so the
-panel picks up the current state on boot). Incoming values run only the widget refresh
-script. Local edits can also schedule an opted-in write: a writable on/off state sends
+panel picks up the current state on boot). An Integer reading a `light` `brightness`
+attribute is the special dimmer case: a `sensor` reads the 0-255 brightness as 0-100
+percent and a companion `binary_sensor` tracks the light's on/off state (off -> 0, and it
+picks up the current state on boot). Incoming values run only the widget refresh script.
+Local edits can also schedule an opted-in write: a writable on/off state sends
 `<domain>.turn_on` when the Integer is nonzero and `<domain>.turn_off` when it is zero,
-straight away (no delay). `input_number` and `climate` temperature links keep a 450 ms
-debounce and send their fixed action. `binary_sensor` links and links with an attribute
-stay read-only for writes. The generated `preview.yaml` uses a separate `preview-ui.yaml`
-package with local variables and no Home Assistant connection. The editor simulator also
-uses the project's starting values.
+straight away (no delay). `input_number`, `climate` temperature and light brightness links
+keep a 450 ms debounce and send their fixed action; a writable brightness link sends
+`light.turn_on` with `brightness_pct` when the value is not 0, and `light.turn_off` at 0.
+`binary_sensor` links and other attributes stay read-only for writes. The generated
+`preview.yaml` uses a separate `preview-ui.yaml` package with local variables and no Home
+Assistant connection. The editor simulator also uses the project's starting values.
 
 ```bash
 lv-studio export project.lvstudio -o esphome/ --language esphome

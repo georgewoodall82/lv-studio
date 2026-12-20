@@ -599,6 +599,7 @@ fn esphome_packages_validate() {
         ("custom-panel".into(), custom_panel()),
         ("linked-thermostat".into(), thermostat),
         ("switch-panel".into(), linked_switch("switch.kerstboom", "int", true)),
+        ("brightness-panel".into(), linked_brightness("light.desk_lamp", true)),
     ]) {
         let p = with_language(p, "esphome", "9.6");
         let (files, _) = generate(&p, None).unwrap();
@@ -779,12 +780,12 @@ fn home_assistant_on_off_entities_write_turn_on_and_off() {
 
 #[test]
 fn home_assistant_rejects_writes_that_cannot_be_actions() {
-    let message = "To send changes, use an Integer with input_number state, climate temperature, or a switch/light/input_boolean/fan state.";
+    let message = "To send changes, use an Integer with input_number state, climate temperature, light brightness, or a switch/light/input_boolean/fan state.";
     let p = linked_switch("binary_sensor.door", "int", true);
     assert_eq!(p.variables[0].home_assistant.as_ref().unwrap().problem("int"), Some(message));
     assert!(generate(&p, None).is_err());
     assert!(validate::validate(&p).iter().any(|i| i.level == validate::Level::Error));
-    for (entity, attribute) in [("light.desk", "brightness"), ("switch.kerstboom", "icon"), ("fan.kitchen", "speed")] {
+    for (entity, attribute) in [("light.desk", "color_temp"), ("switch.kerstboom", "icon"), ("fan.kitchen", "speed")] {
         let h = HomeAssistant { entity: entity.into(), attribute: attribute.into(), write: true };
         assert_eq!(h.problem("int"), Some(message));
         let mut p = linked_switch(entity, "int", true);
@@ -792,6 +793,10 @@ fn home_assistant_rejects_writes_that_cannot_be_actions() {
         assert!(generate(&p, None).is_err());
         assert!(validate::validate(&p).iter().any(|i| i.level == validate::Level::Error));
     }
+    // light brightness write is valid for Integer, but not for String.
+    let brightness_write = HomeAssistant { entity: "light.desk".into(), attribute: "brightness".into(), write: true };
+    assert_eq!(brightness_write.problem("string"), Some(message));
+    assert_eq!(brightness_write.problem("int"), None);
     let string_write = HomeAssistant { entity: "switch.kerstboom".into(), write: true, ..Default::default() };
     assert_eq!(string_write.problem("string"), Some(message));
     let p = linked_switch("switch.kerstboom", "string", true);
@@ -809,7 +814,7 @@ fn home_assistant_keeps_numeric_and_string_paths() {
         ("sensor.deck_temperature", ""),
         ("input_number.brightness", ""),
         ("climate.study", "temperature"),
-        ("light.desk", "brightness"),
+        ("light.desk", "color_temp"),
     ] {
         let mut p = linked_switch(entity, "int", false);
         p.variables[0].home_assistant.as_mut().unwrap().attribute = attribute.into();
@@ -824,7 +829,7 @@ fn home_assistant_keeps_numeric_and_string_paths() {
         }
     }
     let mut p = linked_switch("light.desk", "int", true);
-    p.variables[0].home_assistant.as_mut().unwrap().attribute = "brightness".into();
+    p.variables[0].home_assistant.as_mut().unwrap().attribute = "color_temp".into();
     assert!(generate(&p, None).is_err());
 
     let mut p = templates::blank("String panel", 320, 240);
@@ -836,4 +841,89 @@ fn home_assistant_keeps_numeric_and_string_paths() {
     assert!(ui.contains("\ntext_sensor:\n  - platform: homeassistant\n"), "{ui}");
     assert!(ui.contains("on_value:") && !ui.contains("binary_sensor:") && !ui.contains("homeassistant.action"));
     assert!(!ui.contains("trigger_on_initial_state"), "text_sensor must not use binary_sensor initial-state");
+}
+
+fn linked_brightness(entity: &str, write: bool) -> Project {
+    let mut p = templates::blank("Brightness panel", 320, 240);
+    p.export.set_language("esphome");
+    ops::add_variable(&mut p, "lamp", "int", serde_json::json!(0)).unwrap();
+    p.variables[0].home_assistant = Some(HomeAssistant { entity: entity.into(), attribute: "brightness".into(), write });
+    let root = p.screens[0].id;
+    let id = ops::add_widget(&mut p, root, "slider", None).unwrap();
+    let w = p.find_mut(id).unwrap();
+    w.props.insert("min".into(), serde_json::json!(0));
+    w.props.insert("max".into(), serde_json::json!(100));
+    w.bindings.push(Binding { prop: "value".into(), variable: "lamp".into(), format: String::new(), value: 0 });
+    p
+}
+
+#[test]
+fn home_assistant_brightness_reads_percent_and_state() {
+    let p = linked_brightness("light.lamp_truus", false);
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ui = text(&files, "ui.yaml");
+    // brightness sensor
+    assert!(ui.contains("sensor:\n  - platform: homeassistant\n"));
+    assert!(ui.contains("id: ui_source_lamp"));
+    assert!(ui.contains("entity_id: \"light.lamp_truus\""));
+    assert!(ui.contains("attribute: \"brightness\""));
+    assert!(ui.contains("std::isfinite(x) && x >= 0.0f && x <= 255.0f && id(ui_source_lamp_state).state"));
+    assert!(ui.contains("id(ui_ready_lamp) = true;"));
+    assert!(ui.contains("id(ui_var_lamp) = lroundf(x * 100.0f / 255.0f);"));
+    assert!(ui.contains("- script.execute: ui_update_lamp"));
+    // state binary sensor
+    assert!(ui.contains("binary_sensor:\n  - platform: homeassistant\n"));
+    assert!(ui.contains("id: ui_source_lamp_state"));
+    assert!(ui.contains("trigger_on_initial_state: true"));
+    assert!(ui.contains("id(ui_ready_lamp) = true;"));
+    assert!(ui.contains("if (!x) {"));
+    assert!(ui.contains("id(ui_var_lamp) = 0;"));
+    assert!(ui.contains("} else if (std::isfinite(id(ui_source_lamp).state)) {"));
+    assert!(ui.contains("id(ui_var_lamp) = lroundf(id(ui_source_lamp).state * 100.0f / 255.0f);"));
+    // read-only: no actions or send script
+    assert!(!ui.contains("homeassistant.action"));
+    assert!(!ui.contains("ui_send_lamp"));
+    // no raw non-scaled assignment
+    assert!(!ui.contains("id(ui_var_lamp) = lroundf(x);"));
+}
+
+#[test]
+fn home_assistant_brightness_writes_turn_on_off_with_percent() {
+    let p = linked_brightness("light.lamp_truus", true);
+    assert_eq!(p.variables[0].home_assistant.as_ref().unwrap().problem("int"), None);
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ui = text(&files, "ui.yaml");
+    assert!(ui.contains("action: light.turn_on"));
+    assert!(ui.contains("action: light.turn_off"));
+    assert!(ui.contains("brightness_pct: !lambda |-"));
+    assert!(ui.contains("return std::to_string(id(ui_var_lamp));"));
+    assert!(ui.contains("mode: restart"));
+    assert!(ui.contains("delay: 450ms"));
+    assert!(ui.contains("return id(ui_ready_lamp) && (id(ui_source_lamp_state).state ? (!std::isfinite(id(ui_source_lamp).state) || id(ui_var_lamp) != lroundf(id(ui_source_lamp).state * 100.0f / 255.0f)) : id(ui_var_lamp) != 0);"));
+    assert!(ui.contains("return id(ui_var_lamp) != 0;"));
+    // inbound callbacks stop send and never execute it
+    let (sync, widgets) = ui.split_once("\nlvgl:").unwrap();
+    assert!(!sync.contains("script.execute: ui_send_lamp"), "incoming updates must not send:\n{sync}");
+    // two inbound callbacks (brightness sensor + state binary sensor) should stop the send script
+    assert_eq!(sync.matches("script.stop: ui_send_lamp").count(), 3, "two inbound callbacks + disconnect should stop send:\n{sync}");
+    assert!(widgets.contains("script.execute: ui_send_lamp"));
+    assert!(sync.contains("id(ui_ready_lamp) = false;"));
+    // turn_off has no brightness_pct: brightness_pct appears only once (in turn_on)
+    assert_eq!(ui.matches("brightness_pct:").count(), 1, "brightness_pct should appear only for turn_on:\n{ui}");
+}
+
+#[test]
+fn home_assistant_brightness_validation() {
+    let brightness = HomeAssistant { entity: "light.desk".into(), attribute: "brightness".into(), write: true };
+    assert_eq!(brightness.problem("int"), None);
+    let mut s = brightness.clone();
+    s.write = false;
+    assert_eq!(s.problem("int"), None);
+    let message = "To send changes, use an Integer with input_number state, climate temperature, light brightness, or a switch/light/input_boolean/fan state.";
+    let bad = HomeAssistant { entity: "light.desk".into(), attribute: "brightness".into(), write: true };
+    assert_eq!(bad.problem("string"), Some(message));
+    let other = HomeAssistant { entity: "light.desk".into(), attribute: "color_temp".into(), write: true };
+    assert_eq!(other.problem("int"), Some(message));
 }

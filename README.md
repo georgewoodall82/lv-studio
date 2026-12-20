@@ -240,9 +240,10 @@ a link affects all its widgets. **Integer** rounds incoming numbers to the neare
 unit. **String** displays text or a number exactly as received. To read an attribute,
 enter its key, for example `current_temperature` on `climate.study`. Links start read-only.
 You can enable writes for an Integer reading an `input_number` state, a `climate` entity's
-`temperature` attribute, or the state of a `switch`, `light`, `input_boolean` or `fan`
-with no attribute. Slider, arc and spinbox value bindings and **Set variable** or
-**Increment variable** actions can all edit the same number.
+`temperature` attribute, a `light` entity's `brightness` attribute, or the state of a
+`switch`, `light`, `input_boolean` or `fan` with no attribute. Slider, arc and spinbox
+value bindings and **Set variable** or **Increment variable** actions can all edit the same
+number.
 
 ### Switch a lamp from the panel
 
@@ -254,8 +255,11 @@ maps `on` to `1` and `off` to `0`, so the switch follows Home Assistant and pick
 current state on boot. Tick **Send changes to Home Assistant** on a `switch`, `light`,
 `input_boolean` or `fan` link to write back: the panel sends `<domain>.turn_on` when the
 Integer is nonzero and `<domain>.turn_off` when it is zero, straight away (no delay).
-`binary_sensor` links are read-only, and links with an **Attribute** (such as a light's
-`brightness`) stay on the numeric read-only path. Writing still requires
+`binary_sensor` links are read-only. Most links with an **Attribute** stay on the numeric
+read-only path, except a `light` `brightness` link on an Integer variable: it reads 0-100%
+(scaled from 0-255, and off means 0) and, with **Send changes to Home Assistant** on, sends
+`light.turn_on` with `brightness_pct` for nonzero values or `light.turn_off` at 0 after the
+usual 450 ms pause. Writing still requires
 **Allow the device to perform Home Assistant actions** in the ESPHome integration; reads
 do not. Export, flip the switch on the panel and the lamp should change; change the lamp
 in Home Assistant and the switch should follow. If you use a **Button** instead of a Switch,

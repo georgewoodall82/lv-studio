@@ -446,8 +446,11 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
             if h.write {
                 hint(ui, "Allow the panel to perform actions in Home Assistant. Edits are sent after a short pause.");
             }
+            if h.brightness() {
+                hint(ui, "Brightness is 0-100%. With Send changes on, 0 sends light.turn_off and other levels send light.turn_on with brightness_pct.");
+            }
         } else if v.kind == "int" {
-            hint(ui, "Read only. To send edits, use an input_number state, climate setpoint, or a switch/light/input_boolean/fan state.");
+            hint(ui, "Read only. To send edits, use an input_number state, climate setpoint, light brightness, or a switch/light/input_boolean/fan state.");
         }
         if let Some(problem) = h.problem(&v.kind) {
             fields::warn_label(ui, problem);

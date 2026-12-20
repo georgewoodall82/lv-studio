@@ -1,6 +1,6 @@
 # Connect a display to Home Assistant
 
-When a project is exported as **ESPHome**, its variables can be linked to Home Assistant entities. The display then shows live states and attributes, and for some entities it can send changes back: numbers, thermostats and on/off controls. Buttons can also publish taps as event entities for automations.
+When a project is exported as **ESPHome**, its variables can be linked to Home Assistant entities. The display then shows live states and attributes, and for some entities it can send changes back: numbers, thermostats, light brightness and on/off controls. Buttons can also publish taps as event entities for automations.
 
 LV Studio writes the Home Assistant side for you. A link lives on a **variable**, so every widget bound to that variable shares one subscription. The editor preview and `preview.yaml` always use the project's local starting values, so trying a control in the editor can never change anything in your home.
 
@@ -93,8 +93,24 @@ The variable is now exported as a `binary_sensor` source that maps Home Assistan
 To use a **Button** as an on/off control instead of a Switch, a plain Button only changes its checked state if the **Checkable** flag is on. Select the Button, tick **Behavior ▸ Flags ▸ Checkable**, then bind its **Checked** state to the Integer variable and link that variable to the entity with **Send changes to Home Assistant** on (same as the Switch). Without Checkable the button never changes state, so nothing is sent.
 
 * **Read-only on/off controls**: a `binary_sensor` state link works the same way for reading, but cannot send changes.
-* **Attributes stay read-only**: a link with an **Attribute**, such as a light's `brightness`, reads as a numeric sensor on the normal read-only path.
+* **Most attributes stay read-only**: a link with an **Attribute** reads a sensor value. A light's `brightness` is the special case: link an Integer variable to `light.<name>` with attribute `brightness` and the variable is a 0-100 percent level (see below). Other attributes, such as a light's `color_temp`, and a light brightness linked to a String variable, stay read-only.
 * If you tick **Send changes to Home Assistant** on something that cannot take writes, the link shows a message and the export stops with it.
+
+### Dim a light (brightness)
+
+New in LV Studio 0.4.8: you can show and control a dimmable light from a Slider or Arc. The variable is a 0-100 percent level, which matches a slider or arc range of 0 to 100.
+
+1. Add a **Slider** (or an **Arc**).
+2. In **Interactions ▸ Data bindings**, click **Link new Home Assistant variable**. Enter the light, for example `light.lamp_truus`, and set **Attribute** to `brightness`. Leave **Send changes to Home Assistant** off to only follow the light; tick it to dim the light from the panel.
+3. The shortcut creates an Integer variable bound to the slider's **Value** (rename it under **Data & animation ▸ Variables** if you like). In **Design**, set the slider's **Minimum** to `0` and **Maximum** to `100`.
+4. Export and upload.
+
+How it works:
+
+* Reading scales Home Assistant's 0-255 brightness to 0-100 percent. It also tracks the light's on/off state, so an off light shows 0 and the panel picks up the real state on boot/connect. A missing or invalid brightness reading is ignored rather than clearing the slider, so an off light never leaves it stuck.
+* When **Send changes to Home Assistant** is on, moving the slider waits for the usual 450 ms pause, then sends one action: `light.turn_off` when the value is 0, or `light.turn_on` with `brightness_pct` for any other level.
+* Incoming updates from Home Assistant never send an action back, and they cancel a pending send.
+* A read-only brightness link works too (follow the light, no writes).
 
 ### Try the thermostat (`climate`)
 
@@ -127,16 +143,17 @@ The switch target lives in Home Assistant, so you can retarget the automation wi
 | Integer variable, `climate` with attribute `temperature` | `sensor` | Yes | `climate.set_temperature` (`temperature`) |
 | Integer variable, `switch`, `light`, `input_boolean` or `fan` state (no attribute) | `binary_sensor`, `on_state` maps `on` → 1 and `off` → 0 | Yes | `<domain>.turn_on` when nonzero, `<domain>.turn_off` when zero |
 | Integer variable, `binary_sensor` state (no attribute) | `binary_sensor` | No | none |
-| Integer variable, any other attribute (for example a light's `brightness`) | `sensor` | No | none |
+| Integer variable, `light` `brightness` attribute | `sensor` (0-100%) + `binary_sensor` for the light's state (off -> 0) | Yes (tick "Send changes to Home Assistant") | `light.turn_on` with `brightness_pct` when the value is not 0, `light.turn_off` when it is 0 |
+| Integer variable, any other attribute (for example a light's `color_temp`) | `sensor` | No | none |
 | Button with **Expose tap to Home Assistant** | Event entity `<button name> tap`, event type `tap` | No | your automation decides |
 
 ## How reads and writes behave
 
 * **Home Assistant owns the value.** An incoming state or attribute updates the variable and every widget bound to it. Incoming updates never schedule a write, and they cancel one that was waiting. Only local edits schedule writes: dragging a slider or arc, changing a spinbox, flipping a switch, or **Set variable** / **Increment variable** actions.
-* **Initial state.** For on/off links the exported `binary_sensor` uses `trigger_on_initial_state: true`, so the panel picks up Home Assistant's current state as soon as it connects after boot or a reflash, even when that state is `off`. Numeric and text readings also update the variable on the first value they receive.
-* **When writes are sent.** On/off links (`switch`, `light`, `input_boolean`, `fan`) send straight away: when the panel is connected and the value differs from the last known state, it calls `<domain>.turn_on` or `<domain>.turn_off` immediately. Numeric links (`input_number` and `climate` temperature) wait 450 ms after the last local edit, and another edit restarts the wait, so dragging and repeated + / - presses are coalesced into one action.
+* **Initial state.** For on/off links the exported `binary_sensor` uses `trigger_on_initial_state: true`, so the panel picks up Home Assistant's current state as soon as it connects after boot or a reflash, even when that state is `off`. A light brightness link also tracks the light's state this way, so it starts at 0 when the light is off and at the current brightness when it is on. Numeric and text readings also update the variable on the first value they receive.
+* **When writes are sent.** On/off links (`switch`, `light`, `input_boolean`, `fan`) send straight away: when the panel is connected and the value differs from the last known state, it calls `<domain>.turn_on` or `<domain>.turn_off` immediately. Numeric links (`input_number`, `climate` temperature and light brightness) wait 450 ms after the last local edit, and another edit restarts the wait, so dragging and repeated + / - presses are coalesced into one action.
 * **The display updates first.** The panel shows your edit straight away and Home Assistant's next state confirms or corrects it. Nothing is queued while offline: edits made without a connection stay local.
-* **Missing or bad readings.** Labels show `--` until the first valid reading, on an invalid reading, and after the last API client disconnects. Controls may still show their previous position. Numeric readings must be finite numbers, and string readings must not be empty, `unknown`, `unavailable` or `None`.
+* **Missing or bad readings.** Labels show `--` until the first valid reading, on an invalid reading, and after the last API client disconnects. Controls may still show their previous position. Numeric readings must be finite numbers, and string readings must not be empty, `unknown`, `unavailable` or `None`. A light brightness reading outside 0-255 or not a number is ignored, and the light's off state sets the slider to 0.
 * **Cancelled writes and rejected actions.** The send is skipped if the API is not connected or the value already matches the last known state. A new reading or a disconnect cancels a pending numeric write and never schedules a write, so stale edits are not replayed. If Home Assistant denies the action, the number is outside the helper's range or an attribute stops updating, the panel keeps showing its local value until the next reading arrives. Check Home Assistant's logs and the entity's history.
 
 ## Troubleshooting
@@ -144,9 +161,9 @@ The switch target lives in Home Assistant, so you can retarget the automation wi
 | Symptom | What to check |
 |---|---|
 | A label shows `--` | Entity ID spelling (lowercase domain and name, one dot, no spaces), the entity exists in Home Assistant and is not `unknown` or `unavailable`, and the **Attribute** exists. For a string reading, an empty or `None` state counts as invalid |
-| A slider, arc or spinbox does not change Home Assistant | **Send changes to Home Assistant** is ticked, the panel is allowed to perform actions (step 6 above), the value is inside the helper's or thermostat's range, and for climate the attribute is `temperature` |
-| **Send changes to Home Assistant** is missing or shows a message | Only Integer variables linked to an `input_number` state, a `climate` `temperature` attribute, or the state of a `switch`, `light`, `input_boolean` or `fan` can send writes. Attributes and `binary_sensor` links are read-only |
-| A switch shows the wrong thing or never follows Home Assistant | Link an Integer variable to the entity with **Attribute** left blank so it uses the `binary_sensor` path. With an attribute set (like `brightness`) it is a numeric sensor and read-only. After boot the panel should pick up the current state once it connects; if an older export is on the panel, re-export and upload |
+| A slider, arc or spinbox does not change Home Assistant | **Send changes to Home Assistant** is ticked, the panel is allowed to perform actions (step 6 above), the value is inside the helper's, thermostat's or light's range (0-100 for brightness), and for climate the attribute is `temperature`. For a light use **Attribute** `brightness` |
+| **Send changes to Home Assistant** is missing or shows a message | Only Integer variables linked to an `input_number` state, a `climate` `temperature` attribute, a `light` `brightness` attribute, or the state of a `switch`, `light`, `input_boolean` or `fan` can send writes. Other attributes and `binary_sensor` links are read-only |
+| A switch shows the wrong thing or never follows Home Assistant | Link an Integer variable to the entity with **Attribute** left blank so it uses the `binary_sensor` path. With an attribute set it reads that attribute numerically instead; only a light's `brightness` attribute can also send. After boot the panel should pick up the current state once it connects; if an older export is on the panel, re-export and upload |
 | A Button used as a switch does not toggle or send | A plain Button only changes its checked state if **Checkable** is on. Select the Button, tick **Behavior ▸ Flags ▸ Checkable**, then bind **Checked** to the Integer variable and link that variable with **Send changes to Home Assistant** |
 | The **desk_lamp tap** entity is not in Home Assistant | The export language is ESPHome, the tick is on the **Button** itself (not its child label), the button name is unique, and the new firmware is running. Reload the integration page |
 | Tapping the button toggles the switch twice | An older automation still reacts to the button, for example a press sensor. Disable it |

@@ -70,10 +70,10 @@ An optional `home_assistant` object on a variable applies only to ESPHome. For e
 `"home_assistant": {"entity":"climate.study","attribute":"temperature","write":true}`.
 Omit the object for a local variable. The default attribute is empty (entity state) and
 `write` defaults to false. String and Integer variables can read states and attributes.
-Only Integer variables linked to an input_number state, climate temperature, or the state
-(no attribute) of a writable on/off entity (`switch`, `light`, `input_boolean`, `fan`) allow
-writes. `binary_sensor` state links and links with an attribute are read-only.
-Widget bindings still refer to the variable by name.
+Only Integer variables linked to an input_number state, climate temperature, a light
+`brightness` attribute, or the state (no attribute) of a writable on/off entity (`switch`,
+`light`, `input_boolean`, `fan`) allow writes. `binary_sensor` state links and other
+attributes are read-only. Widget bindings still refer to the variable by name.
 
 The complete catalog — widget types, properties, style properties, enums, events and actions — is machine readable:
 `lv-studio mcp` → `get_catalog`, or the `lvstudio://catalog` resource.

@@ -647,6 +647,11 @@ impl HomeAssistant {
         self.attribute.is_empty() && self.domain().is_some_and(|d| matches!(d, "switch" | "light" | "input_boolean" | "fan" | "binary_sensor"))
     }
 
+    /// A light brightness attribute link maps Home Assistant's 0-255 brightness to 0-100 percent.
+    pub fn brightness(&self) -> bool {
+        self.attribute == "brightness" && self.domain() == Some("light")
+    }
+
     /// The pair of Home Assistant actions that drives a writable on/off entity.
     pub fn on_off_actions(&self) -> Option<(&'static str, &'static str)> {
         if !self.attribute.is_empty() {
@@ -671,7 +676,7 @@ impl HomeAssistant {
 
     /// Whether an Integer variable linked to this entity can send changes.
     pub fn can_write(&self) -> bool {
-        self.write_action().is_some() || self.on_off_actions().is_some()
+        self.write_action().is_some() || self.on_off_actions().is_some() || self.brightness()
     }
 
     pub fn problem(&self, kind: &str) -> Option<&'static str> {
@@ -687,7 +692,7 @@ impl HomeAssistant {
             return Some("Choose an Integer or String variable.");
         }
         if self.write && (kind != "int" || !self.can_write()) {
-            return Some("To send changes, use an Integer with input_number state, climate temperature, or a switch/light/input_boolean/fan state.");
+            return Some("To send changes, use an Integer with input_number state, climate temperature, light brightness, or a switch/light/input_boolean/fan state.");
         }
         None
     }

@@ -56,7 +56,8 @@ impl Gen<'_> {
         let mut disconnect = vec![];
         for (&name, h) in &self.links {
             let text = self.var_kind(name) == "string";
-            let binary = !text && h.on_off();
+            let brightness = !text && h.brightness();
+            let binary = !text && !brightness && h.on_off();
             let value = self.global_id(name);
             let ready = format!("{prefix}_ready_{name}");
             let source = format!("{prefix}_source_{name}");
@@ -74,7 +75,18 @@ impl Gen<'_> {
                 inbound.push(stop.clone());
                 offline.push(stop);
                 let mut on_off = false;
-                let call = if let Some((on, off)) = h.on_off_actions() {
+                let call = if brightness {
+                    on_off = false;
+                    let on = m(vec![("homeassistant.action", m(vec![
+                        ("action", Y::P("light.turn_on".into())),
+                        ("data", m(vec![
+                            ("entity_id", Y::S(h.entity.clone())),
+                            ("brightness_pct", Y::Lam(format!("return std::to_string(id({value}));"))),
+                        ])),
+                    ]))]);
+                    let off = action("light.turn_off", &h.entity);
+                    branch(test(format!("return id({value}) != 0;")), vec![on], vec![off])
+                } else if let Some((on, off)) = h.on_off_actions() {
                     on_off = true;
                     let on = action(on, &h.entity);
                     let off = action(off, &h.entity);
@@ -91,7 +103,10 @@ impl Gen<'_> {
                     panic!("validated Home Assistant binding")
                 };
                 // Never replay a stale edit after a disconnect or a newer incoming value.
-                let changed = if binary {
+                let changed = if brightness {
+                    let state_source = format!("{source}_state");
+                    test(format!("return id({ready}) && (id({state_source}).state ? (!std::isfinite(id({source}).state) || id({value}) != lroundf(id({source}).state * 100.0f / 255.0f)) : id({value}) != 0);"))
+                } else if binary {
                     test(format!("return id({ready}) && id({value}) != (id({source}).state ? 1 : 0);"))
                 } else {
                     test(format!("return id({ready}) && id({value}) != lroundf(id({source}).state);"))
@@ -105,7 +120,7 @@ impl Gen<'_> {
                 }
                 then.push(branch(condition, vec![call], vec![]));
                 scripts.push(m(vec![
-                    ("id", Y::P(send)),
+                    ("id", Y::P(send.clone())),
                     ("mode", Y::P("restart".into())),
                     ("then", Y::L(then)),
                 ]));
@@ -118,7 +133,46 @@ impl Gen<'_> {
             } else {
                 "sensor"
             };
-            if binary {
+            let mut extra_imports: Vec<(&str, Y)> = vec![];
+            if brightness {
+                let state_source = format!("{source}_state");
+                inbound.push(act(format!("if (std::isfinite(x) && x >= 0.0f && x <= 255.0f && id({state_source}).state) {{\n  id({ready}) = true;\n  id({value}) = lroundf(x * 100.0f / 255.0f);\n}}")));
+                let mut state_inbound: Vec<Y> = vec![];
+                if h.write {
+                    state_inbound.push(m(vec![("script.stop", Y::P(send.clone()))]));
+                }
+                state_inbound.push(act(format!("id({ready}) = true;\nif (!x) {{\n  id({value}) = 0;\n}} else if (std::isfinite(id({source}).state)) {{\n  id({value}) = lroundf(id({source}).state * 100.0f / 255.0f);\n}}")));
+                offline.push(act(format!("id({ready}) = false;")));
+                if self.binds.contains_key(name) {
+                    let refresh = run(format!("{prefix}_update_{name}"));
+                    inbound.push(refresh.clone());
+                    state_inbound.push(refresh.clone());
+                    offline.push(refresh);
+                }
+                disconnect.extend(offline);
+                let config = vec![
+                    ("platform", Y::P("homeassistant".into())),
+                    ("id", Y::P(source.clone())),
+                    ("internal", Y::P("true".into())),
+                    ("entity_id", Y::S(h.entity.clone())),
+                    ("attribute", Y::S(h.attribute.clone())),
+                    ("on_value", Y::L(inbound)),
+                ];
+                imports.entry(platform).or_default().push(m(config));
+                let state_config = vec![
+                    ("platform", Y::P("homeassistant".into())),
+                    ("id", Y::P(state_source)),
+                    ("internal", Y::P("true".into())),
+                    ("entity_id", Y::S(h.entity.clone())),
+                    ("trigger_on_initial_state", Y::P("true".into())),
+                    ("on_state", m(vec![("then", Y::L(state_inbound))])),
+                ];
+                extra_imports.push(("binary_sensor", m(state_config)));
+                for (k, v) in extra_imports {
+                    imports.entry(k).or_default().push(v);
+                }
+                continue;
+            } else if binary {
                 inbound.push(act(format!("id({ready}) = true;\nid({value}) = x ? 1 : 0;")));
             } else {
                 let (valid, converted) = if text {
