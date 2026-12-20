@@ -199,9 +199,10 @@ pub static ENUMS: &[EnumDef] = &[
         ("rotation", "Rotation"), ("scale", "Scale"), ("value", "Value (arc / slider / bar)"),
     ]),
     enum_def!("state", "LV_STATE_", [
-        ("default", "Default"), ("checked", "Checked"), ("focused", "Focused"), ("focus_key", "Focus (key)"),
-        ("edited", "Edited"), ("hovered", "Hovered"), ("pressed", "Pressed"), ("scrolled", "Scrolled"),
-        ("disabled", "Disabled"),
+        ("default", "Default"), ("alt", "Alt"), ("checked", "Checked"), ("focused", "Focused"),
+        ("focus_key", "Focus (key)"), ("edited", "Edited"), ("hovered", "Hovered"), ("pressed", "Pressed"),
+        ("scrolled", "Scrolled"), ("disabled", "Disabled"), ("user_1", "User 1"), ("user_2", "User 2"),
+        ("user_3", "User 3"), ("user_4", "User 4"),
     ]),
     enum_def!("flag", "LV_OBJ_FLAG_", [
         ("hidden", "Hidden"), ("clickable", "Clickable"), ("click_focusable", "Click focusable"),

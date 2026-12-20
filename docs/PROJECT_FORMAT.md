@@ -7,7 +7,7 @@ A project is one pretty-printed JSON document (`*.lvstudio`, format version 1). 
   "format": 1,
   "name": "Thermostat",
   "display": { "width": 480, "height": 320, "round": false, "dpi": 130, "color_format": "RGB565", "device": "…" },
-  "theme":   { "kind": "default", "dark": true, "primary": "#F2A33A", "secondary": "#4FC3F7", "font": "montserrat_14" },
+  "theme":   { "name": "Ocean", "kind": "default", "dark": true, "primary": "#F2A33A", "secondary": "#4FC3F7", "font": "montserrat_14" },
   "export":  { "out_dir": "", "prefix": "ui", "lvgl_include": "lvgl.h", "image_mode": "c_array", "split_screens": true, "event_stubs": true, "build_system": "cmake", "lvgl_component": "lvgl__lvgl", "lvgl_version": "9.6", "language": "c" },
   "screens": [ /* widget trees, the root of each is a widget of kind "screen" */ ],
   "styles":  [ { "id": 2, "name": "card", "props": { "bg_color": "#20242B", "radius": 14 } } ],
@@ -21,6 +21,8 @@ A project is one pretty-printed JSON document (`*.lvstudio`, format version 1). 
   "next_id": 40
 }
 ```
+
+`theme.name` is an optional label for the project's theme in the editor and is omitted when empty; LVGL's theme is configured by `kind`, `dark`, `primary`, `secondary` and `font`.
 
 `display.color_format` (`RGB565`, `RGB888`, `ARGB8888`, `XRGB8888`) is the colour format of the target framebuffer. The preview renders in it (RGB565 shows the same gradient banding as a 16-bit panel), images are converted to it, and the exported README lists the matching `LV_COLOR_FORMAT_DEFAULT` / `LV_COLOR_DEPTH` setting together with the other `lv_conf.h` options the UI needs (fonts, `LV_USE_OBSERVER`, ...).
 
@@ -62,6 +64,10 @@ Font assets (`kind: "font"`) have `subset` (default `true`, also for files saved
 Colors are `#RRGGBB`. Text may contain LVGL symbol glyphs (private-use code points); editors and MCP accept `{home}`
 style tokens. Fonts are `montserrat_8 … montserrat_48`, `unscii_8/16` or `ttf:<asset>:<px>`.
 Radius `32767` means `LV_RADIUS_CIRCLE`.
+
+Style selectors are `part`, `part:state` or `part:state+state`. The states are `alt`, `checked`, `focused`,
+`focus_key`, `edited`, `hovered`, `pressed`, `scrolled`, `disabled` and `user_1` … `user_4` (`default` is the bare
+part).
 
 A button may set `"esphome_tap": true` alongside `events`. It defaults to false and is omitted
 when off. Only ESPHome exports publish the button's clicks as a named event entity.

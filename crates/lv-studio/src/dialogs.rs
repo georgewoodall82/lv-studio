@@ -155,6 +155,26 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                         });
                     }
                     SettingsTab::Theme => {
+                        let theme_name = cx.s.project.theme.name.clone();
+                        form_row(ui, "Name", |ui| {
+                            crate::fields::rename_edit(
+                                ui,
+                                "theme-name",
+                                &theme_name,
+                                |nm| {
+                                    let new = nm.trim().to_string();
+                                    cx.s.project.theme.name = new.clone();
+                                    Ok(new)
+                                },
+                                |ui, draft, edit_id| {
+                                    ui.add_sized(
+                                        [ui.available_width() - 4.0, 24.0],
+                                        egui::TextEdit::singleline(draft).id(edit_id).hint_text("Theme label"),
+                                    )
+                                },
+                            );
+                        });
+                        crate::fields::hint(ui, theme::faint(ui, "Just a label for this project's theme, not an LVGL theme setting.").size(10.5));
                         let t = &mut cx.s.project.theme;
                         form_row(ui, "Theme", |ui| {
                             egui::ComboBox::from_id_salt("ps-theme").selected_text(t.kind.clone()).show_ui(ui, |ui| {

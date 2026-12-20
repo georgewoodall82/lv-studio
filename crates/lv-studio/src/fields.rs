@@ -153,6 +153,53 @@ pub fn text_edit(ui: &mut Ui, v: &mut String, multiline: bool) -> bool {
     }
 }
 
+/// A single-line rename field with a persistent draft, kept per `key` in egui's temp data so
+/// typing survives frames. While unfocused the draft follows `current`; Escape restores it;
+/// Enter or losing focus runs `commit` with the draft (the validated rename op). If `commit`
+/// rejects the name, the draft is restored to `current` and the error is returned for the caller
+/// to show. `add` draws the text field using the draft and the stable edit id.
+/// Returns `None` when nothing was committed, or the commit result (`Ok(new_name)` / `Err(error)`).
+pub fn rename_edit(
+    ui: &mut Ui,
+    key: impl std::hash::Hash,
+    current: &str,
+    commit: impl FnOnce(&str) -> Result<String, String>,
+    add: impl FnOnce(&mut Ui, &mut String, egui::Id) -> Response,
+) -> Option<Result<String, String>> {
+    let draft_id = sid(&key).with("rename-draft");
+    let edit_id = sid(&key).with("rename-edit");
+    let focused = ui.ctx().memory(|m| m.has_focus(edit_id));
+    let mut draft: String = ui.ctx().data(|d| d.get_temp::<String>(draft_id)).unwrap_or_else(|| current.to_string());
+    if !focused && draft != current {
+        draft = current.to_string();
+    }
+    let r = add(ui, &mut draft, edit_id);
+    let mut outcome = None;
+    if focused && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        draft = current.to_string();
+        r.surrender_focus();
+    } else {
+        let enter = focused && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        if (r.lost_focus() || enter) && draft != current {
+            if enter {
+                r.surrender_focus();
+            }
+            match commit(&draft) {
+                Ok(now) => {
+                    draft = now.clone();
+                    outcome = Some(Ok(now));
+                }
+                Err(e) => {
+                    draft = current.to_string();
+                    outcome = Some(Err(e));
+                }
+            }
+        }
+    }
+    ui.ctx().data_mut(|d| d.insert_temp(draft_id, draft));
+    outcome
+}
+
 /// Commit a valid hex draft, returning its canonical `#RRGGBB` form.
 fn commit_hex_draft(draft: &str, hex: &mut String) -> Option<String> {
     let [r, g, b] = palette::parse_hex_rgb(draft)?;

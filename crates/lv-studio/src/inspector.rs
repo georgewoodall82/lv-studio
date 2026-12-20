@@ -34,17 +34,29 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     egui::Frame::NONE.fill(p.bg_panel).inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 6 }).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(theme::icon_text(if w.component.is_some() { icons::COMPONENT } else { kind_icon(&w.kind) }, 17.0).color(p.accent));
-            let mut name = w.name.clone();
-            let valid = ops::is_c_ident(&name);
-            let te = egui::TextEdit::singleline(&mut name).font(egui::FontId::new(14.0, FontFamily::Name(theme::SEMIBOLD.into()))).desired_width(ui.available_width() - 4.0).frame(egui::Frame::NONE);
-            let r = ui.add(te);
-            if r.lost_focus() && name != w.name {
-                cx.s.label_next_edit("Rename");
-                if let Err(e) = ops::rename_widget(&mut cx.s.project, id, &name) {
-                    cx.toast_err(e);
-                }
+            let res = fields::rename_edit(
+                ui,
+                ("inspector-widget-name", id),
+                &w.name,
+                |name| {
+                    ops::rename_widget(&mut cx.s.project, id, name)?;
+                    let now = cx.s.project.find(id).map(|w| w.name.clone()).ok_or("the widget disappeared")?;
+                    cx.s.label_next_edit("Rename");
+                    Ok(now)
+                },
+                |ui, draft, edit_id| {
+                    ui.add(
+                        egui::TextEdit::singleline(draft)
+                            .id(edit_id)
+                            .font(egui::FontId::new(14.0, FontFamily::Name(theme::SEMIBOLD.into())))
+                            .desired_width(ui.available_width() - 4.0)
+                            .frame(egui::Frame::NONE),
+                    )
+                },
+            );
+            if let Some(Err(e)) = res {
+                cx.toast_err(e);
             }
-            let _ = valid;
         });
         ui.horizontal_wrapped(|ui| {
             let def = registry::widget_def(&w.kind);
@@ -661,8 +673,6 @@ fn json_prop_editor(ui: &mut Ui, kind: &str, pd: &registry::PropDef, val: &mut V
 // Style tab
 // ---------------------------------------------------------------------------------------------
 
-const STATE_CHIPS: &[&str] = &["checked", "pressed", "focused", "disabled", "edited"];
-
 fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     let Some(mut w) = cx.s.project.find(id).cloned() else { return };
     let orig = w.clone();
@@ -692,13 +702,18 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             if theme::chip(ui, "default", cx.ui.style_states.is_empty()).clicked() {
                 cx.ui.style_states.clear();
             }
-            for s in STATE_CHIPS {
-                let on = cx.ui.style_states.iter().any(|x| x == s);
-                if theme::chip(ui, s, on).clicked() {
-                    if on {
-                        cx.ui.style_states.retain(|x| x != s);
-                    } else {
-                        cx.ui.style_states.push(s.to_string());
+            if let Some(def) = registry::enum_def("state") {
+                for &(s, label) in def.items {
+                    if s == "default" {
+                        continue;
+                    }
+                    let on = cx.ui.style_states.iter().any(|x| x == s);
+                    if theme::chip(ui, label, on).clicked() {
+                        if on {
+                            cx.ui.style_states.retain(|x| x != s);
+                        } else {
+                            cx.ui.style_states.push(s.to_string());
+                        }
                     }
                 }
             }
@@ -928,27 +943,28 @@ fn shared_style_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
                 cx.ui.inspect_style = None;
             }
             ui.label(theme::icon_text(icons::PALETTE, 16.0).color(p.accent));
-            let mut nm = name.to_string();
-            let r = ui.add(egui::TextEdit::singleline(&mut nm).font(FontId::new(14.0, FontFamily::Name(theme::SEMIBOLD.into()))).desired_width(ui.available_width() - 30.0).frame(egui::Frame::NONE));
-            if r.lost_focus() && nm != name && ops::is_c_ident(&nm) && cx.s.project.style(&nm).is_none() {
-                cx.s.label_next_edit("Rename style");
-                if let Some(s) = cx.s.project.styles.iter_mut().find(|s| s.name == name) {
-                    s.name = nm.clone();
-                }
-                fn fix(w: &mut Widget, old: &str, new: &str) {
-                    for r in w.style_refs.iter_mut() {
-                        if r.style == old {
-                            r.style = new.to_string();
-                        }
-                    }
-                    for c in w.children.iter_mut() {
-                        fix(c, old, new);
-                    }
-                }
-                for s in cx.s.project.screens.iter_mut() {
-                    fix(s, name, &nm);
-                }
-                cx.ui.inspect_style = Some(nm);
+            let res = fields::rename_edit(
+                ui,
+                ("shared-style-name", name),
+                name,
+                |nm| {
+                    let new = ops::rename_style(&mut cx.s.project, name, nm)?;
+                    cx.s.label_next_edit("Rename style");
+                    cx.ui.inspect_style = Some(new.clone());
+                    Ok(new)
+                },
+                |ui, draft, edit_id| {
+                    ui.add(
+                        egui::TextEdit::singleline(draft)
+                            .id(edit_id)
+                            .font(FontId::new(14.0, FontFamily::Name(theme::SEMIBOLD.into())))
+                            .desired_width(ui.available_width() - 30.0)
+                            .frame(egui::Frame::NONE),
+                    )
+                },
+            );
+            if let Some(Err(e)) = res {
+                cx.toast_err(e);
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if theme::icon_button(ui, icons::TRASH_2, "Delete this style", false).clicked() {

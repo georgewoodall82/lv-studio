@@ -259,3 +259,44 @@ fn update_variable_uses_the_shared_rename_op() {
     assert!(sess.project.variable("other").is_some());
     assert_eq!(sess.project.find_by_name("lamp").unwrap().bindings[0].variable, "new_temp");
 }
+
+#[test]
+fn set_theme_name_and_style_states() {
+    let s = server();
+    let (err, text) = call(&s, "set_theme", json!({"name": "  Ocean  "}));
+    assert!(!err, "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["theme"]["name"], "Ocean");
+    assert_eq!(s.session.lock().unwrap().project.theme.name, "Ocean");
+
+    let (err, text) = call(&s, "add_widget", json!({"kind": "button", "name": "go"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "set_style", json!({"widget": "go", "selector": "main:alt+user_1", "properties": {"bg_color": "#112233"}}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let w = sess.project.find_by_name("go").unwrap();
+        assert!(w.styles.contains_key("main:alt+user_1"));
+        assert_eq!(w.styles["main:alt+user_1"]["bg_color"], "#112233");
+    }
+    let (err, text) = call(&s, "set_style", json!({"widget": "go", "selector": "main:nope", "properties": {"bg_color": "#ffffff"}}));
+    assert!(err && text.contains("unknown state"), "{text}");
+    for st in ["alt", "checked", "focused", "focus_key", "edited", "hovered", "pressed", "scrolled", "disabled", "user_1", "user_2", "user_3", "user_4"] {
+        let (err, text) = call(&s, "set_style", json!({"widget": "go", "selector": format!("indicator:{st}"), "properties": {"bg_color": "#112233"}}));
+        assert!(!err, "{st}: {text}");
+    }
+
+    let (err, text) = call(&s, "create_style", json!({"name": "card"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "apply_style", json!({"widget": "go", "style": "card", "selector": "main:nope"}));
+    assert!(err && text.contains("unknown state"), "{text}");
+    let (err, text) = call(&s, "apply_style", json!({"widget": "go", "style": "card", "selector": "main:user_2"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "update_style", json!({"name": "card", "rename": "Panel"}));
+    assert!(!err && text.contains("\"panel\""), "{text}");
+    let sess = s.session.lock().unwrap();
+    assert!(sess.project.style("card").is_none());
+    assert!(sess.project.style("panel").is_some());
+    assert_eq!(sess.project.find_by_name("go").unwrap().style_refs[0].style, "panel");
+    assert_eq!(sess.project.find_by_name("go").unwrap().style_refs[0].selector, "main:user_2");
+}

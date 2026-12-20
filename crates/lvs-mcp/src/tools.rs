@@ -101,7 +101,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("set_asset", "Change an asset's options: an image's pixel `format`, or a font's `subset` (export only the glyphs the UI uses; on by default) and `keep_chars` (extra characters to keep on top of the UI's text and printable ASCII, for text your own code shows at run time).", schema(json!({"name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean"}, "keep_chars": {"type": "string"}}), &["name"]), true, false),
         t("delete_asset", "Remove an asset from the project.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("set_display", "Change the display: pass `device` (a preset name from list_devices) or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
-        t("set_theme", "Configure the LVGL theme.", schema(json!({"kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
+        t("set_theme", "Configure the LVGL theme.", schema(json!({"name": {"type": "string"}, "kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
         t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}, "esphome_sleep_s": {"type": "integer", "minimum": 0, "maximum": 3600}}), &[]), true, false),
         t("create_component", "Turn a widget (and its subtree) into a reusable component; the widget becomes an instance.", schema(json!({"widget": widget_ref(), "name": {"type": "string"}}), &["widget", "name"]), true, false),
         t("instantiate_component", "Place an instance of a component.", with_patch(json!({"component": {"type": "string"}, "parent": widget_ref(), "index": {"type": "integer"}}), &["component"]), true, false),
@@ -238,12 +238,7 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
         }
         "set_style" => {
             let id = ops::resolve(p, args.get("widget").ok_or("missing `widget`")?)?;
-            let sel = selector_of(args);
-            let (part, states) = ops::parse_selector(&sel);
-            if !registry::PARTS.iter().any(|(k, _)| *k == part) {
-                return Err(format!("unknown part `{part}`"));
-            }
-            let sel = ops::make_selector(&part, &states);
+            let sel = ops::validate_selector(&selector_of(args))?;
             let props = style_props_from(args.get("properties").ok_or("missing `properties`")?)?;
             let w = p.find_mut(id).unwrap();
             for (k, v) in props {
@@ -311,17 +306,7 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
                 }
             }
             if let Some(new) = opt_str(args, "rename") {
-                let new = ops::sanitize_name(new);
-                if p.style(&new).is_some() {
-                    return Err(format!("style `{new}` already exists"));
-                }
-                find_style_mut(p, &name)?.name = new.clone();
-                for s in p.screens.iter_mut() {
-                    rename_style_refs(s, &name, &new);
-                }
-                for c in p.components.iter_mut() {
-                    rename_style_refs(&mut c.root, &name, &new);
-                }
+                let new = ops::rename_style(p, &name, new)?;
                 return Ok(json!({"name": new}));
             }
             Ok(json!({"name": name, "properties": find_style_mut(p, &name)?.props}))
@@ -347,7 +332,7 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             if p.style(&style).is_none() {
                 return Err(format!("no style named `{style}`"));
             }
-            let sel = selector_of(args);
+            let sel = ops::validate_selector(&selector_of(args))?;
             let w = p.find_mut(id).unwrap();
             if !w.style_refs.iter().any(|r| r.style == style && r.selector == sel) {
                 w.style_refs.push(StyleRef { style, selector: sel });
@@ -357,7 +342,10 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
         "remove_style_ref" => {
             let id = ops::resolve(p, args.get("widget").ok_or("missing `widget`")?)?;
             let style = str_arg(args, "style")?.to_string();
-            let sel = opt_str(args, "selector").map(|s| s.to_string());
+            let sel = match opt_str(args, "selector") {
+                Some(s) => Some(ops::validate_selector(s)?),
+                None => None,
+            };
             let w = p.find_mut(id).unwrap();
             w.style_refs.retain(|r| !(r.style == style && sel.as_ref().map(|s| *s == r.selector).unwrap_or(true)));
             Ok(json!({"style_refs": w.style_refs}))
@@ -501,6 +489,9 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             Ok(json!({"display": p.display}))
         }
         "set_theme" => {
+            if let Some(n) = opt_str(args, "name") {
+                p.theme.name = n.trim().to_string();
+            }
             if let Some(k) = opt_str(args, "kind") {
                 p.theme.kind = k.to_string();
             }
@@ -616,17 +607,6 @@ fn strip_style_refs(w: &mut Widget, name: &str) {
         strip_style_refs(c, name);
     }
 }
-fn rename_style_refs(w: &mut Widget, old: &str, new: &str) {
-    for r in w.style_refs.iter_mut() {
-        if r.style == old {
-            r.style = new.to_string();
-        }
-    }
-    for c in w.children.iter_mut() {
-        rename_style_refs(c, old, new);
-    }
-}
-
 fn add_asset(cx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let (source, filename): (PathBuf, String) = if let Some(path) = opt_str(args, "path") {
         let pb = PathBuf::from(path);

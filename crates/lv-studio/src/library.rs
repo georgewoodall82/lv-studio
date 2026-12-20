@@ -233,12 +233,23 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                             }
                         }
                         ui.horizontal(|ui| {
-                            let mut nm = name.clone();
+                            let aid = cx.s.project.assets[idx].id;
                             fields::row(ui, "Name", |ui| {
-                                let r = ui.add_sized([ui.available_width() - 14.0, 22.0], egui::TextEdit::singleline(&mut nm));
-                                if r.lost_focus() && nm != name && ops::is_c_ident(&nm) && cx.s.project.asset(&nm).is_none() {
-                                    rename_asset(cx, &name, &nm);
-                                    cx.ui.selected_asset = Some(nm.clone());
+                                let res = fields::rename_edit(
+                                    ui,
+                                    ("asset-name", aid),
+                                    &name,
+                                    |nm| {
+                                        let new = ops::rename_asset(&mut cx.s.project, &name, nm)?;
+                                        cx.ui.selected_asset = Some(new.clone());
+                                        Ok(new)
+                                    },
+                                    |ui, draft, edit_id| {
+                                        ui.add_sized([ui.available_width() - 14.0, 22.0], egui::TextEdit::singleline(draft).id(edit_id))
+                                    },
+                                );
+                                if let Some(Err(e)) = res {
+                                    cx.toast_err(e);
                                 }
                             });
                         });
@@ -247,39 +258,6 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
             }
         }
     });
-}
-
-fn rename_asset(cx: &mut Cx, old: &str, new: &str) {
-    if let Some(a) = cx.s.project.assets.iter_mut().find(|a| a.name == old) {
-        a.name = new.to_string();
-    }
-    fn fix(w: &mut Widget, old: &str, new: &str) {
-        for (k, v) in w.props.iter_mut() {
-            if (k == "src" || k == "icon") && v.as_str() == Some(old) {
-                *v = json!(new);
-            }
-        }
-        for props in w.styles.values_mut() {
-            for v in props.values_mut() {
-                if v.as_str() == Some(old) {
-                    *v = json!(new);
-                } else if let Some(s) = v.as_str() {
-                    if let Some(rest) = s.strip_prefix(&format!("ttf:{old}:")) {
-                        *v = json!(format!("ttf:{new}:{rest}"));
-                    }
-                }
-            }
-        }
-        for c in w.children.iter_mut() {
-            fix(c, old, new);
-        }
-    }
-    for s in cx.s.project.screens.iter_mut() {
-        fix(s, old, new);
-    }
-    for c in cx.s.project.components.iter_mut() {
-        fix(&mut c.root, old, new);
-    }
 }
 
 fn use_image(cx: &mut Cx, name: &str) {

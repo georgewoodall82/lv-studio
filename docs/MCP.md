@@ -410,6 +410,7 @@ Configure the LVGL theme.
 
 | argument | | description |
 |---|---|---|
+| `name` | string | Optional label for the project's theme (editor only) |
 | `kind` | string |  |
 | `dark` | boolean |  |
 | `primary` | string |  |
@@ -571,7 +572,7 @@ Select a widget in the editor GUI (and switch to its screen).
 
 ## Styling
 * Style properties: see `get_catalog` -> `style_properties` (bg_color, radius, border_*, shadow_*, pad_*, text_color, text_font, arc_*, ...).
-* Selector `main` is the widget body, `indicator`, `knob`, `items`, `selected`, `cursor`, `scrollbar` are parts. Add states with a colon: `main:pressed`, `indicator:checked`, `knob:pressed+focused`.
+* Selector `main` is the widget body, `indicator`, `knob`, `items`, `selected`, `cursor`, `scrollbar` are parts. Add states with a colon: `main:pressed`, `indicator:checked`, `knob:pressed+focused`. States: `alt`, `checked`, `focused`, `focus_key`, `edited`, `hovered`, `pressed`, `scrolled`, `disabled`, `user_1` … `user_4`.
 * The LVGL default theme already styles every widget; only override what you want to change.
 * Fonts: `montserrat_8..48` (even sizes), `unscii_8`, `unscii_16`, or a TTF asset as `ttf:<asset>:<px>`.
 * Symbols (icons) are glyphs of the built-in Montserrat fonts. In `text` use the private-use characters returned by `get_catalog` -> `symbols` (name list) via the `{name}` token form: writing `"text": "{wifi} Network"` is converted automatically.

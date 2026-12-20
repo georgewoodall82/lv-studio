@@ -159,6 +159,9 @@ pub struct ThemeCfg {
     /// Default font of the theme, see [`crate::registry::BUILTIN_FONTS`].
     #[serde(default = "default_font")]
     pub font: String,
+    /// Optional label for the theme (editor only; not passed to LVGL).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
 }
 fn default_theme_kind() -> String {
     "default".into()
@@ -174,7 +177,7 @@ fn default_font() -> String {
 }
 impl Default for ThemeCfg {
     fn default() -> Self {
-        ThemeCfg { kind: default_theme_kind(), dark: false, primary: default_primary(), secondary: default_secondary(), font: default_font() }
+        ThemeCfg { kind: default_theme_kind(), dark: false, primary: default_primary(), secondary: default_secondary(), font: default_font(), name: String::new() }
     }
 }
 

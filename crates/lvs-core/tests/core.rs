@@ -1125,3 +1125,100 @@ fn rename_variable_validates_name_and_id() {
     assert_eq!(p.variables.len(), 2);
     assert_eq!(p.variable("b").unwrap().id, b);
 }
+
+#[test]
+fn theme_name_is_optional_and_roundtrips() {
+    let p = templates::thermostat();
+    let v: serde_json::Value = serde_json::from_str(&p.to_json()).unwrap();
+    assert!(v["theme"].get("name").is_none(), "an empty theme name is omitted: {}", v["theme"]);
+    // projects saved before the field existed still load
+    let q = Project::from_json(&v.to_string()).unwrap();
+    assert_eq!(q.theme.name, "");
+    // a set name round-trips
+    let mut named = p.clone();
+    named.theme.name = "Ocean".into();
+    let text = named.to_json();
+    assert!(text.contains("\"name\": \"Ocean\""));
+    let q = Project::from_json(&text).unwrap();
+    assert_eq!(q.theme.name, "Ocean");
+    assert_eq!(q, named);
+}
+
+#[test]
+fn style_selectors_validate_states() {
+    let states = ["alt", "checked", "focused", "focus_key", "edited", "hovered", "pressed", "scrolled", "disabled", "user_1", "user_2", "user_3", "user_4"];
+    let def = registry::enum_def("state").unwrap();
+    for st in states {
+        assert!(def.items.iter().any(|(v, _)| *v == st), "{st} missing from the state enum");
+        assert_eq!(ops::validate_selector(&format!("main:{st}")).unwrap(), format!("main:{st}"));
+    }
+    assert_eq!(ops::validate_selector("indicator: alt + user_1 ").unwrap(), "indicator:alt+user_1");
+    assert_eq!(ops::validate_selector("main:default").unwrap(), "main");
+    assert!(ops::validate_selector("main:any").is_err());
+    assert!(ops::validate_selector("main:nope").is_err());
+    assert!(ops::validate_selector("nope:checked").is_err());
+
+    let mut p = templates::blank("t", 320, 240);
+    let scr = p.screens[0].id;
+    let id = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::patch_widget(&mut p, id, &json!({"style": {"main:alt": {"bg_color": "#112233"}, "main:user_2": {"bg_color": "#445566"}}})).unwrap();
+    let w = p.find(id).unwrap();
+    assert!(w.styles.contains_key("main:alt") && w.styles.contains_key("main:user_2"));
+    assert!(ops::patch_widget(&mut p, id, &json!({"style": {"main:nope": {"bg_color": "#112233"}}})).is_err());
+    assert!(ops::patch_widget(&mut p, id, &json!({"style_refs": [{"style": "card", "selector": "main:nope"}]})).is_err());
+    assert!(ops::set_local_style(p.find_mut(id).unwrap(), "main:nope", "bg_color", Some(json!("#112233"))).is_err());
+    ops::patch_widget(&mut p, id, &json!({"states": ["alt", "user_4"]})).unwrap();
+    assert_eq!(p.find(id).unwrap().states, vec!["alt".to_string(), "user_4".to_string()]);
+    assert!(ops::patch_widget(&mut p, id, &json!({"states": ["nope"]})).is_err());
+}
+
+#[test]
+fn rename_style_and_asset_update_references() {
+    let mut p = templates::blank("t", 320, 240);
+    let scr = p.screens[0].id;
+    let btn = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    let style_id = ops::add_style(&mut p, "card").unwrap();
+    p.find_mut(btn).unwrap().style_refs.push(StyleRef { style: "card".into(), selector: "main".into() });
+    let root_id = p.alloc_id();
+    let comp_id = p.alloc_id();
+    let mut root = Widget::new(root_id, "panel", "container");
+    root.style_refs.push(StyleRef { style: "card".into(), selector: "main:checked".into() });
+    p.components.push(Component { id: comp_id, name: "panel_comp".into(), root });
+
+    assert_eq!(ops::rename_style(&mut p, "card", "Panel!").unwrap(), "panel");
+    assert!(p.style("card").is_none());
+    assert_eq!(p.style("panel").unwrap().id, style_id);
+    assert_eq!(p.find(btn).unwrap().style_refs[0].style, "panel");
+    assert_eq!(p.components[0].root.style_refs[0].style, "panel");
+    assert_eq!(ops::rename_style(&mut p, "panel", "panel").unwrap(), "panel");
+    ops::add_style(&mut p, "other").unwrap();
+    assert!(ops::rename_style(&mut p, "panel", "other").is_err());
+    assert!(ops::rename_style(&mut p, "missing", "x").is_err());
+    assert!(p.style("panel").is_some());
+
+    p.assets.push(Asset::new(100, "logo", "image", "assets/logo.png", "auto"));
+    p.assets.push(Asset::new(101, "brand", "font", "assets/brand.ttf", "auto"));
+    let img = ops::add_widget(&mut p, scr, "image", None).unwrap();
+    p.find_mut(img).unwrap().props.insert("src".into(), json!("logo"));
+    let lbl = ops::add_widget(&mut p, scr, "label", None).unwrap();
+    ops::set_local_style(p.find_mut(lbl).unwrap(), "main", "text_font", Some(json!("ttf:brand:20"))).unwrap();
+    ops::add_style(&mut p, "icon_style").unwrap();
+    let mut icon_style = Props::new();
+    icon_style.insert("text_font".into(), json!("ttf:brand:24"));
+    let style_el = p.styles.iter_mut().find(|s| s.name == "icon_style").unwrap();
+    style_el.props = icon_style;
+
+    assert_eq!(ops::rename_asset(&mut p, "logo", "mark").unwrap(), "mark");
+    assert!(p.asset("logo").is_none());
+    assert!(p.asset("mark").is_some());
+    assert_eq!(p.find(img).unwrap().props["src"], "mark");
+    assert_eq!(ops::rename_asset(&mut p, "brand", "brand2").unwrap(), "brand2");
+    assert!(p.asset("brand").is_none());
+    assert_eq!(p.find(lbl).unwrap().styles["main"]["text_font"], "ttf:brand2:20");
+    assert_eq!(p.style("icon_style").unwrap().props["text_font"], "ttf:brand2:24");
+    assert_eq!(ops::rename_asset(&mut p, "brand2", "brand2").unwrap(), "brand2");
+    assert!(ops::rename_asset(&mut p, "mark", "not valid").is_err());
+    assert!(ops::rename_asset(&mut p, "mark", "brand2").is_err());
+    assert!(ops::rename_asset(&mut p, "missing", "x").is_err());
+    assert!(p.asset("mark").is_some());
+}

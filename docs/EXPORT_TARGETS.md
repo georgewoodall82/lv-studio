@@ -130,7 +130,7 @@ How things map:
 | screens | `pages:` (`lvgl.page.show` with the transition for *Change screen*) |
 | container, button, label, image, line, switch, checkbox, slider, dropdown, roller, text area, spinbox, keyboard, button matrix, arc, bar, LED, spinner, table, QR code, tab view, tile view, list | the widget of the same name |
 | flex / grid layout | `layout:` with `flex_flow`, `flex_align_*`, `grid_columns`, … and the cells of the children |
-| style properties and parts × states | the same names; `indicator:`, `knob:`, `pressed:`, `checked:` … blocks |
+| style properties and parts × states | the same names; `indicator:`, `knob:`, `pressed:`, `checked:` … blocks. States are lowercase (`alt`, `checked`, `focused`, `focus_key`, `edited`, `hovered`, `pressed`, `scrolled`, `disabled`, `user_1` … `user_4`); ESPHome takes one state per block, so a multi-state selector keeps the first state with a warning |
 | shared styles | `style_definitions:` (applied to the main part only) |
 | theme (dark, primary and secondary colour) | `theme:` and per widget colours: ESPHome sets the default theme up with its own colours |
 | Button ▸ Interactions ▸ Expose tap to Home Assistant | A template event named `<widget name> tap` and an `event.trigger` action on click. See [toggling a switch from a button](HOME_ASSISTANT.md#toggle-a-switch-from-a-touchscreen-button). |

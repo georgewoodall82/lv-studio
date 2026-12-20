@@ -1035,3 +1035,51 @@ fn home_assistant_brightness_validation() {
     let other = HomeAssistant { entity: "light.desk".into(), attribute: "color_temp".into(), write: true };
     assert_eq!(other.problem("int"), Some(message));
 }
+
+#[test]
+fn every_style_state_exports_to_all_targets() {
+    let states = ["alt", "checked", "focused", "focus_key", "edited", "hovered", "pressed", "scrolled", "disabled", "user_1", "user_2", "user_3", "user_4"];
+    let mut p = templates::blank("t", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let multi = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, multi, "multi").unwrap();
+    for st in states {
+        ops::set_local_style(p.find_mut(go).unwrap(), &format!("main:{st}"), "bg_color", Some(serde_json::json!("#112233"))).unwrap();
+    }
+    p.find_mut(go).unwrap().states = vec!["alt".into(), "user_4".into()];
+    ops::set_local_style(p.find_mut(multi).unwrap(), "main:pressed+focused", "bg_color", Some(serde_json::json!("#445566"))).unwrap();
+
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let c = text(&files, "screens/ui_home.c");
+    for st in states {
+        assert!(c.contains(&format!("LV_STATE_{}", st.to_uppercase())), "C misses {st}:\n{c}");
+    }
+    assert!(c.contains("LV_STATE_PRESSED | LV_STATE_FOCUSED"), "{c}");
+    assert!(c.contains("lv_obj_add_state(ui_go, LV_STATE_ALT)") && c.contains("lv_obj_add_state(ui_go, LV_STATE_USER_4)"), "{c}");
+
+    for lang in ["micropython", "circuitpython"] {
+        let (files, warnings) = generate(&with_language(p.clone(), lang, "9.6"), None).unwrap();
+        assert!(warnings.is_empty(), "{lang}: {warnings:?}");
+        let py = text(&files, "ui.py");
+        for st in states {
+            assert!(py.contains(&format!("lv.STATE.{}", st.to_uppercase())), "{lang} misses {st}:\n{py}");
+        }
+        assert!(py.contains("lv.STATE.PRESSED | lv.STATE.FOCUSED"), "{lang}:\n{py}");
+    }
+
+    let (files, warnings) = generate(&with_language(p.clone(), "esphome", "9.6"), None).unwrap();
+    assert!(
+        warnings.iter().any(|w| w.contains("`multi`") && w.contains("several states at once") && w.contains("only `pressed` is kept")),
+        "{warnings:?}"
+    );
+    let yaml = text(&files, "ui.yaml");
+    for st in states {
+        assert!(yaml.contains(&format!("{st}:\n")), "ESPHome misses {st}:\n{yaml}");
+    }
+    assert!(yaml.contains("bg_color: 0x445566"), "the multi-state selector keeps its first state:\n{yaml}");
+    assert_eq!(yaml.matches("focused:\n").count(), 1, "the multi-state selector is not exported as focused too:\n{yaml}");
+    assert!(yaml.contains("alt: true") && yaml.contains("user_4: true"), "initial states reach ESPHome:\n{yaml}");
+}

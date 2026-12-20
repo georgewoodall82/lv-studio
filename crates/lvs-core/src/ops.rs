@@ -371,21 +371,39 @@ pub fn make_selector(part: &str, states: &[String]) -> String {
     }
 }
 
+/// Check a style selector (`part[:state[+state]]`) against the registry's parts and states,
+/// returning its canonical spelling (`default` is dropped, spaces trimmed).
+pub fn validate_selector(sel: &str) -> Res<String> {
+    let (part, states) = parse_selector(sel);
+    if !registry::PARTS.iter().any(|(k, _)| *k == part) {
+        return Err(format!("unknown part `{part}`"));
+    }
+    let def = registry::enum_def("state").ok_or("the state enum is missing")?;
+    for st in &states {
+        if st == "default" || !def.items.iter().any(|(v, _)| v == st) {
+            let all: Vec<&str> = def.items.iter().map(|(v, _)| *v).filter(|v| *v != "default").collect();
+            return Err(format!("unknown state `{st}`; expected one of: {}", all.join(", ")));
+        }
+    }
+    Ok(make_selector(&part, &states))
+}
+
 // ---------------------------------------------------------------------------------------------
 // Style editing
 // ---------------------------------------------------------------------------------------------
 
 pub fn set_local_style(w: &mut Widget, selector: &str, key: &str, value: Option<Value>) -> Res<()> {
     registry::style_prop(key).ok_or_else(|| format!("unknown style property `{key}`"))?;
+    let selector = validate_selector(selector)?;
     match value {
         Some(v) => {
-            w.styles.entry(selector.to_string()).or_default().insert(key.to_string(), v);
+            w.styles.entry(selector).or_default().insert(key.to_string(), v);
         }
         None => {
-            if let Some(m) = w.styles.get_mut(selector) {
+            if let Some(m) = w.styles.get_mut(&selector) {
                 m.remove(key);
                 if m.is_empty() {
-                    w.styles.remove(selector);
+                    w.styles.remove(&selector);
                 }
             }
         }
@@ -537,20 +555,25 @@ pub fn patch_widget(p: &mut Project, id: Id, patch: &Value) -> Res<Vec<String>> 
                             set_local_style(w, "main", sk, Some(coerce_prop(&sp.kind, sv)?))?;
                         }
                     } else {
+                        let sel = validate_selector(sk)?;
                         let inner = sv.as_object().ok_or_else(|| format!("`{sk}` is neither a style property nor a selector object"))?;
                         for (pk, pv) in inner {
                             let sp = registry::style_prop(pk).ok_or_else(|| format!("unknown style property `{pk}`"))?;
                             if pv.is_null() {
-                                set_local_style(w, sk, pk, None)?;
+                                set_local_style(w, &sel, pk, None)?;
                             } else {
-                                set_local_style(w, sk, pk, Some(coerce_prop(&sp.kind, pv)?))?;
+                                set_local_style(w, &sel, pk, Some(coerce_prop(&sp.kind, pv)?))?;
                             }
                         }
                     }
                 }
             }
             "style_refs" => {
-                w.style_refs = serde_json::from_value(v.clone()).map_err(|e| format!("style_refs: {e}"))?;
+                let mut refs: Vec<StyleRef> = serde_json::from_value(v.clone()).map_err(|e| format!("style_refs: {e}"))?;
+                for r in &mut refs {
+                    r.selector = validate_selector(&r.selector)?;
+                }
+                w.style_refs = refs;
             }
             "flags" => {
                 let m = v.as_object().ok_or("flags must be an object of {flag: bool}")?;
@@ -666,6 +689,90 @@ pub fn add_style(p: &mut Project, name: &str) -> Res<Id> {
     let id = p.alloc_id();
     p.styles.push(StyleDef { id, name, props: Props::new() });
     Ok(id)
+}
+
+/// Rename a shared style (sanitizing the new name) and update every widget reference to it.
+pub fn rename_style(p: &mut Project, old: &str, new_name: &str) -> Res<String> {
+    if p.style(old).is_none() {
+        return Err(format!("no style named `{old}`"));
+    }
+    let new = sanitize_name(new_name);
+    if old == new {
+        return Ok(new);
+    }
+    if p.style(&new).is_some() {
+        return Err(format!("style `{new}` already exists"));
+    }
+    p.styles.iter_mut().find(|s| s.name == old).unwrap().name = new.clone();
+    fn fix(w: &mut Widget, old: &str, new: &str) {
+        for r in w.style_refs.iter_mut() {
+            if r.style == old {
+                r.style = new.to_string();
+            }
+        }
+        for c in w.children.iter_mut() {
+            fix(c, old, new);
+        }
+    }
+    for s in p.screens.iter_mut() {
+        fix(s, old, &new);
+    }
+    for c in p.components.iter_mut() {
+        fix(&mut c.root, old, &new);
+    }
+    Ok(new)
+}
+
+/// Rename an asset and update every widget property and style referencing it.
+pub fn rename_asset(p: &mut Project, old: &str, new_name: &str) -> Res<String> {
+    if p.asset(old).is_none() {
+        return Err(format!("no asset named `{old}`"));
+    }
+    let new = new_name.trim();
+    if !is_c_ident(new) {
+        return Err(format!("`{new}` is not a valid C identifier"));
+    }
+    if old == new {
+        return Ok(new.to_string());
+    }
+    if p.asset(new).is_some() {
+        return Err(format!("asset `{new}` already exists"));
+    }
+    p.assets.iter_mut().find(|a| a.name == old).unwrap().name = new.to_string();
+    fn fix_props(props: &mut Props, old: &str, new: &str) {
+        for v in props.values_mut() {
+            if v.as_str() == Some(old) {
+                *v = json!(new);
+            } else if let Some(s) = v.as_str() {
+                if let Some(rest) = s.strip_prefix(&format!("ttf:{old}:")) {
+                    *v = json!(format!("ttf:{new}:{rest}"));
+                }
+            }
+        }
+    }
+    fn fix(w: &mut Widget, old: &str, new: &str) {
+        for (k, v) in w.props.iter_mut() {
+            if (k == "src" || k == "icon") && v.as_str() == Some(old) {
+                *v = json!(new);
+            }
+        }
+        for props in w.styles.values_mut() {
+            fix_props(props, old, new);
+        }
+        for c in w.children.iter_mut() {
+            fix(c, old, new);
+        }
+    }
+    for sd in p.styles.iter_mut() {
+        fix_props(&mut sd.props, old, new);
+    }
+    for s in p.screens.iter_mut() {
+        fix(s, old, new);
+    }
+    for c in p.components.iter_mut() {
+        fix(&mut c.root, old, new);
+    }
+    Ok(new.to_string())
 }
 
 pub fn add_variable(p: &mut Project, name: &str, kind: &str, value: Value) -> Res<Id> {
