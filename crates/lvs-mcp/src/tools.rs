@@ -65,6 +65,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("validate", "Check the project for problems that would break the export (duplicate names, missing assets, dangling references, ...).", schema(json!({}), &[]), false, true),
         t("generate_code", "Generate the code for the project: LVGL 9 C by default, MicroPython (lv_micropython), CircuitPython (omnipython-lvgl firmware) or ESPHome YAML when set_export `language` says so. Returns the file list; pass `file` to read one file's content.", schema(json!({"file": {"type": "string", "description": "Path of one generated file to return, e.g. \"screens/ui_home.c\""}}), &[]), false, true),
         t("export_code", "Write the generated code (C, MicroPython, CircuitPython or ESPHome YAML, see set_export `language`) to a directory on disk.", schema(json!({"out_dir": {"type": "string", "description": "Output directory (default: the project's export folder setting, `ui` next to the project file when unset)"}}), &[]), false, false),
+        t("export_theme", "Export the project's LVGL theme as a self-contained theme bundle (.lvtheme JSON: theme settings, shared styles and embedded image/font assets). With `path` it is written to that file; otherwise the bundle JSON is returned.", schema(json!({"include_styles": {"type": "boolean", "description": "Include all shared styles and the assets they use (default true)"}, "path": {"type": "string", "description": "Write the bundle to this file instead of returning it"}}), &[]), false, false),
+        t("export_component", "Export a component as a self-contained component bundle (.lvcomp JSON: widget tree, shared styles, variables, animations and embedded assets). With `path` it is written to that file; otherwise the bundle JSON is returned.", schema(json!({"name": {"type": "string", "description": "Component name (see get_project)"}, "path": {"type": "string", "description": "Write the bundle to this file instead of returning it"}}), &["name"]), false, false),
         t("list_devices", "List the built-in display presets usable with set_display.", schema(json!({}), &[]), false, true),
         t("get_selection", "The widgets currently selected in the editor (if a human is working in the GUI) and the current screen.", schema(json!({}), &[]), false, true),
         t("select", "Select a widget in the editor GUI (and switch to its screen).", schema(json!({"widget": widget_ref()}), &["widget"]), false, false),
@@ -102,11 +104,13 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("delete_asset", "Remove an asset from the project.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("set_display", "Change the display: pass `device` (a preset name from list_devices) or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
         t("set_theme", "Configure the LVGL theme.", schema(json!({"name": {"type": "string"}, "kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
+        t("import_theme", "Import a theme bundle (.lvtheme JSON text or file): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets, renaming colliding ones. Returns a summary of what was added, reused or renamed.", schema(json!({"path": {"type": "string", "description": "Path to a .lvtheme file"}, "json": {"type": "string", "description": "The bundle JSON text"}}), &[]), true, false),
         t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}, "esphome_sleep_s": {"type": "integer", "minimum": 0, "maximum": 3600}}), &[]), true, false),
         t("create_component", "Turn a widget (and its subtree) into a reusable component; the widget becomes an instance.", schema(json!({"widget": widget_ref(), "name": {"type": "string"}}), &["widget", "name"]), true, false),
         t("instantiate_component", "Place an instance of a component.", with_patch(json!({"component": {"type": "string"}, "parent": widget_ref(), "index": {"type": "integer"}}), &["component"]), true, false),
         t("detach_component", "Replace a component instance with a plain copy of its widgets.", schema(json!({"widget": widget_ref()}), &["widget"]), true, false),
         t("delete_component", "Delete a component definition (instances are detached first).", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
+        t("import_component", "Import a component bundle (.lvcomp JSON text or file): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Adds the component (and the styles, variables, animations and assets it uses, renaming collisions) ready to instantiate. Returns a summary.", schema(json!({"path": {"type": "string", "description": "Path to a .lvcomp file"}, "json": {"type": "string", "description": "The bundle JSON text"}}), &[]), true, false),
     ];
     // Hints for clients: everything that only reads is read-only, destructive tools are marked in the description.
     for d in v.iter_mut() {
@@ -214,8 +218,18 @@ fn find_style_mut<'a>(p: &'a mut Project, name: &str) -> Result<&'a mut StyleDef
     p.styles.iter_mut().find(|s| s.name == name).ok_or_else(|| format!("no style named `{name}`"))
 }
 
+fn bundle_text_arg(args: &Value, what: &str) -> Result<String, String> {
+    match (opt_str(args, "path"), opt_str(args, "json")) {
+        (Some(_), Some(_)) => Err(format!("give either `path` or `json` for the {what} bundle, not both")),
+        (Some(path), None) => lvs_core::vfs::read_to_string(Path::new(path)).map_err(|e| format!("{path}: {e}")),
+        (None, Some(json)) => Ok(json.to_string()),
+        (None, None) => Err(format!("give `path` or `json` for the {what} bundle")),
+    }
+}
+
 /// Execute one editing tool against the project.
 pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, String> {
+    let base_dir = cx.base_dir.clone();
     let p = &mut *cx.p;
     match tool {
         "add_screen" => {
@@ -513,6 +527,12 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             }
             Ok(json!({"theme": p.theme}))
         }
+        "import_theme" => {
+            let text = bundle_text_arg(args, "theme")?;
+            let bundle = lvs_core::transfer::parse_theme_bundle(&text)?;
+            let summary = lvs_core::transfer::import_theme(p, &bundle, base_dir.as_deref())?;
+            Ok(serde_json::to_value(summary).unwrap_or_default())
+        }
         "set_export" => {
             let e = &mut p.export;
             if let Some(v) = opt_str(args, "out_dir") { e.out_dir = v.into() }
@@ -596,6 +616,12 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             }
             p.components.retain(|c| c.name != name);
             Ok(json!({"deleted": name}))
+        }
+        "import_component" => {
+            let text = bundle_text_arg(args, "component")?;
+            let bundle = lvs_core::transfer::parse_component_bundle(&text)?;
+            let summary = lvs_core::transfer::import_component(p, &bundle, base_dir.as_deref())?;
+            Ok(serde_json::to_value(summary).unwrap_or_default())
         }
         other => Err(format!("unknown editing tool `{other}`")),
     }

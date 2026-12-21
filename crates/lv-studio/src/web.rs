@@ -17,6 +17,10 @@ pub enum Pick {
     Project,
     /// Images and fonts for the Assets tab.
     Assets,
+    /// A theme bundle (`.lvtheme`).
+    Theme,
+    /// A component bundle (`.lvcomp`).
+    Component,
 }
 
 pub struct Picked {
@@ -83,11 +87,19 @@ pub fn pick(what: Pick, accept: &str, multiple: bool) {
     input.click();
 }
 
-/// Queue a file the page already has (a drop, or a script): project files, zips and `.json` open the project,
-/// everything else is imported as an asset.
+/// Queue a file the page already has (a drop, or a script): bundle files open/import what they are for,
+/// `.lvstudio`/`.json`/`.zip` open the project, everything else is imported as an asset.
 pub fn queue_file(name: &str, bytes: Vec<u8>) {
     let lower = name.to_lowercase();
-    let what = if lower.ends_with(".lvstudio") || lower.ends_with(".json") || lower.ends_with(".zip") { Pick::Project } else { Pick::Assets };
+    let what = if lower.ends_with(".lvtheme") {
+        Pick::Theme
+    } else if lower.ends_with(".lvcomp") {
+        Pick::Component
+    } else if lower.ends_with(".lvstudio") || lower.ends_with(".json") || lower.ends_with(".zip") {
+        Pick::Project
+    } else {
+        Pick::Assets
+    };
     QUEUE.with(|q| q.borrow_mut().push(Picked { what, name: name.to_string(), bytes }));
     repaint();
 }

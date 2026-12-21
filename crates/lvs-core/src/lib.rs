@@ -18,6 +18,7 @@ pub mod registry;
 pub mod session;
 pub mod template_printer;
 pub mod templates;
+pub mod transfer;
 pub mod validate;
 pub mod vfs;
 

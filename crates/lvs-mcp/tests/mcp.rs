@@ -300,3 +300,174 @@ fn set_theme_name_and_style_states() {
     assert_eq!(sess.project.find_by_name("go").unwrap().style_refs[0].style, "panel");
     assert_eq!(sess.project.find_by_name("go").unwrap().style_refs[0].selector, "main:user_2");
 }
+
+#[test]
+fn theme_bundles_export_import_and_undo() {
+    let s = server();
+    let (err, text) = call(&s, "set_theme", json!({"name": "Ocean", "dark": true, "primary": "#112233", "secondary": "#445566"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_style", json!({"name": "card", "properties": {"bg_color": "#223344", "radius": 12}}));
+    assert!(!err, "{text}");
+
+    let (err, text) = call(&s, "export_theme", json!({}));
+    assert!(!err, "{text}");
+    let bundle: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(bundle["format"], 1);
+    assert_eq!(bundle["kind"], "theme");
+    assert_eq!(bundle["name"], "Ocean");
+    assert_eq!(bundle["theme"]["dark"], true);
+    assert_eq!(bundle["theme"]["primary"], "#112233");
+    assert_eq!(bundle["styles"].as_array().unwrap().len(), 1);
+    assert_eq!(bundle["styles"][0]["name"], "card");
+
+    // include_styles: false leaves the shared styles (and their assets) out
+    let (err, text) = call(&s, "export_theme", json!({"include_styles": false}));
+    assert!(!err, "{text}");
+    let bare: Value = serde_json::from_str(&text).unwrap();
+    assert!(bare["styles"].as_array().unwrap().is_empty());
+
+    // path form: export to a file while the theme has its styles
+    let dir = std::env::temp_dir().join(format!("lvs_mcp_theme_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("ocean.lvtheme");
+    let (err, text) = call(&s, "export_theme", json!({"path": path.to_string_lossy()}));
+    assert!(!err, "{text}");
+    let written: Value = serde_json::from_str(&text).unwrap();
+    assert!(written["path"].as_str().unwrap().ends_with("ocean.lvtheme"));
+    let file_bundle: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(file_bundle["kind"], "theme");
+    assert_eq!(file_bundle["styles"].as_array().unwrap().len(), 1);
+
+    // change the project, import the bundle back and undo it
+    let (err, text) = call(&s, "set_theme", json!({"name": "Other", "dark": false, "primary": "#FFFFFF"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "delete_style", json!({"name": "card"}));
+    assert!(!err, "{text}");
+    let before_import = s.session.lock().unwrap().project.clone();
+    let (err, text) = call(&s, "import_theme", json!({"json": bundle.to_string()}));
+    assert!(!err, "{text}");
+    let summary: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(summary["theme_name"], "Ocean");
+    assert_eq!(summary["styles_added"], 1);
+    {
+        let sess = s.session.lock().unwrap();
+        let p = &sess.project;
+        assert_eq!(p.theme.name, "Ocean");
+        assert_eq!(p.theme.dark, true);
+        assert_eq!(p.theme.primary, "#112233");
+        assert_eq!(p.style("card").unwrap().props["radius"], 12);
+    }
+    let (err, _) = call(&s, "undo", json!({}));
+    assert!(!err);
+    assert_eq!(s.session.lock().unwrap().project, before_import);
+
+    // import the exported file into a fresh project
+    let (err, _) = call(&s, "new_project", json!({"name": "Other", "discard_changes": true}));
+    assert!(!err);
+    let (err, text) = call(&s, "import_theme", json!({"path": path.to_string_lossy()}));
+    assert!(!err, "{text}");
+    let summary: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(summary["styles_added"], 1);
+    assert_eq!(s.session.lock().unwrap().project.style("card").unwrap().props["bg_color"], "#223344");
+
+    // exactly one of path / json
+    let (err, text) = call(&s, "import_theme", json!({"path": path.to_string_lossy(), "json": bundle.to_string()}));
+    assert!(err && text.contains("not both"), "{text}");
+    let (err, text) = call(&s, "import_theme", json!({}));
+    assert!(err && text.contains("give `path` or `json`"), "{text}");
+    let (err, text) = call(&s, "import_theme", json!({"json": "not json"}));
+    assert!(err && text.contains("not a valid theme bundle"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn component_bundles_export_import_and_undo() {
+    let s = server();
+    let (err, text) = call(&s, "create_style", json!({"name": "card", "properties": {"bg_color": "#223344"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_variable", json!({"name": "temp", "kind": "int", "value": 5}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "add_widget", json!({"parent": "home", "kind": "container", "name": "panel"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "add_widget", json!({"parent": "panel", "kind": "label", "name": "title", "props": {"text": "Hi"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "apply_style", json!({"widget": "title", "style": "card"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "bind", json!({"widget": "title", "prop": "text", "variable": "temp", "format": "%d"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_component", json!({"widget": "panel", "name": "card_comp"}));
+    assert!(!err, "{text}");
+
+    let (err, text) = call(&s, "export_component", json!({"name": "card_comp"}));
+    assert!(!err, "{text}");
+    let bundle: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(bundle["format"], 1);
+    assert_eq!(bundle["kind"], "component");
+    assert_eq!(bundle["name"], "card_comp");
+    assert_eq!(bundle["root"]["name"], "card_comp");
+    assert_eq!(bundle["styles"].as_array().unwrap().len(), 1);
+    assert_eq!(bundle["variables"].as_array().unwrap().len(), 1);
+    assert_eq!(bundle["variables"][0]["name"], "temp");
+
+    // path form: export to a file while the component exists
+    let dir = std::env::temp_dir().join(format!("lvs_mcp_comp_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("card_comp.lvcomp");
+    let (err, text) = call(&s, "export_component", json!({"name": "card_comp", "path": path.to_string_lossy()}));
+    assert!(!err, "{text}");
+    let written: Value = serde_json::from_str(&text).unwrap();
+    assert!(written["path"].as_str().unwrap().ends_with("card_comp.lvcomp"));
+    let file_bundle: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(file_bundle["kind"], "component");
+
+    // import into a fresh project; undo reverts it
+    let (err, text) = call(&s, "new_project", json!({"name": "Fresh", "discard_changes": true}));
+    assert!(!err, "{text}");
+    let before_import = s.session.lock().unwrap().project.clone();
+    let (err, text) = call(&s, "import_component", json!({"json": bundle.to_string()}));
+    assert!(!err, "{text}");
+    let summary: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(summary["component_name"], "card_comp");
+    assert_eq!(summary["widgets"], 2);
+    assert_eq!(summary["styles_added"], 1);
+    assert_eq!(summary["variables_added"], 1);
+    {
+        let sess = s.session.lock().unwrap();
+        let p = &sess.project;
+        let c = p.component("card_comp").unwrap();
+        assert_eq!(c.root.name, "card_comp");
+        assert_eq!(c.root.children[0].name, "title");
+        assert_eq!(c.root.children[0].style_refs[0].style, "card");
+        assert_eq!(c.root.children[0].bindings[0].variable, "temp");
+    }
+    let (err, _) = call(&s, "undo", json!({}));
+    assert!(!err);
+    assert_eq!(s.session.lock().unwrap().project, before_import);
+
+    // import the exported file, then again: the second import picks a unique name and reuses
+    // the identical style and variable
+    let (err, text) = call(&s, "import_component", json!({"path": path.to_string_lossy()}));
+    assert!(!err, "{text}");
+    let summary: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(summary["component_name"], "card_comp");
+    assert_eq!(summary["styles_added"], 1);
+    let (err, text) = call(&s, "import_component", json!({"path": path.to_string_lossy()}));
+    assert!(!err, "{text}");
+    let summary: Value = serde_json::from_str(&text).unwrap();
+    assert_ne!(summary["component_name"], "card_comp");
+    assert_eq!(summary["styles_reused"], 1);
+    assert_eq!(summary["variables_reused"], 1);
+    {
+        let sess = s.session.lock().unwrap();
+        assert_eq!(sess.project.components.len(), 2);
+        assert!(sess.project.component(summary["component_name"].as_str().unwrap()).is_some());
+    }
+
+    let (err, text) = call(&s, "export_component", json!({}));
+    assert!(err && text.contains("missing string argument `name`"), "{text}");
+    let (err, text) = call(&s, "import_component", json!({"path": path.to_string_lossy(), "json": bundle.to_string()}));
+    assert!(err && text.contains("not both"), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}

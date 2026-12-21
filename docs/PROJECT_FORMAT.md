@@ -38,6 +38,38 @@ Font assets (`kind: "font"`) have `subset` (default `true`, also for files saved
 
 `export.build_system` picks the build file written next to the sources: `cmake` (a plain CMake library, the default), `esp_idf` (an `idf_component_register` component with an explicit source list requiring `export.lvgl_component`: `lvgl__lvgl` for the component registry package, `lvgl` for LVGL copied into `components/`) or `none`.
 
+## Theme and component bundles
+
+Themes and components can be shared between projects as self-contained JSON bundles: `.lvtheme` (one theme) and `.lvcomp` (one component). Both have `"format": 1` and a `"kind"` (`"theme"` or `"component"`); imports reject unknown formats and the wrong kind. Names that collide with what the project already has are renamed (with a numeric suffix) and references are rewritten. Assets travel inside the bundle as base64 so the file is portable; on import they are written to the project's `assets/` folder (the project must be saved first if new assets have to be written).
+
+```jsonc
+// .lvtheme
+{
+  "format": 1, "kind": "theme", "name": "Ocean",
+  "theme": { "kind": "default", "dark": true, "primary": "#2196F3", "secondary": "#F44336",
+             "font": "ttf:inter:18", "name": "Ocean" },
+  "styles": [ { "name": "card", "props": { "bg_color": "#20242B", "radius": 14 } } ],
+  "assets": [ { "name": "inter", "kind": "font", "format": "auto", "subset": true,
+                "keep_chars": "", "filename": "Inter.ttf", "data_base64": "AAEAAA…" } ]
+}
+```
+
+Exporting a theme can leave out the shared styles (`include_styles: false`); the assets referenced by `theme.font` (`ttf:<asset>:<px>`) and, when styles are included, by style `bg_image_src` / `text_font` properties are embedded. Importing replaces the project's theme and merges the styles: a style with a new name is added, one whose name and properties already match is reused, and one with the same name but different properties is added under a unique name (`card2`). Assets with the same name, kind, format, `subset`, `keep_chars` and identical bytes are reused; a conflicting asset gets a unique asset name and a unique file name in `assets/`. Importing a bundle with new assets into an unsaved project fails with "Save the project first…", because the files have nowhere to go; if writing an asset fails, files already written by that import are removed again. Screens, widgets, variables and animations are untouched.
+
+```jsonc
+// .lvcomp
+{
+  "format": 1, "kind": "component", "name": "card",
+  "root": { /* widget tree */ },
+  "styles": [ /* shared styles used by the subtree */ ],
+  "variables": [ { "name": "temp", "kind": "int", "value": 21 } ],
+  "animations": [ { "name": "pulse", "steps": [ /* … */ ], "on_screen_load": "" } ],
+  "assets": [ /* images and fonts used by the subtree */ ]
+}
+```
+
+A component that contains an instance of another component must have it detached before exporting. On import the whole bundle is validated before anything changes: the component (and its root widget) gets a name that is free in the project, every widget gets a fresh id and unique name, and styles, variables, animations and assets merge with the same rename-on-conflict rules as themes. Variables are reused only when name, kind, value and `home_assistant` are all identical, otherwise the imported variable gets a unique name; animations are reused only when name, steps and `on_screen_load` match; assets are reused only when name, kind, format, `subset`, `keep_chars` and bytes match. Animations whose steps target a widget inside the component's own subtree are rejected in both directions for now (animations on internal widgets aren't supported yet; target a widget outside the component instead). References inside the subtree (style refs, local style fonts/images, widget image props, variables, widget targets, keyboard text area links, animation targets and `play_animation` actions) are rewritten to the final names; `change_screen` targets and missing external references (including image/font assets) are left as they are and reported as warnings. Importing a bundle with new assets into an unsaved project fails with "Save the project first…"; failed asset writes are rolled back. The component is added to the Components tab, not instantiated.
+
 ## Widget
 
 ```jsonc

@@ -784,6 +784,13 @@ fn strip_variable_refs(p: &mut Project, name: &str) {
 fn components_tab(ui: &mut Ui, cx: &mut Cx) {
     let p = pal(ui);
     ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        if ui.button(format!("{}  Import component…", icons::DOWNLOAD)).on_hover_text("Import a .lvcomp bundle").clicked() {
+            cx.acts.push(Action::ImportComponent);
+        }
+    });
+    ui.add_space(2.0);
     crate::fields::hint(ui, theme::muted(ui, "Components are reusable widget groups. Edits to the definition update every instance.").size(11.0));
     ui.add_space(4.0);
     let comps = cx.s.project.components.clone();
@@ -818,6 +825,11 @@ fn components_tab(ui: &mut Ui, cx: &mut Cx) {
             resp.dnd_set_drag_payload(PaletteDrag(c.name.clone()));
             resp.clone().on_hover_text("Click to insert, or drag onto the canvas");
             resp.context_menu(|ui| {
+                if ui.button(format!("{}  Export component…", icons::UPLOAD)).clicked() {
+                    cx.acts.push(Action::ExportComponent(c.name.clone()));
+                    ui.close();
+                }
+                ui.separator();
                 if ui.button(format!("{}  Delete component", icons::TRASH_2)).clicked() {
                     let ids: Vec<Id> = {
                         let mut v = vec![];

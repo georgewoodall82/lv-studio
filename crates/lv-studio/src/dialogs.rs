@@ -197,6 +197,15 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                         form_row(ui, "Default font", |ui| {
                             crate::fields::font_edit(ui, "theme-font", &mut t.font, &refs);
                         });
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button(format!("{}  Import theme…", icons::DOWNLOAD)).on_hover_text("Import a .lvtheme bundle").clicked() {
+                                cx.acts.push(Action::ImportTheme);
+                            }
+                            if ui.button(format!("{}  Export theme…", icons::UPLOAD)).on_hover_text("Save the theme, shared styles and their fonts/images as a .lvtheme bundle").clicked() {
+                                cx.acts.push(Action::ExportTheme);
+                            }
+                            ui.checkbox(&mut cx.ui.theme_include_styles, format!("Include shared styles ({})", cx.s.project.styles.len()));
+                        });
                         ui.label(theme::faint(ui, "This is LVGL's own theme, evaluated by the real library — the preview is exact.").size(11.0));
                     }
                     SettingsTab::Hardware => {

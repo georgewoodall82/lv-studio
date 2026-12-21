@@ -723,6 +723,51 @@ pub fn rename_style(p: &mut Project, old: &str, new_name: &str) -> Res<String> {
     Ok(new)
 }
 
+/// Split `ttf:<asset>:<px>` into the asset name and the pixel size part.
+pub(crate) fn split_ttf(s: &str) -> Option<(&str, &str)> {
+    let rest = s.strip_prefix("ttf:")?;
+    rest.rsplit_once(':')
+}
+
+fn rewrite_asset_value(kind: &PropKind, v: &mut Value, map: &BTreeMap<String, String>) {
+    let Some(s) = v.as_str() else { return };
+    match kind {
+        PropKind::Image => {
+            if let Some(new) = map.get(s) {
+                *v = json!(new);
+            }
+        }
+        PropKind::Font => {
+            if let Some((asset, px)) = split_ttf(s) {
+                if let Some(new) = map.get(asset) {
+                    *v = json!(format!("ttf:{new}:{px}"));
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Rewrite asset references in a style property map (`bg_image_src`, `text_font` `ttf:`...).
+pub(crate) fn rewrite_style_asset_refs(props: &mut Props, map: &BTreeMap<String, String>) {
+    for (key, v) in props.iter_mut() {
+        if let Some(def) = registry::style_prop(key) {
+            rewrite_asset_value(&def.kind, v, map);
+        }
+    }
+}
+
+/// Rewrite asset references in a widget's own props (image `src`, list button `icon`, ...).
+pub(crate) fn rewrite_widget_asset_refs(w: &mut Widget, map: &BTreeMap<String, String>) {
+    if let Some(def) = widget_def(&w.kind) {
+        for p in &def.props {
+            if let Some(v) = w.props.get_mut(p.key) {
+                rewrite_asset_value(&p.kind, v, map);
+            }
+        }
+    }
+}
+
 /// Rename an asset and update every widget property and style referencing it.
 pub fn rename_asset(p: &mut Project, old: &str, new_name: &str) -> Res<String> {
     if p.asset(old).is_none() {
@@ -739,38 +784,25 @@ pub fn rename_asset(p: &mut Project, old: &str, new_name: &str) -> Res<String> {
         return Err(format!("asset `{new}` already exists"));
     }
     p.assets.iter_mut().find(|a| a.name == old).unwrap().name = new.to_string();
-    fn fix_props(props: &mut Props, old: &str, new: &str) {
-        for v in props.values_mut() {
-            if v.as_str() == Some(old) {
-                *v = json!(new);
-            } else if let Some(s) = v.as_str() {
-                if let Some(rest) = s.strip_prefix(&format!("ttf:{old}:")) {
-                    *v = json!(format!("ttf:{new}:{rest}"));
-                }
-            }
-        }
-    }
-    fn fix(w: &mut Widget, old: &str, new: &str) {
-        for (k, v) in w.props.iter_mut() {
-            if (k == "src" || k == "icon") && v.as_str() == Some(old) {
-                *v = json!(new);
-            }
-        }
+    let mut map = BTreeMap::new();
+    map.insert(old.to_string(), new.to_string());
+    fn fix(w: &mut Widget, map: &BTreeMap<String, String>) {
+        rewrite_widget_asset_refs(w, map);
         for props in w.styles.values_mut() {
-            fix_props(props, old, new);
+            rewrite_style_asset_refs(props, map);
         }
         for c in w.children.iter_mut() {
-            fix(c, old, new);
+            fix(c, map);
         }
     }
     for sd in p.styles.iter_mut() {
-        fix_props(&mut sd.props, old, new);
+        rewrite_style_asset_refs(&mut sd.props, &map);
     }
     for s in p.screens.iter_mut() {
-        fix(s, old, new);
+        fix(s, &map);
     }
     for c in p.components.iter_mut() {
-        fix(&mut c.root, old, new);
+        fix(&mut c.root, &map);
     }
     Ok(new.to_string())
 }

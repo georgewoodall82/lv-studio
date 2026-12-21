@@ -417,6 +417,26 @@ Configure the LVGL theme.
 | `secondary` | string |  |
 | `font` | string |  |
 
+#### `import_theme`
+
+Import a theme bundle (`.lvtheme`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets (a style or asset is reused only when its name and content/metadata are identical: styles by name and properties, assets by name, kind, format, `subset`, `keep_chars` and bytes; a conflicting import gets a unique name and references are rewritten). Importing a bundle with new assets into an unsaved project fails with "Save the project first…" because the files have nowhere to be written. Returns a summary such as:
+
+```json
+{
+  "theme_name": "Ocean",
+  "styles_added": 2,
+  "styles_renamed": [{ "old": "card", "new": "card2" }],
+  "assets_added": 1,
+  "assets_reused": 0,
+  "warnings": []
+}
+```
+
+| argument | | description |
+|---|---|---|
+| `path` | string | Path to a `.lvtheme` file |
+| `json` | string | The bundle JSON text |
+
 #### `set_export`
 
 Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never).
@@ -486,6 +506,15 @@ Delete a component definition (instances are detached first).
 |---|---|---|
 | `name` | string · required |  |
 
+#### `import_component`
+
+Import a component bundle (`.lvcomp`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Adds the component definition (ready to instantiate, not instantiated) together with the shared styles, variables, animations and assets it uses. Identical items are reused: styles when name and properties match, variables only when name, kind, value and `home_assistant` all match, animations when name, steps and `on_screen_load` match, and assets when name, kind, format, `subset`, `keep_chars` and bytes match. Colliding names are renamed and references inside the subtree are rewritten. Animations whose steps target a widget inside the component are rejected for now. Importing a bundle with new assets into an unsaved project fails with "Save the project first…". Returns a summary (`component_name`, `widgets`, `styles_added`, `assets_added`, `variables_added`, `animations_added`, rename lists and `warnings`).
+
+| argument | | description |
+|---|---|---|
+| `path` | string | Path to a `.lvcomp` file |
+| `json` | string | The bundle JSON text |
+
 ### Project & export
 
 #### `generate_code`
@@ -508,6 +537,24 @@ Write the generated code (C, MicroPython, CircuitPython or ESPHome YAML, see set
 | argument | | description |
 |---|---|---|
 | `out_dir` | string | Output directory (default: the project's export directory next to the project file) |
+
+#### `export_theme`
+
+Export the project's LVGL theme as a `.lvtheme` bundle: the theme settings, its shared styles (`include_styles`, default true) and the font/image assets they reference as base64. With `path` the bundle is written to that file (returns `{"path": …, "bytes": …}`); otherwise returns the bundle JSON object (with `format`, `kind`, `name`, `theme`, `styles`, `assets`).
+
+| argument | | description |
+|---|---|---|
+| `include_styles` | boolean | Include shared styles and their assets (default true) |
+| `path` | string | Write the bundle to this file instead of returning it |
+
+#### `export_component`
+
+Export a component as a `.lvcomp` bundle: its widget tree plus the shared styles, variables, animations and assets it references. With `path` it is written to that file; otherwise returns the bundle JSON object. Fails if the component uses another component (detach the instance first).
+
+| argument | | description |
+|---|---|---|
+| `name` | string · required | Component name |
+| `path` | string | Write the bundle to this file instead of returning it |
 
 #### `save_project`
 

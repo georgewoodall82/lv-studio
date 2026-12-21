@@ -128,6 +128,8 @@ Every widget has three tabs in the inspector:
 
 Other things to explore when you need them: the **Assets** tab imports PNG/JPG/BMP/GIF/WebP images and TTF/OTF fonts (TTF fonts are cut down to the characters your UI uses on export), **Data & animation ▸ Animations** animates properties such as opacity, **Components** makes reusable widgets, and Ctrl+D duplicates anything you have selected.
 
+Themes and components can be shared as bundles. In **Project ▸ LVGL theme** (in the app's **Project settings**), **Export theme…** saves a `.lvtheme` file with the theme, its shared styles and the fonts/images they use (untick **Include shared styles** to export just the theme), and **Import theme…** replaces the theme and merges its styles and assets into another project without touching screens, widgets, variables, animations or components. In the **Components** tab, **Import component…** loads a `.lvcomp` file, and right-clicking a component offers **Export component…**. Component import adds the component definition (it does not instantiate it) and renames colliding styles, assets, variables, animations and components instead of overwriting yours. Both imports are a single undo step.
+
 ## 5. Save the project
 
 **File ▸ Save** (Ctrl+S) writes a `.lvstudio` file. **Save as…** is Ctrl+Shift+S. It is a single, pretty-printed JSON document. Imported images and fonts live in an `assets/` folder next to it and the project stores their paths. The whole format is documented in [Project format](PROJECT_FORMAT.md).

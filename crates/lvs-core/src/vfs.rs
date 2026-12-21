@@ -39,6 +39,9 @@ mod imp {
             .map(|d| d.as_nanos())
             .unwrap_or(0)
     }
+    pub fn remove_file(path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
+    }
     pub fn remove_dir_all(path: &Path) -> io::Result<()> {
         std::fs::remove_dir_all(path)
     }
@@ -104,6 +107,13 @@ mod imp {
     pub fn version(path: &Path) -> u128 {
         fs().files.get(path).map(|f| f.1).unwrap_or(0)
     }
+    pub fn remove_file(path: &Path) -> io::Result<()> {
+        let mut f = fs();
+        if f.files.remove(path).is_none() {
+            return Err(io::Error::new(io::ErrorKind::NotFound, "no such file"));
+        }
+        Ok(())
+    }
     pub fn remove_dir_all(path: &Path) -> io::Result<()> {
         fs().files.retain(|k, _| !k.starts_with(path));
         Ok(())
@@ -113,7 +123,7 @@ mod imp {
     }
 }
 
-pub use imp::{create_dir_all, dir_has_entries, exists, files_under, is_dir, read, remove_dir_all, version, write};
+pub use imp::{create_dir_all, dir_has_entries, exists, files_under, is_dir, read, remove_dir_all, remove_file, version, write};
 
 pub fn read_to_string(path: &Path) -> io::Result<String> {
     String::from_utf8(read(path)?).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))

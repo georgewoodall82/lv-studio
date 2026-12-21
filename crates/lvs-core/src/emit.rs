@@ -18,6 +18,8 @@ struct Ctx<'a> {
     user_fns: BTreeSet<String>,
     warnings: Vec<String>,
     handler_counts: HashMap<String, usize>,
+    /// Widgets generated inside an expanded component instance: prefixed name -> widget.
+    expanded: HashMap<String, Widget>,
 }
 
 fn s(v: &str) -> Arg {
@@ -117,6 +119,7 @@ pub fn build_program(p: &Project) -> Program {
         user_fns: BTreeSet::new(),
         warnings: vec![],
         handler_counts: HashMap::new(),
+        expanded: HashMap::new(),
     };
     let prefix = cx.prefix.clone();
 
@@ -354,6 +357,9 @@ impl<'a> Ctx<'a> {
                 for (k, v) in &w.styles {
                     root.styles.entry(k.clone()).or_default().extend(v.clone());
                 }
+                root.walk(&mut |cw, _| {
+                    self.expanded.insert(cw.name.clone(), cw.clone());
+                });
                 self.widget(&root, parent, var, parent_layout, sp, out, post);
                 return;
             } else {
@@ -770,7 +776,7 @@ impl<'a> Ctx<'a> {
             "keyboard" => {
                 out.push(call("lv_keyboard_set_mode", vec![o(), c(&enum_const("keyboard_mode", &pstr(w, "mode")))]));
                 let ta = pstr(w, "textarea");
-                if !ta.is_empty() && self.p.find_by_name(&ta).is_some() {
+                if !ta.is_empty() && self.widget_exists(&ta) {
                     post.push(call("lv_keyboard_set_textarea", vec![o(), obj(&self.var(&ta))]));
                     // lv_keyboard_set_textarea() marks the text area as focused; while the keyboard
                     // starts hidden the text area must not look focused (show/hide actions on the
@@ -959,23 +965,49 @@ impl<'a> Ctx<'a> {
     // Actions
     // ---------------------------------------------------------------------------------------
 
+    /// Whether a widget name exists on a screen or inside an expanded component instance.
+    fn widget_exists(&self, name: &str) -> bool {
+        self.p.find_by_name(name).is_some() || self.expanded.contains_key(name)
+    }
+
+    /// Kind of a widget on a screen or inside an expanded component instance (an instance itself
+    /// reports its component root's kind).
+    fn widget_kind(&self, name: &str) -> Option<String> {
+        if let Some(w) = self.p.find_by_name(name) {
+            let mut kind = w.kind.clone();
+            if let Some(cn) = &w.component {
+                if let Some(cc) = self.p.component(cn) {
+                    kind = cc.root.kind.clone();
+                }
+            }
+            return Some(kind);
+        }
+        self.expanded.get(name).map(|w| w.kind.clone())
+    }
+
+    /// The text area a keyboard links to, when that text area exists (including inside expanded
+    /// component instances).
+    fn keyboard_textarea(&self, name: &str) -> Option<String> {
+        let w = self
+            .p
+            .find_by_name(name)
+            .filter(|w| w.kind == "keyboard")
+            .or_else(|| self.expanded.get(name).filter(|w| w.kind == "keyboard"))?;
+        let ta = w.prop_str("textarea")?;
+        if !ta.is_empty() && self.widget_exists(ta) {
+            Some(ta.to_string())
+        } else {
+            None
+        }
+    }
+
     fn target_var(&mut self, args: &Props) -> Option<(String, String)> {
         let name = args.get("target").and_then(|v| v.as_str()).unwrap_or("");
-        match self.p.find_by_name(name) {
-            Some(w) => {
-                let mut kind = w.kind.clone();
-                if let Some(cn) = &w.component {
-                    if let Some(cc) = self.p.component(cn) {
-                        kind = cc.root.kind.clone();
-                    }
-                }
-                Some((self.var(name), kind))
-            }
-            None => {
-                self.warnings.push(format!("action target `{name}` does not exist"));
-                None
-            }
+        if let Some(kind) = self.widget_kind(name) {
+            return Some((self.var(name), kind));
         }
+        self.warnings.push(format!("action target `{name}` does not exist"));
+        None
     }
 
     fn action(&mut self, kind: &str, args: &Props) -> Vec<Stmt> {
@@ -1045,7 +1077,7 @@ impl<'a> Ctx<'a> {
                     };
                     out.push(call(f, vec![obj(&v), c("LV_OBJ_FLAG_HIDDEN")]));
                     // a keyboard that is linked to a text area carries the "focused" look with it
-                    let linked = self.p.find_by_name(args.get("target").and_then(|t| t.as_str()).unwrap_or("")).filter(|w| w.kind == "keyboard").and_then(|w| w.prop_str("textarea")).filter(|t| !t.is_empty() && self.p.find_by_name(t).is_some()).map(|t| t.to_string());
+                    let linked = args.get("target").and_then(|t| t.as_str()).and_then(|name| self.keyboard_textarea(name));
                     if let (Some(ta), true) = (linked, kind != "toggle_visibility") {
                         let f = if kind == "show" { "lv_obj_add_state" } else { "lv_obj_remove_state" };
                         out.push(call(f, vec![obj(&self.var(&ta)), c("LV_STATE_FOCUSED")]));
@@ -1141,10 +1173,53 @@ fn track_token(t: &str) -> String {
     }
 }
 
-fn prefix_names(w: &mut Widget, prefix: &str) {
+fn collect_prefix_map(w: &Widget, prefix: &str, map: &mut HashMap<String, String>) {
+    for ch in &w.children {
+        map.insert(ch.name.clone(), format!("{}_{}", prefix, ch.name));
+        collect_prefix_map(ch, prefix, map);
+    }
+}
+
+/// Point widget-name references inside an expanded component (event targets, linked keyboard text
+/// areas) at the prefixed widget names.
+fn rewrite_widget_refs_map(w: &mut Widget, map: &HashMap<String, String>) {
+    if let Some(def) = widget_def(&w.kind) {
+        for p in &def.props {
+            if matches!(p.kind, PropKind::Widget) {
+                if let Some(Value::String(s)) = w.props.get_mut(p.key) {
+                    if let Some(new) = map.get(s) {
+                        *s = new.clone();
+                    }
+                }
+            }
+        }
+    }
+    for e in w.events.iter_mut() {
+        let Some(def) = registry::action_def(&e.action) else { continue };
+        for a in &def.args {
+            if matches!(a.kind, PropKind::Widget) {
+                if let Some(Value::String(s)) = e.args.get_mut(a.key) {
+                    if let Some(new) = map.get(s) {
+                        *s = new.clone();
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn apply_prefix(w: &mut Widget, prefix: &str, map: &HashMap<String, String>) {
+    rewrite_widget_refs_map(w, map);
     for ch in w.children.iter_mut() {
         ch.name = format!("{}_{}", prefix, ch.name);
         ch.id = 0; // internals of an instance are not individually addressable
-        prefix_names(ch, prefix);
+        apply_prefix(ch, prefix, map);
     }
+}
+
+fn prefix_names(w: &mut Widget, prefix: &str) {
+    let mut map = HashMap::new();
+    map.insert(w.name.clone(), prefix.to_string());
+    collect_prefix_map(w, prefix, &mut map);
+    apply_prefix(w, prefix, &map);
 }

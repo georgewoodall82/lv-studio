@@ -346,6 +346,48 @@ impl McpServer {
                 let written = codegen::write_files(&files, &out_dir)?;
                 Ok(ToolOutput::json(&json!({"out_dir": out_dir.to_string_lossy(), "files_written": written.len(), "files": written, "warnings": warnings})))
             }
+            "export_theme" => {
+                let (p, base) = {
+                    let s = self.lock();
+                    (s.project.clone(), s.project_dir())
+                };
+                let include_styles = opt_bool(args, "include_styles").unwrap_or(true);
+                let bundle = lvs_core::transfer::export_theme_in(&p, base.as_deref(), include_styles)?;
+                let text = bundle.to_json()?;
+                if let Some(path) = opt_str(args, "path") {
+                    let path = PathBuf::from(path);
+                    if let Some(parent) = path.parent() {
+                        if !parent.as_os_str().is_empty() {
+                            lvs_core::vfs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+                        }
+                    }
+                    lvs_core::vfs::write(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+                    Ok(ToolOutput::json(&json!({"path": path.to_string_lossy(), "bytes": text.len()})))
+                } else {
+                    Ok(ToolOutput::json(&serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?))
+                }
+            }
+            "export_component" => {
+                let (p, base) = {
+                    let s = self.lock();
+                    (s.project.clone(), s.project_dir())
+                };
+                let name = str_arg(args, "name")?;
+                let bundle = lvs_core::transfer::export_component_in(&p, base.as_deref(), name)?;
+                let text = bundle.to_json()?;
+                if let Some(path) = opt_str(args, "path") {
+                    let path = PathBuf::from(path);
+                    if let Some(parent) = path.parent() {
+                        if !parent.as_os_str().is_empty() {
+                            lvs_core::vfs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+                        }
+                    }
+                    lvs_core::vfs::write(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+                    Ok(ToolOutput::json(&json!({"path": path.to_string_lossy(), "bytes": text.len()})))
+                } else {
+                    Ok(ToolOutput::json(&serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())?))
+                }
+            }
             "list_devices" => Ok(ToolOutput::json(&json!(templates::DEVICES.iter().map(|d| json!({"name": d.name, "width": d.width, "height": d.height, "round": d.round})).collect::<Vec<_>>()))),
             "get_selection" => {
                 let s = self.lock();

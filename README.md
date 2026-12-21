@@ -28,7 +28,7 @@ alternative built around one idea: **the preview must never lie**.
 | **Layout** | Absolute positioning with 9-point alignment, **flex** and **grid** layouts, percent/content sizing, per-child grow & cells |
 | **Styling** | Full LVGL style model — 69 properties, every part (`main`, `indicator`, `knob`, …) × state (`pressed`, `checked`, `disabled`, …), gradients, shadows, outlines, transforms; **shared styles**; Material palette picker; custom TTF fonts, cut down to the characters your UI uses on export |
 | **Behaviour** | Events → actions (change screen with transition, set text/value, show/hide, add/clear state, play animation, call your C function), **variables** with data bindings (LVGL subjects), **animations** |
-| **Reuse** | Components (linked prefabs), copy/paste, duplicate, wrap in container |
+| **Reuse** | Components (linked prefabs), shareable **theme bundles** (`.lvtheme`) and **component bundles** (`.lvcomp`) to move themes, styles, components and their fonts/images between projects, copy/paste, duplicate, wrap in container |
 | **Assets** | PNG/JPG/BMP/GIF/WebP → LVGL image arrays (ARGB8888, RGB565, RGB565A8, RGB888, L8, A8) or files; TTF/OTF via tiny_ttf |
 | **Simulate** | Press **F5**: the real LVGL runtime runs inside the editor — click, drag, type, switch screens, watch animations |
 | **Export** | LVGL 9 **C**: `ui.c/h`, one file per screen, styles, images, fonts, helpers, CMake, and a user-owned `ui_events.c` that is never overwritten. Or **MicroPython** (lv_micropython / lvgl_micropython), **CircuitPython** (omnipython-lvgl), or an **ESPHome** package (`ui.yaml`, optional generated `hardware.yaml`, display sleep) — the first export asks which, once — see [docs/EXPORT_TARGETS.md](docs/EXPORT_TARGETS.md) |

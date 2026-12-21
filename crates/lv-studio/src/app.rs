@@ -404,6 +404,8 @@ impl eframe::App for App {
             acts.push(match p.what {
                 crate::web::Pick::Project => Action::OpenBytes(p.name, p.bytes),
                 crate::web::Pick::Assets => Action::ImportBytes(p.name, p.bytes),
+                crate::web::Pick::Theme => Action::ImportThemeFile(p.name, p.bytes),
+                crate::web::Pick::Component => Action::ImportComponentFile(p.name, p.bytes),
             });
         }
 
@@ -853,6 +855,34 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
             }
         }
         Action::AddFromPalette { kind, parent, at } => edit::add_from_palette(cx, &kind, parent, at),
+        #[cfg(target_arch = "wasm32")]
+        Action::ImportTheme => crate::web::pick(crate::web::Pick::Theme, ".lvtheme", false),
+        #[cfg(not(target_arch = "wasm32"))]
+        Action::ImportTheme => {
+            if let Some(path) = rfd::FileDialog::new().add_filter("LV Studio theme", &["lvtheme"]).pick_file() {
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                match lvs_core::vfs::read(&path) {
+                    Ok(bytes) => import_theme_bytes(cx, &name, bytes),
+                    Err(e) => cx.toast_err(format!("{}: {e}", path.display())),
+                }
+            }
+        }
+        Action::ImportThemeFile(name, bytes) => import_theme_bytes(cx, &name, bytes),
+        Action::ExportTheme => export_theme_file(cx),
+        #[cfg(target_arch = "wasm32")]
+        Action::ImportComponent => crate::web::pick(crate::web::Pick::Component, ".lvcomp", false),
+        #[cfg(not(target_arch = "wasm32"))]
+        Action::ImportComponent => {
+            if let Some(path) = rfd::FileDialog::new().add_filter("LV Studio component", &["lvcomp"]).pick_file() {
+                let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                match lvs_core::vfs::read(&path) {
+                    Ok(bytes) => import_component_bytes(cx, &name, bytes),
+                    Err(e) => cx.toast_err(format!("{}: {e}", path.display())),
+                }
+            }
+        }
+        Action::ImportComponentFile(name, bytes) => import_component_bytes(cx, &name, bytes),
+        Action::ExportComponent(name) => export_component_file(cx, &name),
     }
 }
 
@@ -953,6 +983,163 @@ fn import_asset(cx: &mut Cx, f: &std::path::Path) {
     cx.ui.selected_asset = Some(name.clone());
     cx.ui.left_tab = LeftTab::Assets;
     cx.toast(format!("Imported {name}"));
+}
+
+fn renames_note(list: &[lvs_core::transfer::OldNew]) -> String {
+    if list.is_empty() {
+        String::new()
+    } else {
+        format!(" (renamed: {})", list.iter().map(|r| format!("{} → {}", r.old, r.new)).collect::<Vec<_>>().join(", "))
+    }
+}
+
+fn summary_counts(parts: &mut Vec<String>, label: &str, added: usize, reused: usize, renamed: &[lvs_core::transfer::OldNew]) {
+    if added > 0 {
+        parts.push(format!("{added} {label}{} added{}", if added == 1 { "" } else { "s" }, renames_note(renamed)));
+    } else if !renamed.is_empty() {
+        parts.push(format!("{label}s renamed{}", renames_note(renamed)));
+    }
+    if reused > 0 {
+        parts.push(format!("{reused} {label}{} reused", if reused == 1 { "" } else { "s" }));
+    }
+}
+
+fn theme_import_toast(s: &lvs_core::transfer::ImportSummary) -> String {
+    let mut parts = vec![];
+    summary_counts(&mut parts, "style", s.styles_added, s.styles_reused, &s.styles_renamed);
+    summary_counts(&mut parts, "asset", s.assets_added, s.assets_reused, &s.assets_renamed);
+    let name = if s.theme_name.is_empty() { "theme".to_string() } else { format!("theme “{}”", s.theme_name) };
+    if parts.is_empty() {
+        format!("Imported {name}")
+    } else {
+        format!("Imported {name}: {}", parts.join(", "))
+    }
+}
+
+fn component_import_toast(s: &lvs_core::transfer::ImportSummary) -> String {
+    let mut parts = vec![format!("{} widget{}", s.widgets, if s.widgets == 1 { "" } else { "s" })];
+    summary_counts(&mut parts, "style", s.styles_added, s.styles_reused, &s.styles_renamed);
+    summary_counts(&mut parts, "variable", s.variables_added, s.variables_reused, &s.variables_renamed);
+    summary_counts(&mut parts, "animation", s.animations_added, s.animations_reused, &s.animations_renamed);
+    summary_counts(&mut parts, "asset", s.assets_added, s.assets_reused, &s.assets_renamed);
+    format!("Imported component “{}”: {}", s.component_name, parts.join(", "))
+}
+
+fn push_import_warnings(cx: &mut Cx, label: &str, warnings: &[String]) {
+    for w in warnings {
+        cx.ui.console.push(format!("{label} · warning: {w}"));
+    }
+}
+
+fn import_toast_with_warnings(mut text: String, warnings: &[String]) -> String {
+    if !warnings.is_empty() {
+        text.push_str(&format!(
+            " ({} warning{} — see console)",
+            warnings.len(),
+            if warnings.len() == 1 { "" } else { "s" }
+        ));
+    }
+    text
+}
+
+fn import_theme_bytes(cx: &mut Cx, name: &str, bytes: Vec<u8>) {
+    let text = match String::from_utf8(bytes) {
+        Ok(t) => t,
+        Err(_) => return cx.toast_err(format!("{name} is not a UTF-8 theme bundle")),
+    };
+    let bundle = match lvs_core::transfer::parse_theme_bundle(&text) {
+        Ok(b) => b,
+        Err(e) => return cx.toast_err(e),
+    };
+    let dir = cx.s.project_dir();
+    match cx.s.edit("Import theme", |p| lvs_core::transfer::import_theme(p, &bundle, dir.as_deref())) {
+        Ok(summary) => {
+            cx.ui.thumbs.clear();
+            push_import_warnings(cx, "theme import", &summary.warnings);
+            let text = import_toast_with_warnings(theme_import_toast(&summary), &summary.warnings);
+            cx.toast(text);
+        }
+        Err(e) => cx.toast_err(e),
+    }
+}
+
+fn export_theme_file(cx: &mut Cx) {
+    let base = cx.s.project_dir();
+    let include_styles = cx.ui.theme_include_styles;
+    let bundle = match lvs_core::transfer::export_theme_in(&cx.s.project, base.as_deref(), include_styles) {
+        Ok(b) => b,
+        Err(e) => return cx.toast_err(e),
+    };
+    let json = match bundle.to_json() {
+        Ok(j) => j,
+        Err(e) => return cx.toast_err(e),
+    };
+    let filename = format!("{}-theme.{}", ops::sanitize_name(&lvs_core::transfer::bundle_theme_name(&cx.s.project)), lvs_core::transfer::THEME_EXTENSION);
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::web::download(&filename, json.as_bytes(), "application/json");
+        cx.toast(format!("Downloaded {filename}"));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(path) = rfd::FileDialog::new().add_filter("LV Studio theme", &["lvtheme"]).set_file_name(&filename).save_file() {
+            let path = if path.extension().is_none() { path.with_extension(lvs_core::transfer::THEME_EXTENSION) } else { path };
+            match lvs_core::vfs::write(&path, json.as_bytes()) {
+                Ok(_) => cx.toast(format!("Exported theme to {}", path.display())),
+                Err(e) => cx.toast_err(format!("{}: {e}", path.display())),
+            }
+        }
+    }
+}
+
+fn import_component_bytes(cx: &mut Cx, name: &str, bytes: Vec<u8>) {
+    let text = match String::from_utf8(bytes) {
+        Ok(t) => t,
+        Err(_) => return cx.toast_err(format!("{name} is not a UTF-8 component bundle")),
+    };
+    let bundle = match lvs_core::transfer::parse_component_bundle(&text) {
+        Ok(b) => b,
+        Err(e) => return cx.toast_err(e),
+    };
+    let dir = cx.s.project_dir();
+    match cx.s.edit("Import component", |p| lvs_core::transfer::import_component(p, &bundle, dir.as_deref())) {
+        Ok(summary) => {
+            cx.ui.thumbs.clear();
+            cx.ui.left_tab = LeftTab::Components;
+            push_import_warnings(cx, "component import", &summary.warnings);
+            let text = import_toast_with_warnings(component_import_toast(&summary), &summary.warnings);
+            cx.toast(text);
+        }
+        Err(e) => cx.toast_err(e),
+    }
+}
+
+fn export_component_file(cx: &mut Cx, name: &str) {
+    let base = cx.s.project_dir();
+    let bundle = match lvs_core::transfer::export_component_in(&cx.s.project, base.as_deref(), name) {
+        Ok(b) => b,
+        Err(e) => return cx.toast_err(e),
+    };
+    let json = match bundle.to_json() {
+        Ok(j) => j,
+        Err(e) => return cx.toast_err(e),
+    };
+    let filename = format!("{}.{}", ops::sanitize_name(name), lvs_core::transfer::COMPONENT_EXTENSION);
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::web::download(&filename, json.as_bytes(), "application/json");
+        cx.toast(format!("Downloaded {filename}"));
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(path) = rfd::FileDialog::new().add_filter("LV Studio component", &["lvcomp"]).set_file_name(&filename).save_file() {
+            let path = if path.extension().is_none() { path.with_extension(lvs_core::transfer::COMPONENT_EXTENSION) } else { path };
+            match lvs_core::vfs::write(&path, json.as_bytes()) {
+                Ok(_) => cx.toast(format!("Exported component to {}", path.display())),
+                Err(e) => cx.toast_err(format!("{}: {e}", path.display())),
+            }
+        }
+    }
 }
 
 fn toggle_sim(cx: &mut Cx) {
@@ -1542,6 +1729,9 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
         a("Toggle console", "", Action::ToggleBottom),
         a("Check for problems", "", Action::Validate),
         a("Import asset…", "", Action::ImportAsset),
+        a("Import theme…", "", Action::ImportTheme),
+        a("Export theme…", "", Action::ExportTheme),
+        a("Import component…", "", Action::ImportComponent),
         a("Keyboard shortcuts", "", Action::ShowShortcuts),
     ]);
     for d in lvs_core::registry::widget_defs() {

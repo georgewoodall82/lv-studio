@@ -1795,6 +1795,7 @@ dependencies = [
 name = "lvs-core"
 version = "0.5.2"
 dependencies = [
+ "base64",
  "image",
  "include_dir",
  "read-fonts 0.47.0",

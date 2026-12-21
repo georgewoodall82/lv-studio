@@ -176,6 +176,8 @@ pub struct UiState {
     pub snap_lines: Vec<(bool, f32)>,
     pub selected_asset: Option<String>,
     pub selected_anim: Option<String>,
+    /// Theme export: include the project's shared styles (and the assets they use).
+    pub theme_include_styles: bool,
     pub after_save: Option<Pending>,
     /// Set once the user chose to quit (e.g. Discard), so the close request is not intercepted again.
     pub quitting: bool,
@@ -229,6 +231,7 @@ impl Default for UiState {
             snap_lines: vec![],
             selected_asset: None,
             selected_anim: None,
+            theme_include_styles: true,
             after_save: None,
             quitting: false,
             window_title: String::new(),
@@ -279,6 +282,16 @@ pub enum Action {
     NewScreen,
     CommandPalette,
     ImportAsset,
+    ImportTheme,
+    ExportTheme,
+    ImportComponent,
+    ExportComponent(String),
+    /// A `.lvtheme` bundle the browser build was handed.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    ImportThemeFile(String, Vec<u8>),
+    /// A `.lvcomp` bundle the browser build was handed.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    ImportComponentFile(String, Vec<u8>),
     SelectAll,
     BringFront,
     SendBack,
