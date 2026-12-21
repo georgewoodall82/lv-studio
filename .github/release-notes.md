@@ -1,8 +1,7 @@
-## LV Studio 0.6.0
+## LV Studio 0.6.1
 
-- Themes and components can be exported and imported between projects now. In Project ▸ LVGL theme, Export theme… saves a `.lvtheme` file with the theme, its shared styles and the fonts/images they use (untick Include shared styles to just export the theme), and Import theme… loads one into another project.
-- The Components tab has an Import component… button now, and right-clicking a component gives Export component…. A `.lvcomp` file carries the widget tree plus the shared styles, variables, animations and assets it uses, so you can drop it in another project and instantiate it from the Components tab.
-- Fonts and images are embedded in both files so they're a single portable file to share. If a name clashes with something already in the project it gets renamed (and references updated) instead of overwriting yours, and both imports are a single undo step.
-- MCP has `export_theme`, `export_component`, `import_theme` and `import_component` tools too.
-- Keyboard links inside component instances now get their text area and focus state in generated C.
-- Thanks to @ageurtse for the suggestion!
+- Shared styles can hold separate values for each part/state now, like a button style with base, pressed and checked blocks (similar to the ESPHome theme YAML). The shared style editor has Part and State chips and lists the blocks you've made, and applying the style applies all of its blocks.
+- The widget Style tab is clearer about states too: it lists the state blocks the widget has, marks the chips that already have values, and shows `+ Set` on unset properties. Default is the base look and other states are separate blocks.
+- Shared styles on states/parts now export to ESPHome as nested `pressed:`/`checked:`/`items:` blocks instead of being skipped. Theme and component bundles carry the state blocks too.
+- MCP `create_style` and `update_style` take an optional `selector` now.
+- Thanks to @ageurtse for the feedback!
