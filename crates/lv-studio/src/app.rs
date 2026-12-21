@@ -1413,6 +1413,10 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
                 cx.acts.push(Action::ShowSettings(SettingsTab::Display));
                 ui.close();
             }
+            if ui.button(format!("{}  Hardware…", icons::CPU)).clicked() {
+                cx.acts.push(Action::ShowSettings(SettingsTab::Hardware));
+                ui.close();
+            }
             if ui.button(format!("{}  LVGL theme…", icons::PALETTE)).clicked() {
                 cx.acts.push(Action::ShowSettings(SettingsTab::Theme));
                 ui.close();
@@ -1722,6 +1726,7 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
         a("Actual size", "Ctrl+1", Action::Zoom100),
         a("New screen", "", Action::NewScreen),
         a("Project display settings", "", Action::ShowSettings(SettingsTab::Display)),
+        a("Project hardware settings", "", Action::ShowSettings(SettingsTab::Hardware)),
         a("LVGL theme settings", "", Action::ShowSettings(SettingsTab::Theme)),
         a("Export settings", "", Action::ShowSettings(SettingsTab::Export)),
         a("AI agents (MCP) setup", "", Action::ShowMcp),

@@ -82,7 +82,11 @@ Check the project for problems that would break the export (duplicate names, mis
 
 #### `list_devices`
 
-List the built-in display presets usable with set_display.
+List the built-in display presets usable with set_display `device`.
+
+#### `list_boards`
+
+List the display boards in the catalog usable with set_display `board` (plus the pseudo id "custom" for a custom display).
 
 ### See & test
 
@@ -395,10 +399,11 @@ Remove an asset from the project.
 
 #### `set_display`
 
-Change the display: pass `device` (a preset name from list_devices) or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.
+Change the display: pass `board` (a catalog board id from list_boards, or "custom" for a custom display: clears stale custom hardware and, for catalog boards, applies the preset), `device` (a generic preset name from list_devices; clears board and hardware), or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.
 
 | argument | | description |
 |---|---|---|
+| `board` | string |  |
 | `device` | string |  |
 | `width` | integer |  |
 | `height` | integer |  |

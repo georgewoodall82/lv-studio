@@ -218,6 +218,79 @@ fn export_and_display_options() {
 }
 
 #[test]
+fn set_display_boards_and_presets_clear_stale_hardware() {
+    let s = server();
+    let (err, text) = call(&s, "list_boards", json!({}));
+    assert!(!err && text.contains("esp32-4848s040") && text.contains("\"custom\""), "{text}");
+    // a stale custom hardware description must not shadow the selected catalog board preset
+    let custom_hw = lvs_core::hw::default_hw("rp2040").unwrap();
+    {
+        let mut sess = s.session.lock().unwrap();
+        sess.project.display.hw = Some(custom_hw);
+    }
+    let (err, text) = call(&s, "set_display", json!({"board": "esp32-4848s040"}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let p = &sess.project;
+        assert_eq!(p.display.board, "esp32-4848s040");
+        assert_eq!(p.display.hw, None);
+        assert_eq!((p.display.width, p.display.height), (480, 480));
+        let hw = lvs_core::boards::effective_hw(&p.display).unwrap();
+        assert_eq!(hw.mcu, "esp32s3");
+        assert_eq!(hw.display.esphome_init_sequence, vec![vec![1], vec![0xFF, 0x77, 0x01, 0x00, 0x00, 0x10], vec![0xCD, 0x00]]);
+    }
+    // a generic device preset clears both the board and any custom hardware
+    {
+        let mut sess = s.session.lock().unwrap();
+        sess.project.display.hw = Some(lvs_core::hw::default_hw("esp32s3").unwrap());
+    }
+    let (err, text) = call(&s, "set_display", json!({"device": "Generic 320 × 240"}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let p = &sess.project;
+        assert_eq!(p.display.board, "");
+        assert_eq!(p.display.hw, None);
+        assert_eq!((p.display.width, p.display.height), (320, 240));
+    }
+    // custom display keeps the current size and gets an editable hardware description
+    let (err, text) = call(&s, "set_display", json!({"board": "esp32-4848s040", "width": 480, "height": 480}));
+    assert!(!err, "{text}");
+    {
+        let mut sess = s.session.lock().unwrap();
+        sess.project.display.hw = None;
+    }
+    let (err, text) = call(&s, "set_display", json!({"board": "custom"}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let p = &sess.project;
+        assert_eq!(p.display.board, "");
+        assert_eq!(p.display.device, "Custom 480x480");
+        assert!(p.display.hw.is_some());
+    }
+    // a custom display with a different size keeps the device label, hardware dimensions and screens in sync
+    let (err, text) = call(&s, "set_display", json!({"board": "custom", "width": 320, "height": 240}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let p = &sess.project;
+        assert_eq!(p.display.board, "");
+        assert_eq!((p.display.width, p.display.height), (320, 240));
+        assert_eq!(p.display.device, "Custom 320x240");
+        let hw = p.display.hw.as_ref().unwrap();
+        assert_eq!((hw.display.width, hw.display.height), (320, 240));
+        let eff = lvs_core::boards::effective_hw(&p.display).unwrap();
+        assert_eq!((eff.display.width, eff.display.height), (320, 240));
+        assert_eq!(p.screens[0].w, lvs_core::Dim::Px(320));
+        assert_eq!(p.screens[0].h, lvs_core::Dim::Px(240));
+    }
+    let (err, text) = call(&s, "set_display", json!({"board": "no-such-board"}));
+    assert!(err && text.contains("unknown board"), "{text}");
+}
+
+#[test]
 fn update_variable_uses_the_shared_rename_op() {
     let s = server();
     for name in ["temp", "other"] {

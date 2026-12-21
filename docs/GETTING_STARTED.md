@@ -48,7 +48,7 @@ To follow along, pick **Custom display** (it starts at 480 × 320), leave **Star
 
 ### Custom displays and hardware
 
-If you picked **Custom display**, the screen has a **Starter project hardware (optional)** section at the bottom: **Chip** (the microcontroller: ESP32-S3, ESP32-C6 or a Raspberry Pi Pico / RP2040), **Display driver** and **Touch driver** (GT911, FT6236 / FT3168, CST816 / CST826, XPT2046 or none). The pins and timings have defaults and can be changed under **Pins and timing**. A [starter project](#starter-projects) uses this description to set up the display and touch screen for you. The same editor is under **Project ▸ Display & device** on the **Hardware** tab.
+If you picked **Custom display**, the screen has a **Starter project hardware (optional)** section at the bottom: **Chip** (the microcontroller: ESP32-S3, ESP32-C6 or a Raspberry Pi Pico / RP2040), **Display driver** and **Touch driver** (GT911, FT6236 / FT3168, CST816 / CST826, XPT2046 or none). The pins and timings have defaults and can be changed under **Pins and timing**. A [starter project](#starter-projects) uses this description to set up the display and touch screen for you. The same editor is under **Project ▸ Hardware** (also **Project ▸ Display & device**, **Hardware** tab), where the **Board** dropdown also switches between catalog boards and **Custom display**.
 
 ### The starter project offer
 

@@ -327,6 +327,45 @@ fn board_4848(sleep_s: u32) -> Project {
     p
 }
 
+/// A project with two image assets in `dir/assets`: one opaque RGB565 PNG and one with transparency, each used by
+/// an image widget.
+fn esphome_image_project(dir: &Path) -> Project {
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([255, 0, 0, 255])).save(dir.join("assets/opaque.png")).unwrap();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([0, 255, 0, 128])).save(dir.join("assets/alpha.png")).unwrap();
+    let mut p = templates::blank("Images", 320, 240);
+    p.assets.push(Asset::new(100, "opaque", "image", "assets/opaque.png", "rgb565"));
+    p.assets.push(Asset::new(101, "alpha", "image", "assets/alpha.png", "auto"));
+    let s = p.screens[0].id;
+    for name in ["opaque", "alpha"] {
+        let id = ops::add_widget(&mut p, s, "image", None).unwrap();
+        p.find_mut(id).unwrap().props.insert("src".into(), name.into());
+    }
+    with_language(p, "esphome", "9.6")
+}
+
+#[test]
+fn esphome_images_use_the_file_image_platform() {
+    let dir = scratch("esphome-images");
+    let p = esphome_image_project(&dir);
+    let (files, warnings) = generate(&p, Some(&dir)).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ui = text(&files, "ui.yaml");
+    assert!(
+        ui.contains("image:\n  - platform: file\n    file: \"assets/alpha.png\"\n    id: ui_img_alpha\n    type: RGB565\n    transparency: alpha_channel\n  - platform: file\n    file: \"assets/opaque.png\"\n    id: ui_img_opaque\n    type: RGB565\n"),
+        "image entries do not use platform: file:\n{ui}"
+    );
+    assert_eq!(ui.matches("- platform: file").count(), 2, "{ui}");
+    assert_eq!(ui.matches("transparency: alpha_channel").count(), 1, "only the alpha image declares transparency:\n{ui}");
+    assert!(!ui.contains("- file:"), "old image list-item shape without platform:\n{ui}");
+    for name in ["opaque", "alpha"] {
+        let path = format!("assets/{name}.png");
+        let emitted = files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("{path} not emitted"));
+        assert_eq!(emitted.content, std::fs::read(dir.join(&path)).unwrap());
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn esphome_hardware_package_and_sleep() {
     let (files, warnings) = generate(&board_4848(0), None).unwrap();
@@ -934,17 +973,22 @@ fn esphome_packages_validate() {
     panel.find_mut(id).unwrap().esphome_tap = true;
     let mut thermostat = templates::thermostat();
     templates::connect_thermostat(&mut thermostat, "climate.study").unwrap();
-    for (name, p) in examples().into_iter().chain([
-        ("button-tap".into(), panel),
-        ("custom-panel".into(), custom_panel()),
-        ("linked-thermostat".into(), thermostat),
-        ("switch-panel".into(), linked_switch("switch.kerstboom", "int", true)),
-        ("brightness-panel".into(), linked_brightness("light.desk_lamp", true)),
-        ("4848-sleep".into(), board_4848(5)),
-        ("shared-style-blocks".into(), shared_style_blocks_project()),
-    ]) {
+    let image_dir = work.join("image-panel");
+    let image_panel = esphome_image_project(&image_dir);
+    let mut fixtures: Vec<(String, Project, Option<PathBuf>)> = examples().into_iter().map(|(n, p)| (n, p, None)).collect();
+    fixtures.extend([
+        ("button-tap".into(), panel, None),
+        ("custom-panel".into(), custom_panel(), None),
+        ("linked-thermostat".into(), thermostat, None),
+        ("switch-panel".into(), linked_switch("switch.kerstboom", "int", true), None),
+        ("brightness-panel".into(), linked_brightness("light.desk_lamp", true), None),
+        ("4848-sleep".into(), board_4848(5), None),
+        ("shared-style-blocks".into(), shared_style_blocks_project(), None),
+        ("image-panel".into(), image_panel, Some(image_dir)),
+    ]);
+    for (name, p, project_dir) in fixtures {
         let p = with_language(p, "esphome", "9.6");
-        let (files, _) = generate(&p, None).unwrap();
+        let (files, _) = generate(&p, project_dir.as_deref()).unwrap();
         let dir = work.join(&name);
         write_files(&files, &dir).unwrap();
         // Also validate the live package with the same SDL host hardware fixture.

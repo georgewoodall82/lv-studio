@@ -356,6 +356,29 @@ pub fn format_esphome_init_sequence(seq: &[Vec<u8>]) -> String {
         .join("\n")
 }
 
+/// One frame of the ESPHome init-sequence editor. `draft` is the text shown in the field and `seq` the stored
+/// table: while `focused` the draft is kept exactly as typed (including invalid or partial lines), and a valid edit
+/// updates `seq` (blank lines are ignored). When the field is not focused, or just lost focus, `draft` is reset to the
+/// canonical text of `seq`, so invalid drafts are never stored and never linger. Returns whether `seq` changed.
+pub fn esphome_init_editor_frame(draft: &mut String, seq: &mut Vec<Vec<u8>>, focused: bool, edited: bool, lost_focus: bool) -> bool {
+    if !focused && !lost_focus {
+        *draft = format_esphome_init_sequence(seq);
+    }
+    let mut changed = false;
+    if edited {
+        if let Ok(parsed) = parse_esphome_init_sequence(draft) {
+            if *seq != parsed {
+                *seq = parsed;
+                changed = true;
+            }
+        }
+    }
+    if !focused || lost_focus {
+        *draft = format_esphome_init_sequence(seq);
+    }
+    changed
+}
+
 impl TouchHw {
     /// A controller whose axes need no swapping, mirroring or scaling.
     pub fn new(driver: &str, bus: TouchBus, int_pin: i32, reset: TouchReset) -> TouchHw {

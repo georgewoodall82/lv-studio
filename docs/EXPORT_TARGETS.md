@@ -14,7 +14,7 @@ widget, a property or an action means the same thing everywhere. What differs is
 | Runs on | any LVGL 9 build | [lv_micropython](https://github.com/lvgl/lv_micropython) or [lvgl_micropython](https://github.com/lvgl-micropython/lvgl_micropython) (`import lvgl`) | CircuitPython firmware with the `lvgl` module of [omnipython-lvgl](https://github.com/PyDevices/omnipython-lvgl) | ESPHome's [`lvgl:`](https://esphome.io/components/lvgl/) component |
 | LVGL version | 9.0 – 9.6, your choice | the one your firmware bundles (set it in the export settings; 9.3 for lv_micropython, 9.4 for lvgl_micropython) | 9.6 (what omnipython-lvgl bundles) | 9.6 (what ESPHome bundles) |
 | Custom fonts | TinyTTF, cut down to the used characters | TinyTTF if the firmware binds it, same subsetting | not bound: the default font is used (LVGL `.bin` fonts can be loaded) | ESPHome `font:` with the used characters the font has as `glyphs` |
-| Images | C arrays or files | raw pixel files (`assets/*.bin`) or files | the same | ESPHome `image:` entries (`assets/*.png`) |
+| Images | C arrays or files | raw pixel files (`assets/*.bin`) or files | the same | ESPHome `image:` entries with `platform: file` (`assets/*.png`) |
 | Variables | LVGL subjects | `ui_helpers.Var` objects | the same | `globals` + one refresh `script` per variable |
 | Not exported | | | | chart, scale, calendar, message box (warning in the export) |
 
@@ -101,8 +101,9 @@ esphome run preview.yaml     # the UI in a window on your computer (SDL2 and a C
 esphome run device.yaml      # after describing your display and touch controller in it
 ```
 
-* `ui.yaml` is a package: `lvgl:` (pages, styles, theme), `font:`, `image:`, `globals:`, `script:`. It is regenerated on every
-  export. Include it from your device configuration with `packages: ui: !include ui.yaml`.
+* `ui.yaml` is a package: `lvgl:` (pages, styles, theme), `font:`, `image:` (entries with `platform: file` and
+  `assets/*.png` next to it), `globals:`, `script:`. It is regenerated on every export. Include it from your device
+  configuration with `packages: ui: !include ui.yaml`.
 * `hardware.yaml` is written for boards whose wiring LV Studio knows (the Sunton ESP32-4848S040 and similar ST7701S RGB
   panels with GT911 touch): PSRAM, the `backlight_output` / `display_backlight` light, `lcd_spi`, `touchscreen_bus`,
   `tft_display` and `tft_touch`, and the `lvgl:` display / touch keys. It is regenerated on every export from **Project ▸

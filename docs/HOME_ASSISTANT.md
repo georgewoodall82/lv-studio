@@ -14,7 +14,7 @@ Set **Project ▸ Export settings ▸ Export as** to **ESPHome** (the first expo
 
 | File | What it is |
 |---|---|
-| `ui.yaml` | The UI as an ESPHome package: `lvgl:` pages, styles and theme, `font:` and `image:` entries, `globals:` for variables, refresh scripts, and the Home Assistant sensors and send scripts for linked variables. Regenerated on every export |
+| `ui.yaml` | The UI as an ESPHome package: `lvgl:` pages, styles and theme, `font:` entries, `image:` entries (`platform: file` with `assets/*.png`), `globals:` for variables, refresh scripts, and the Home Assistant sensors and send scripts for linked variables. Regenerated on every export |
 | `hardware.yaml` | Written for boards whose wiring LV Studio knows: PSRAM, backlight, display, touch and the `lvgl:` display / touch / idle wiring. Regenerated on every export |
 | `device.yaml` | Created once and yours: board, Wi-Fi, sensors and `api:`. Includes `ui.yaml` and, when generated, `hardware.yaml`. Never overwritten |
 | `preview.yaml` | Runs the UI in an SDL window on your computer: `esphome run preview.yaml` |

@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use lvs_core::model::*;
-use lvs_core::{assets, ops, registry, templates};
+use lvs_core::{assets, boards, ops, registry, templates};
 
 pub struct ToolDef {
     pub name: &'static str,
@@ -67,7 +67,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("export_code", "Write the generated code (C, MicroPython, CircuitPython or ESPHome YAML, see set_export `language`) to a directory on disk.", schema(json!({"out_dir": {"type": "string", "description": "Output directory (default: the project's export folder setting, `ui` next to the project file when unset)"}}), &[]), false, false),
         t("export_theme", "Export the project's LVGL theme as a self-contained theme bundle (.lvtheme JSON: theme settings, shared styles and embedded image/font assets). With `path` it is written to that file; otherwise the bundle JSON is returned.", schema(json!({"include_styles": {"type": "boolean", "description": "Include all shared styles and the assets they use (default true)"}, "path": {"type": "string", "description": "Write the bundle to this file instead of returning it"}}), &[]), false, false),
         t("export_component", "Export a component as a self-contained component bundle (.lvcomp JSON: widget tree, shared styles, variables, animations and embedded assets). With `path` it is written to that file; otherwise the bundle JSON is returned.", schema(json!({"name": {"type": "string", "description": "Component name (see get_project)"}, "path": {"type": "string", "description": "Write the bundle to this file instead of returning it"}}), &["name"]), false, false),
-        t("list_devices", "List the built-in display presets usable with set_display.", schema(json!({}), &[]), false, true),
+        t("list_devices", "List the built-in display presets usable with set_display `device`.", schema(json!({}), &[]), false, true),
+        t("list_boards", "List the display boards in the catalog usable with set_display `board` (plus the pseudo id \"custom\" for a custom display).", schema(json!({}), &[]), false, true),
         t("get_selection", "The widgets currently selected in the editor (if a human is working in the GUI) and the current screen.", schema(json!({}), &[]), false, true),
         t("select", "Select a widget in the editor GUI (and switch to its screen).", schema(json!({"widget": widget_ref()}), &["widget"]), false, false),
         t("save_project", "Save the project to its .lvstudio file (or to `path`).", schema(json!({"path": {"type": "string"}}), &[]), false, false),
@@ -102,7 +103,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("add_asset", "Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path`, or `data_base64` + `filename`.", schema(json!({"path": {"type": "string"}, "data_base64": {"type": "string"}, "filename": {"type": "string"}, "name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean", "description": "Fonts: export only the glyphs the UI uses (default true)"}, "keep_chars": {"type": "string", "description": "Fonts: extra characters to keep for text your own code sets at run time"}}), &[]), true, false),
         t("set_asset", "Change an asset's options: an image's pixel `format`, or a font's `subset` (export only the glyphs the UI uses; on by default) and `keep_chars` (extra characters to keep on top of the UI's text and printable ASCII, for text your own code shows at run time).", schema(json!({"name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean"}, "keep_chars": {"type": "string"}}), &["name"]), true, false),
         t("delete_asset", "Remove an asset from the project.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
-        t("set_display", "Change the display: pass `device` (a preset name from list_devices) or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
+        t("set_display", "Change the display: pass `board` (a catalog board id from list_boards, or \"custom\" for a custom display: clears stale custom hardware and, for catalog boards, applies the preset), `device` (a generic preset name from list_devices; clears board and hardware), or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"board": {"type": "string"}, "device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
         t("set_theme", "Configure the LVGL theme.", schema(json!({"name": {"type": "string"}, "kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
         t("import_theme", "Import a theme bundle (.lvtheme JSON text or file): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets, renaming colliding ones. Returns a summary of what was added, reused or renamed.", schema(json!({"path": {"type": "string", "description": "Path to a .lvtheme file"}, "json": {"type": "string", "description": "The bundle JSON text"}}), &[]), true, false),
         t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}, "esphome_sleep_s": {"type": "integer", "minimum": 0, "maximum": 3600}}), &[]), true, false),
@@ -479,15 +480,32 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             Ok(json!({"deleted": name}))
         }
         "set_display" => {
+            if let Some(board) = opt_str(args, "board") {
+                boards::select_board(p, board)?;
+            }
             if let Some(dev) = opt_str(args, "device") {
                 let d = templates::DEVICES.iter().find(|d| d.name.eq_ignore_ascii_case(dev)).ok_or_else(|| format!("unknown device `{dev}` (see list_devices)"))?;
                 templates::apply_device(p, d);
             }
+            let before_override = (p.display.width, p.display.height);
+            let mut size_given = false;
             if let Some(w) = opt_i64(args, "width") {
+                size_given = true;
                 p.display.width = w.clamp(8, 8192) as u32;
             }
             if let Some(h) = opt_i64(args, "height") {
+                size_given = true;
                 p.display.height = h.clamp(8, 8192) as u32;
+            }
+            if size_given {
+                // a resolution change keeps the device label and custom hardware dimensions in sync
+                if p.display.board.is_empty() || (p.display.width, p.display.height) != before_override {
+                    p.display.device = format!("Custom {}x{}", p.display.width, p.display.height);
+                }
+                if let Some(hw) = &mut p.display.hw {
+                    hw.display.width = p.display.width;
+                    hw.display.height = p.display.height;
+                }
             }
             if let Some(r) = opt_bool(args, "round") {
                 p.display.round = r;

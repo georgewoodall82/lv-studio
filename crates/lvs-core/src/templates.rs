@@ -46,6 +46,8 @@ pub fn apply_device(p: &mut Project, d: &DevicePreset) {
     p.display.dpi = d.dpi;
     p.display.device = d.name.into();
     p.display.board.clear();
+    // a generic device preset has no hardware description; never leave the previous board's custom one attached
+    p.display.hw = None;
     for s in p.screens.iter_mut() {
         s.w = Dim::Px(d.width as i32);
         s.h = Dim::Px(d.height as i32);

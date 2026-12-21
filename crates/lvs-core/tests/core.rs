@@ -517,6 +517,46 @@ fn esphome_init_sequence_parses_decimal_hex_and_mixed_bytes() {
 }
 
 #[test]
+fn esphome_init_editor_keeps_invalid_drafts_while_focused() {
+    use lvs_core::hw::{esphome_init_editor_frame, format_esphome_init_sequence};
+    let mut seq = vec![vec![1]];
+    let mut draft = String::new();
+    // not focused: the draft follows the stored sequence
+    assert!(!esphome_init_editor_frame(&mut draft, &mut seq, false, false, false));
+    assert_eq!(draft, "0x01");
+
+    // focused: multiple lines are kept as typed and a valid draft updates the stored sequence
+    draft = "1\n0xFF 0x77\n\n0x02".into();
+    assert!(esphome_init_editor_frame(&mut draft, &mut seq, true, true, false));
+    assert_eq!(seq, vec![vec![1], vec![0xFF, 0x77], vec![2]]);
+    assert_eq!(draft, "1\n0xFF 0x77\n\n0x02", "the focused draft is not reformatted");
+
+    // an invalid partial line stays visible while focused and never changes the stored sequence
+    draft.push_str("\n0x");
+    assert!(!esphome_init_editor_frame(&mut draft, &mut seq, true, true, false));
+    assert_eq!(seq, vec![vec![1], vec![0xFF, 0x77], vec![2]]);
+    assert_eq!(draft, "1\n0xFF 0x77\n\n0x02\n0x");
+    assert!(!esphome_init_editor_frame(&mut draft, &mut seq, true, false, false));
+    assert_eq!(draft, "1\n0xFF 0x77\n\n0x02\n0x", "still focused, still editing");
+
+    // losing focus drops the invalid draft and shows the canonical stored sequence
+    assert!(!esphome_init_editor_frame(&mut draft, &mut seq, true, false, true));
+    assert_eq!(draft, format_esphome_init_sequence(&seq));
+    assert_eq!(seq, vec![vec![1], vec![0xFF, 0x77], vec![2]]);
+
+    // a valid edit on the losing-focus frame is stored, then its canonical form is shown
+    draft = "0x01\n0xCD 0x00".into();
+    assert!(esphome_init_editor_frame(&mut draft, &mut seq, true, true, true));
+    assert_eq!(seq, vec![vec![1], vec![0xCD, 0x00]]);
+    assert_eq!(draft, "0x01\n0xCD 0x00");
+
+    // unfocused with a stored value changed elsewhere: the draft is reset to the stored sequence
+    seq = vec![vec![0xFF, 0x77]];
+    assert!(!esphome_init_editor_frame(&mut draft, &mut seq, false, false, false));
+    assert_eq!(draft, "0xFF 0x77");
+}
+
+#[test]
 fn board_catalog_and_starter_projects() {
     use lvs_core::hw::*;
     use lvs_core::{board_project, boards};
@@ -608,6 +648,163 @@ fn board_catalog_and_starter_projects() {
     boards::apply_board(&mut p, b, &boards::Choices::for_board(b));
     assert_eq!((p.display.width, p.display.height, p.display.color_format.as_str()), (800, 480, "RGB565"));
     assert_eq!(p.screens[0].w, lvs_core::Dim::Px(800));
+    // the Sunton ESP32-4848S040 is in the Sunton group and carries the ESPHome start-up table
+    let sunton: Vec<&str> = boards::boards_of("sunton").map(|b| b.id).collect();
+    assert!(sunton.contains(&"esp32-4848s040"), "Sunton boards: {sunton:?}");
+    let panel = boards::board("esp32-4848s040").unwrap();
+    let panel_hw = (panel.hardware.unwrap())();
+    assert_eq!(panel_hw.display.esphome_init_sequence, vec![vec![1], vec![0xFF, 0x77, 0x01, 0x00, 0x00, 0x10], vec![0xCD, 0x00]]);
+}
+
+#[test]
+fn selecting_board_or_device_clears_stale_hardware() {
+    use lvs_core::{boards, templates};
+    let panel = boards::board("esp32-4848s040").unwrap();
+    let mut p = templates::blank("Panel", 320, 240);
+    // a leftover custom hardware description must not shadow the board preset
+    p.display.hw = Some(lvs_core::hw::default_hw("rp2040").unwrap());
+    boards::select_board(&mut p, "esp32-4848s040").unwrap();
+    assert_eq!(p.display.board, panel.id);
+    assert_eq!(p.display.device, panel.name);
+    assert_eq!((p.display.width, p.display.height), (480, 480));
+    assert_eq!(p.display.hw, None, "selecting a catalog board drops stale custom hardware");
+    assert_eq!(p.export.lvgl_version, "9.1");
+    let effective = boards::effective_hw(&p.display).unwrap();
+    assert_eq!(effective.mcu, "esp32s3");
+    assert_eq!(effective.display.esphome_init_sequence, vec![vec![1], vec![0xFF, 0x77, 0x01, 0x00, 0x00, 0x10], vec![0xCD, 0x00]]);
+
+    // editing the hardware stores an explicit custom description that wins over the preset
+    let mut custom = effective.clone();
+    if let lvs_core::hw::Bus::Rgb16(b) = &mut custom.display.bus {
+        b.de = 12;
+    }
+    p.display.hw = Some(custom.clone());
+    assert_eq!(boards::effective_hw(&p.display).unwrap(), custom);
+
+    // choosing the custom display keeps the size and starts from the board's hardware when it had none
+    boards::select_board(&mut p, boards::CUSTOM).unwrap();
+    assert_eq!(p.display.board, "");
+    assert_eq!(p.display.device, "Custom 480x480");
+    assert_eq!(p.display.hw.as_ref().unwrap().display.bus, custom.display.bus);
+    assert_eq!((p.display.width, p.display.height), (480, 480));
+
+    // from a project with no board and no hardware, custom starts from the default ESP32-S3 description
+    let mut blank = templates::blank("Custom", 320, 240);
+    boards::select_board(&mut blank, boards::CUSTOM).unwrap();
+    assert_eq!(blank.display.board, "");
+    assert!(blank.display.hw.is_some());
+    assert_eq!((blank.display.width, blank.display.height), (320, 240));
+    let hw = blank.display.hw.as_ref().unwrap();
+    assert_eq!((hw.display.width, hw.display.height), (320, 240));
+    assert_eq!(hw.mcu, "esp32s3");
+    assert!(boards::select_board(&mut blank, "no-such-board").is_err());
+
+    // a generic device preset clears both the catalog board and any custom hardware
+    let mut p = templates::blank("Panel", 480, 480);
+    boards::select_board(&mut p, "esp32-4848s040").unwrap();
+    p.display.hw = Some(boards::effective_hw(&p.display).unwrap());
+    templates::apply_device(&mut p, &templates::DEVICES[0]);
+    assert_eq!(p.display.board, "");
+    assert_eq!(p.display.hw, None);
+    assert_eq!(p.display.device, templates::DEVICES[0].name);
+    assert_eq!((p.display.width, p.display.height), (templates::DEVICES[0].width, templates::DEVICES[0].height));
+    assert!(boards::effective_hw(&p.display).is_none());
+}
+
+#[test]
+fn effective_hw_uses_display_size_and_reselecting_board_is_noop() {
+    use lvs_core::hw::Bus;
+    use lvs_core::{boards, templates};
+    // the board preset's effective hardware follows the project's display size
+    let mut p = templates::blank("Panel", 320, 240);
+    boards::select_board(&mut p, "esp32-4848s040").unwrap();
+    p.display.width = 400;
+    p.display.height = 400;
+    let hw = boards::effective_hw(&p.display).unwrap();
+    assert_eq!((hw.display.width, hw.display.height), (400, 400));
+    assert_eq!(hw.mcu, "esp32s3");
+
+    // explicit custom hardware: same, and matches board_project::target
+    let mut custom = hw.clone();
+    custom.display.esphome_init_sequence = vec![vec![1]];
+    p.display.hw = Some(custom);
+    let eff = boards::effective_hw(&p.display).unwrap();
+    assert_eq!((eff.display.width, eff.display.height), (400, 400));
+    assert_eq!(lvs_core::board_project::target("", &p.display).unwrap().hw, eff);
+
+    // the hardware editor copies the project size into the description: a size-only difference from the
+    // preset is not an edit, while any other field is
+    let preset = (boards::board("esp32-4848s040").unwrap().hardware.unwrap())();
+    let mut resized = preset.clone();
+    resized.display.width = 400;
+    resized.display.height = 400;
+    assert!(!boards::hardware_differs_from_preset(&resized, &preset));
+    let mut edited = resized.clone();
+    if let Bus::Rgb16(b) = &mut edited.display.bus {
+        b.de = 12;
+    }
+    assert!(boards::hardware_differs_from_preset(&edited, &preset));
+
+    // selecting the board already in use keeps a custom resolution, colour format, LVGL version and hardware
+    let mut p = templates::blank("Panel", 320, 240);
+    boards::select_board(&mut p, "esp32-4848s040").unwrap();
+    p.display.width = 400;
+    p.display.height = 400;
+    p.display.color_format = "RGB888".into();
+    p.display.device = "Custom 400x400".into();
+    p.export.lvgl_version = "9.6".into();
+    let mut mine = preset.clone();
+    if let Bus::Rgb16(b) = &mut mine.display.bus {
+        b.de = 12;
+    }
+    p.display.hw = Some(mine);
+    let before = p.clone();
+    boards::select_board(&mut p, "esp32-4848s040").unwrap();
+    assert_eq!(p, before, "selecting the current board again is a no-op");
+
+    // switching from a custom display to a catalog board still applies the preset and clears custom hardware
+    boards::select_board(&mut p, boards::CUSTOM).unwrap();
+    assert_eq!(p.display.board, "");
+    boards::select_board(&mut p, "esp32-4848s040").unwrap();
+    assert_eq!(p.display.board, "esp32-4848s040");
+    assert_eq!(p.display.hw, None);
+    assert_eq!((p.display.width, p.display.height), (480, 480));
+    assert_eq!(p.display.color_format, "RGB565");
+    assert_eq!(p.export.lvgl_version, "9.1");
+}
+
+#[test]
+fn project_and_session_loading_keep_board_and_custom_hardware() {
+    use lvs_core::{boards, templates, Session};
+    // board project (hardware comes from the catalog preset)
+    let mut panel = templates::blank("Panel", 320, 240);
+    boards::select_board(&mut panel, "esp32-4848s040").unwrap();
+    assert_eq!(Project::from_json(&panel.to_json()).unwrap(), panel);
+
+    // custom hardware with a non-empty ESPHome init sequence survives save/load
+    let mut custom = templates::blank("Custom", 320, 240);
+    boards::select_board(&mut custom, boards::CUSTOM).unwrap();
+    let hw = custom.display.hw.as_mut().unwrap();
+    hw.display.driver = "st7701".into();
+    hw.display.esphome_init_sequence = vec![vec![0x01], vec![0xFF, 0x77, 0x01]];
+    let text = custom.to_json();
+    assert!(text.contains("\"board\": \"\""));
+    assert!(text.contains("esphome_init_sequence"));
+    let loaded = Project::from_json(&text).unwrap();
+    assert_eq!(loaded, custom);
+    assert_eq!(loaded.display.hw.as_ref().unwrap().display.esphome_init_sequence, vec![vec![0x01], vec![0xFF, 0x77, 0x01]]);
+
+    let dir = std::env::temp_dir().join(format!("lvs_hw_load_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for (file, project) in [("panel.lvstudio", panel), ("custom.lvstudio", custom)] {
+        let path = dir.join(file);
+        Session::new(project.clone()).save_as(&path).unwrap();
+        let opened = Session::open(&path).unwrap();
+        assert_eq!(opened.project, project, "{file}");
+        assert!(opened.project.display.hw.is_some() || boards::effective_hw(&opened.project.display).is_some(), "{file}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

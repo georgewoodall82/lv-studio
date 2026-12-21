@@ -389,6 +389,7 @@ impl McpServer {
                 }
             }
             "list_devices" => Ok(ToolOutput::json(&json!(templates::DEVICES.iter().map(|d| json!({"name": d.name, "width": d.width, "height": d.height, "round": d.round})).collect::<Vec<_>>()))),
+            "list_boards" => Ok(ToolOutput::json(&json!(lvs_core::boards::BOARDS.iter().map(|b| json!({"id": b.id, "vendor": b.vendor, "name": b.name, "width": b.width, "height": b.height, "hardware": b.hardware.is_some()})).collect::<Vec<_>>()))),
             "get_selection" => {
                 let s = self.lock();
                 Ok(ToolOutput::json(&json!({

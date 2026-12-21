@@ -209,43 +209,96 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx) {
                         ui.label(theme::faint(ui, "This is LVGL's own theme, evaluated by the real library — the preview is exact.").size(11.0));
                     }
                     SettingsTab::Hardware => {
-                        let board = lvs_core::boards::board(&cx.s.project.display.board).filter(|b| b.hardware.is_some());
-                        let has_hw = cx.s.project.display.hw.is_some();
-                        if let (Some(b), false) = (board, has_hw) {
-                            ui.add(egui::Label::new(format!("This project is for the {}. Its starter projects use the board's own hardware description.", b.name)).wrap());
-                            ui.horizontal(|ui| {
-                                if ui.button("Customise the hardware").clicked() {
-                                    cx.s.project.display.hw = b.hardware.map(|f| f());
-                                }
-                                if theme::text_button(ui, "Create starter project…", true).clicked() {
-                                    cx.acts.push(Action::StarterProject);
-                                    close = true;
+                        // Board picker: catalog boards (grouped by vendor) plus "Custom display". Choosing a catalog
+                        // board applies its preset and clears custom hardware; choosing Custom display keeps the
+                        // current resolution and starts a hardware description when there is none.
+                        let current_board = lvs_core::boards::board(&cx.s.project.display.board).filter(|b| !b.custom_size);
+                        let current_label = current_board.map(|b| b.name).unwrap_or("Custom display");
+                        let mut picked: Option<&'static str> = None;
+                        form_row(ui, "Board", |ui| {
+                            egui::ComboBox::from_id_salt("ps-board").width((ui.available_width() - 4.0).max(140.0)).truncate().selected_text(current_label).show_ui(ui, |ui| {
+                                for v in lvs_core::boards::VENDORS {
+                                    let boards: Vec<_> = lvs_core::boards::boards_of(v.id).collect();
+                                    if boards.is_empty() {
+                                        continue;
+                                    }
+                                    if v.id != lvs_core::boards::VENDORS[0].id {
+                                        ui.separator();
+                                    }
+                                    ui.label(theme::faint(ui, v.name).size(10.5));
+                                    for b in boards {
+                                        let selected = match current_board {
+                                            Some(c) => c.id == b.id,
+                                            None => b.custom_size,
+                                        };
+                                        if ui.selectable_label(selected, b.name).clicked() {
+                                            picked = Some(b.id);
+                                        }
+                                    }
                                 }
                             });
-                        } else {
-                            let size = (cx.s.project.display.width, cx.s.project.display.height);
-                            let mut hw = cx.s.project.display.hw.take();
-                            let r = egui::ScrollArea::vertical()
-                                .max_height(460.0)
-                                .min_scrolled_height(460.0) // inside an auto-sized window egui would otherwise squeeze it to ~64 px
-                                .auto_shrink([false, true])
-                                .show(ui, |ui| crate::hwedit::hw_editor(ui, "ps-hw", &mut hw, size))
-                                .inner;
-                            cx.s.project.display.hw = hw;
-                            if let Some((w, h)) = r.new_size {
-                                lvs_core::board_project::set_size(&mut cx.s.project, w, h);
+                        });
+                        if let Some(id) = picked {
+                            match lvs_core::boards::select_board(&mut cx.s.project, id) {
+                                Ok(()) => cx.ui.fit_pending = true,
+                                Err(e) => cx.toast_err(e),
                             }
-                            let ready = cx.s.project.display.hw.as_ref().map(|h| !lvs_core::board_project::available(h).is_empty()).unwrap_or(false);
-                            ui.horizontal(|ui| {
-                                if ready && theme::text_button(ui, "Create starter project…", true).clicked() {
-                                    cx.acts.push(Action::StarterProject);
-                                    close = true;
-                                }
-                                if has_hw && ui.button("Remove hardware description").clicked() {
-                                    cx.s.project.display.hw = None;
-                                }
-                            });
                         }
+
+                        let p = &mut cx.s.project;
+                        let board = lvs_core::boards::board(&p.display.board).filter(|b| b.hardware.is_some());
+                        let preset = board.and_then(|b| b.hardware.map(|f| f()));
+                        let explicit = p.display.hw.is_some();
+                        let using_preset = !explicit && preset.is_some();
+                        if using_preset {
+                            if let Some(b) = board {
+                                ui.add(egui::Label::new(theme::muted(ui, format!("Using the {} board preset. Changes here are saved as custom hardware for this project.", b.name)).size(11.5)).wrap());
+                            }
+                        }
+                        let size = (p.display.width, p.display.height);
+                        // Show the preset in the editor; it only becomes `display.hw` once something is edited.
+                        let mut hw = p.display.hw.take().or_else(|| preset.clone());
+                        let r = egui::ScrollArea::vertical()
+                            .max_height(400.0)
+                            .min_scrolled_height(400.0) // inside an auto-sized window egui would otherwise squeeze it to ~64 px
+                            .auto_shrink([false, true])
+                            .show(ui, |ui| crate::hwedit::hw_editor(ui, "ps-hw", &mut hw, size))
+                            .inner;
+                        if using_preset {
+                            let edited = match (&hw, &preset) {
+                                (Some(h), Some(pr)) => lvs_core::boards::hardware_differs_from_preset(h, pr),
+                                _ => true,
+                            };
+                            if edited {
+                                p.display.hw = hw;
+                            } else {
+                                p.display.hw = None;
+                            }
+                        } else {
+                            p.display.hw = hw;
+                        }
+                        if let Some((w, h)) = r.new_size {
+                            lvs_core::board_project::set_size(p, w, h);
+                            if let Some(desc) = &mut p.display.hw {
+                                desc.display.width = w;
+                                desc.display.height = h;
+                            }
+                        }
+                        let ready = lvs_core::boards::effective_hw(&p.display).is_some_and(|h| !lvs_core::board_project::available(&h).is_empty());
+                        let reset_to_board = explicit && board.is_some();
+                        let remove_hw = explicit && board.is_none();
+                        ui.horizontal(|ui| {
+                            if ready && theme::text_button(ui, "Create starter project…", true).clicked() {
+                                cx.acts.push(Action::StarterProject);
+                                close = true;
+                            }
+                            if reset_to_board && ui.button("Reset to board preset").clicked() {
+                                p.display.hw = None;
+                            }
+                            if remove_hw && ui.button("Remove hardware description").clicked() {
+                                p.display.hw = None;
+                            }
+                        });
                     }
                     SettingsTab::Export => {
                         let e = &mut cx.s.project.export;

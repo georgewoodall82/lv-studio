@@ -823,9 +823,64 @@ pub fn apply_board(p: &mut Project, b: &Board, c: &Choices) {
     p.display.device = if b.custom_size { format!("Custom {w}x{h}") } else { b.name.to_string() };
     if !b.custom_size {
         p.export.lvgl_version = b.lvgl_version.to_string();
+        // use the board's own hardware description again: a stale custom description would override it
+        p.display.hw = None;
     }
     for s in p.screens.iter_mut() {
         s.w = Dim::Px(w as i32);
         s.h = Dim::Px(h as i32);
     }
+}
+
+/// Select a board for an existing project (Project settings / MCP `set_display`). A catalog board applies its
+/// preset (display settings, screen sizes, LVGL version) and drops any custom hardware description so the board's
+/// preset hardware is used. [`CUSTOM`] (or an empty id) keeps the current display size and colour settings, clears
+/// `display.board`, and makes sure `display.hw` has a starting point to edit: the previous board's preset if it had
+/// one, else [`crate::hw::default_hw`] for the default ESP32-S3.
+pub fn select_board(p: &mut Project, id: &str) -> Result<(), String> {
+    let id = if id.is_empty() { CUSTOM } else { id };
+    let b = board(id).ok_or_else(|| format!("unknown board `{id}`"))?;
+    if !b.custom_size && p.display.board == b.id {
+        // selecting the board the project already uses (e.g. clicking it again in the picker) is a no-op:
+        // keep its resolution, colour format, LVGL version and any custom hardware description
+        return Ok(());
+    }
+    if b.custom_size {
+        let old = board(&p.display.board).and_then(|ob| ob.hardware).map(|f| f());
+        p.display.board.clear();
+        p.display.device = format!("Custom {}x{}", p.display.width, p.display.height);
+        if p.display.hw.is_none() {
+            p.display.hw = old.or_else(|| crate::hw::default_hw("esp32s3"));
+        }
+        if let Some(h) = &mut p.display.hw {
+            h.display.width = p.display.width;
+            h.display.height = p.display.height;
+        }
+    } else {
+        apply_board(p, b, &Choices::for_board(b));
+    }
+    Ok(())
+}
+
+/// The hardware description a project actually uses: its own custom `display.hw` if set, else the preset of its
+/// catalog board (`display.board`). The display size always follows the project's display (as in the Hardware
+/// editor and [`crate::board_project::target`]), so the result never carries stale dimensions.
+pub fn effective_hw(display: &crate::model::Display) -> Option<Hw> {
+    let mut hw = display.hw.clone().or_else(|| board(&display.board).and_then(|b| b.hardware.map(|f| f())))?;
+    hw.display.width = display.width;
+    hw.display.height = display.height;
+    Some(hw)
+}
+
+/// Whether `hw` differs from a catalog board's `preset` in anything other than the display size. The hardware
+/// editor always copies the project's size into `display.width/height`, so a resolution change alone is not a
+/// hardware edit and must not turn the board preset into a custom `display.hw`.
+pub fn hardware_differs_from_preset(hw: &Hw, preset: &Hw) -> bool {
+    let mut a = hw.clone();
+    let mut b = preset.clone();
+    a.display.width = 0;
+    a.display.height = 0;
+    b.display.width = 0;
+    b.display.height = 0;
+    a != b
 }

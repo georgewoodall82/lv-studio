@@ -2061,7 +2061,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
                     "rgb565" | "rgb565a8" => "RGB565",
                     _ => "RGB",
                 };
-                let mut e = vec![("file", Y::S(file)), ("id", Y::P(format!("{}_img_{}", prog.prefix, a.name))), ("type", Y::P(ty.into()))];
+                let mut e = vec![("platform", Y::P("file".into())), ("file", Y::S(file)), ("id", Y::P(format!("{}_img_{}", prog.prefix, a.name))), ("type", Y::P(ty.into()))];
                 if alpha {
                     e.push(("transparency", Y::P("alpha_channel".into())));
                 }
@@ -2122,7 +2122,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     // ---- the hardware package, the device configuration and the preview ---------------------------
     let name = slug(&p.name);
     let (w, h) = (p.display.width, p.display.height);
-    let hw = p.display.hw.clone().or_else(|| crate::boards::board(&p.display.board).and_then(|b| b.hardware.map(|f| f())));
+    let hw = crate::boards::effective_hw(&p.display);
     let (board, framework) = match &hw {
         Some(hw) => esp_board(&hw.mcu),
         None => ("esp32dev", "esp-idf"),
