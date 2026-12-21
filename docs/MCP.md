@@ -33,7 +33,7 @@ The HTTP endpoint binds to loopback only and rejects requests whose `Host` or `O
 
 #### `get_project`
 
-Overview of the open project: display, theme, screens (with widget counts), styles, variables, assets, components, animations, selection and file state.
+Overview of the open project: display, theme, screens (with widget counts), styles (base `properties` plus extra selector `blocks`), variables, assets, components, animations, selection and file state.
 
 #### `get_catalog`
 
@@ -224,20 +224,22 @@ Change the z-order of a widget among its siblings.
 
 #### `create_style`
 
-Create a shared style.
+Create a shared style. `selector` picks the block the properties go into: `"main"` (default, the base block) or a part/state selector such as `"main:pressed"` or `"items:checked"`. The response includes the canonical `selector`, the base `properties` and the `blocks` map.
 
 | argument | | description |
 |---|---|---|
 | `name` | string · required |  |
+| `selector` | string | part[:state] block to write, default "main" (the base block) |
 | `properties` | object |  |
 
 #### `update_style`
 
-Change a shared style's properties (null removes one).
+Change a shared style block's properties (null removes one), rename the style, or both. `selector` defaults to `"main"`; other selectors address extra blocks like `"main:pressed"`. Removing the last property of a non-main block removes that block. The response always includes the canonical `selector`, the selected block's `properties` (the base block for `main`, also when renaming only) and the style's `blocks` map.
 
 | argument | | description |
 |---|---|---|
 | `name` | string · required |  |
+| `selector` | string | part[:state] block to edit, default "main" |
 | `properties` | object |  |
 | `rename` | string |  |
 
@@ -251,13 +253,13 @@ Delete a shared style (removes it from widgets). (destructive)
 
 #### `apply_style`
 
-Apply a shared style to a widget part/state.
+Apply a shared style to a widget part/state. A multi-block style applied with selector `"main"` applies its base block and all its extra selector blocks together; a non-main selector uses the matching block once or falls back to the base block.
 
 | argument | | description |
 |---|---|---|
 | `widget` | string/integer · required | Widget name (preferred) or numeric id |
 | `style` | string · required |  |
-| `selector` | string |  |
+| `selector` | string | part[:state], default "main" |
 
 #### `remove_style_ref`
 
@@ -419,7 +421,7 @@ Configure the LVGL theme.
 
 #### `import_theme`
 
-Import a theme bundle (`.lvtheme`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets (a style or asset is reused only when its name and content/metadata are identical: styles by name and properties, assets by name, kind, format, `subset`, `keep_chars` and bytes; a conflicting import gets a unique name and references are rewritten). Importing a bundle with new assets into an unsaved project fails with "Save the project first…" because the files have nowhere to be written. Returns a summary such as:
+Import a theme bundle (`.lvtheme`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets (a style or asset is reused only when its name and content/metadata are identical: styles by name, properties and blocks, assets by name, kind, format, `subset`, `keep_chars` and bytes; a conflicting import gets a unique name and references are rewritten). Importing a bundle with new assets into an unsaved project fails with "Save the project first…" because the files have nowhere to be written. Returns a summary such as:
 
 ```json
 {
@@ -508,7 +510,7 @@ Delete a component definition (instances are detached first).
 
 #### `import_component`
 
-Import a component bundle (`.lvcomp`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Adds the component definition (ready to instantiate, not instantiated) together with the shared styles, variables, animations and assets it uses. Identical items are reused: styles when name and properties match, variables only when name, kind, value and `home_assistant` all match, animations when name, steps and `on_screen_load` match, and assets when name, kind, format, `subset`, `keep_chars` and bytes match. Colliding names are renamed and references inside the subtree are rewritten. Animations whose steps target a widget inside the component are rejected for now. Importing a bundle with new assets into an unsaved project fails with "Save the project first…". Returns a summary (`component_name`, `widgets`, `styles_added`, `assets_added`, `variables_added`, `animations_added`, rename lists and `warnings`).
+Import a component bundle (`.lvcomp`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Adds the component definition (ready to instantiate, not instantiated) together with the shared styles, variables, animations and assets it uses. Identical items are reused: styles when name, properties and blocks match, variables only when name, kind, value and `home_assistant` all match, animations when name, steps and `on_screen_load` match, and assets when name, kind, format, `subset`, `keep_chars` and bytes match. Colliding names are renamed and references inside the subtree are rewritten. Animations whose steps target a widget inside the component are rejected for now. Importing a bundle with new assets into an unsaved project fails with "Save the project first…". Returns a summary (`component_name`, `widgets`, `styles_added`, `assets_added`, `variables_added`, `animations_added`, rename lists and `warnings`).
 
 | argument | | description |
 |---|---|---|
@@ -620,6 +622,7 @@ Select a widget in the editor GUI (and switch to its screen).
 ## Styling
 * Style properties: see `get_catalog` -> `style_properties` (bg_color, radius, border_*, shadow_*, pad_*, text_color, text_font, arc_*, ...).
 * Selector `main` is the widget body, `indicator`, `knob`, `items`, `selected`, `cursor`, `scrollbar` are parts. Add states with a colon: `main:pressed`, `indicator:checked`, `knob:pressed+focused`. States: `alt`, `checked`, `focused`, `focus_key`, `edited`, `hovered`, `pressed`, `scrolled`, `disabled`, `user_1` … `user_4`.
+* A shared style has a base block (`properties`, selector `main`) plus optional selector blocks (`blocks`, e.g. `main:pressed`, `items:checked`). `create_style` and `update_style` accept an optional `selector` to edit a block; `apply_style` with selector `main` applies the base and all blocks together.
 * The LVGL default theme already styles every widget; only override what you want to change.
 * Fonts: `montserrat_8..48` (even sizes), `unscii_8`, `unscii_16`, or a TTF asset as `ttf:<asset>:<px>`.
 * Symbols (icons) are glyphs of the built-in Montserrat fonts. In `text` use the private-use characters returned by `get_catalog` -> `symbols` (name list) via the `{name}` token form: writing `"text": "{wifi} Network"` is converted automatically.

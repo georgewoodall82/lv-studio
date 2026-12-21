@@ -38,6 +38,34 @@ fn scratch(name: &str) -> PathBuf {
     d
 }
 
+/// Trimmed lines nested inside the first `<key>:` block in `yaml`.
+fn nested_yaml<'a>(yaml: &'a str, key: &str) -> Vec<&'a str> {
+    let needle = format!("{key}:");
+    let mut out = vec![];
+    let mut parent_indent = None;
+    for line in yaml.lines() {
+        let trimmed = line.trim_start();
+        let indent = line.len() - trimmed.len();
+        match parent_indent {
+            Some(p) => {
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if indent <= p {
+                    break;
+                }
+                out.push(trimmed);
+            }
+            None => {
+                if trimmed == needle {
+                    parent_indent = Some(indent);
+                }
+            }
+        }
+    }
+    out
+}
+
 #[test]
 fn language_is_part_of_the_project_and_defaults_to_c() {
     let p = templates::thermostat();
@@ -688,6 +716,212 @@ fn circuitpython_runs_in_omnipython_lvgl() {
     let _ = std::fs::remove_dir_all(work);
 }
 
+fn shared_style_blocks_project() -> Project {
+    let mut p = templates::blank("shared-styles", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let pad = ops::add_widget(&mut p, scr, "buttonmatrix", None).unwrap();
+    ops::rename_widget(&mut p, pad, "pad").unwrap();
+    let sid = ops::add_style(&mut p, "button").unwrap();
+    ops::update_style_block(&mut p, sid, "main", serde_json::from_value(serde_json::json!({ "bg_color": "#333333", "radius": 8 })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed", serde_json::from_value(serde_json::json!({ "bg_color": "#111111" })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, sid, "main:checked", serde_json::from_value(serde_json::json!({ "bg_color": "#111111", "text_color": "#F6FF00" })).unwrap()).unwrap();
+    p.find_mut(go).unwrap().style_refs.push(StyleRef { style: "button".into(), selector: "main".into() });
+    let kid = ops::add_style(&mut p, "keys").unwrap();
+    ops::update_style_block(&mut p, kid, "items:pressed", serde_json::from_value(serde_json::json!({ "bg_color": "#555555" })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, kid, "items:checked", serde_json::from_value(serde_json::json!({ "bg_color": "#666666" })).unwrap()).unwrap();
+    p.find_mut(pad).unwrap().style_refs.push(StyleRef { style: "keys".into(), selector: "main".into() });
+    p
+}
+
+#[test]
+fn shared_style_blocks_export_to_all_targets() {
+    let p = shared_style_blocks_project();
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ui_c = text(&files, "ui.c");
+    let home_c = text(&files, "screens/ui_home.c");
+    for name in ["ui_style_button", "ui_style_button_pressed", "ui_style_button_checked", "ui_style_keys_items_pressed", "ui_style_keys_items_checked"] {
+        assert!(ui_c.contains(&format!("lv_style_t {name};")), "missing style {name}:\n{ui_c}");
+    }
+    assert!(!ui_c.contains("lv_style_t ui_style_keys;"), "the keys style has no main block:\n{ui_c}");
+    assert!(home_c.contains("lv_obj_add_style(ui_go, &ui_style_button, LV_PART_MAIN | LV_STATE_DEFAULT)"), "{home_c}");
+    assert!(home_c.contains("lv_obj_add_style(ui_go, &ui_style_button_pressed, LV_PART_MAIN | LV_STATE_PRESSED)"), "{home_c}");
+    assert!(home_c.contains("lv_obj_add_style(ui_go, &ui_style_button_checked, LV_PART_MAIN | LV_STATE_CHECKED)"), "{home_c}");
+    assert!(home_c.contains("lv_obj_add_style(ui_pad, &ui_style_keys_items_pressed, LV_PART_ITEMS | LV_STATE_PRESSED)"), "{home_c}");
+    assert!(home_c.contains("lv_obj_add_style(ui_pad, &ui_style_keys_items_checked, LV_PART_ITEMS | LV_STATE_CHECKED)"), "{home_c}");
+
+    for lang in ["micropython", "circuitpython"] {
+        let (files, warnings) = generate(&with_language(p.clone(), lang, "9.6"), None).unwrap();
+        assert!(warnings.is_empty(), "{lang}: {warnings:?}");
+        let py = text(&files, "ui.py");
+        for name in ["ui_style_button", "ui_style_button_pressed", "ui_style_button_checked", "ui_style_keys_items_pressed", "ui_style_keys_items_checked"] {
+            assert!(py.contains(&format!("{name} = lv.style_t()")), "{lang} misses style {name}:\n{py}");
+        }
+        assert!(!py.contains("ui_style_keys = lv.style_t()"), "{lang}:\n{py}");
+        assert!(py.contains("ui_go.add_style(ui_style_button, lv.PART.MAIN | lv.STATE.DEFAULT)"), "{lang}:\n{py}");
+        assert!(py.contains("ui_go.add_style(ui_style_button_pressed, lv.PART.MAIN | lv.STATE.PRESSED)"), "{lang}:\n{py}");
+        assert!(py.contains("ui_go.add_style(ui_style_button_checked, lv.PART.MAIN | lv.STATE.CHECKED)"), "{lang}:\n{py}");
+        assert!(py.contains("ui_pad.add_style(ui_style_keys_items_pressed, lv.PART.ITEMS | lv.STATE.PRESSED)"), "{lang}:\n{py}");
+        assert!(py.contains("ui_pad.add_style(ui_style_keys_items_checked, lv.PART.ITEMS | lv.STATE.CHECKED)"), "{lang}:\n{py}");
+    }
+
+    let (files, warnings) = generate(&with_language(p.clone(), "esphome", "9.6"), None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    assert!(yaml.contains("id: ui_style_button"), "base style definition missing:\n{yaml}");
+    assert!(!yaml.contains("ui_style_button_pressed") && !yaml.contains("ui_style_button_checked"), "blocks are inlined, not style definitions:\n{yaml}");
+    assert!(yaml.contains("styles:\n") && yaml.contains("- ui_style_button"), "button uses the base shared style:\n{yaml}");
+    assert!(yaml.contains("bg_color: 0x333333"), "{yaml}");
+    assert!(yaml.contains("pressed:\n") && yaml.contains("bg_color: 0x111111"), "{yaml}");
+    assert!(yaml.contains("checked:\n") && yaml.contains("text_color: 0xF6FF00"), "{yaml}");
+    assert!(yaml.contains("items:\n"), "button matrix items block missing:\n{yaml}");
+    assert!(yaml.contains("bg_color: 0x555555") && yaml.contains("bg_color: 0x666666"), "{yaml}");
+    assert!(!warnings.iter().any(|w| w.contains("only applies shared styles to the main part")), "{warnings:?}");
+}
+
+#[test]
+fn legacy_shared_style_on_state_exports_in_esphome() {
+    let mut p = templates::blank("legacy", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let sid = ops::add_style(&mut p, "legacy").unwrap();
+    ops::update_style_block(&mut p, sid, "main", serde_json::from_value(serde_json::json!({ "bg_color": "#123456", "radius": 6 })).unwrap()).unwrap();
+    p.find_mut(go).unwrap().style_refs.push(StyleRef { style: "legacy".into(), selector: "main:pressed".into() });
+    let (files, warnings) = generate(&with_language(p, "esphome", "9.6"), None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    let pages = &yaml[yaml.find("pages:").expect("pages section")..];
+    let pressed = nested_yaml(pages, "pressed");
+    assert!(!pressed.is_empty(), "pressed block missing:\n{yaml}");
+    assert!(
+        pressed.iter().any(|l| *l == "bg_color: 0x123456"),
+        "the widget's inlined pressed block must set the style's bg colour: {pressed:?}\n{yaml}"
+    );
+    assert!(
+        pressed.iter().any(|l| *l == "radius: 6"),
+        "the widget's inlined pressed block must set the style's radius: {pressed:?}\n{yaml}"
+    );
+    assert!(yaml.contains("id: ui_style_legacy"), "the style definition stays valid:\n{yaml}");
+}
+
+fn single_style_ref_project(selector: &str) -> Project {
+    let mut p = templates::blank("ref", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let sid = ops::add_style(&mut p, "button").unwrap();
+    let main: Props = serde_json::from_value(serde_json::json!({ "bg_color": "#333333", "radius": 8 })).unwrap();
+    ops::update_style_block(&mut p, sid, "main", main).unwrap();
+    let pressed: Props = serde_json::from_value(serde_json::json!({ "bg_color": "#111111" })).unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed", pressed).unwrap();
+    let checked: Props = serde_json::from_value(serde_json::json!({ "bg_color": "#111111", "text_color": "#F6FF00" })).unwrap();
+    ops::update_style_block(&mut p, sid, "main:checked", checked).unwrap();
+    p.find_mut(go).unwrap().style_refs.push(StyleRef { style: "button".into(), selector: selector.into() });
+    p
+}
+
+#[test]
+fn shared_style_non_main_ref_exact_block_and_fallback() {
+    // exact block match: the main:pressed ref applies the pressed block once and the checked block,
+    // without applying the base block under pressed
+    let p = single_style_ref_project("main:pressed");
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let c = text(&files, "screens/ui_home.c");
+    assert!(c.contains("lv_obj_add_style(ui_go, &ui_style_button_pressed, LV_PART_MAIN | LV_STATE_PRESSED)"), "{c}");
+    assert!(c.contains("lv_obj_add_style(ui_go, &ui_style_button_checked, LV_PART_MAIN | LV_STATE_CHECKED)"), "{c}");
+    assert!(!c.contains("lv_obj_add_style(ui_go, &ui_style_button,"), "exact match does not apply the base style:\n{c}");
+
+    let (files, warnings) = generate(&with_language(p, "esphome", "9.6"), None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    let pages = &yaml[yaml.find("pages:").expect("pages section")..];
+    assert!(!pages.contains("bg_color: 0x333333"), "exact match does not inline the base style:\n{pages}");
+    let pressed = nested_yaml(pages, "pressed");
+    assert!(pressed.iter().any(|l| *l == "bg_color: 0x111111"), "pressed block: {pressed:?}\n{pages}");
+    let checked = nested_yaml(pages, "checked");
+    assert!(
+        checked.iter().any(|l| *l == "bg_color: 0x111111") && checked.iter().any(|l| *l == "text_color: 0xF6FF00"),
+        "checked block: {checked:?}\n{pages}"
+    );
+
+    // fallback: a non-main ref with no matching block applies the base block under that selector,
+    // plus every extra block under its own selector
+    let p = single_style_ref_project("main:hovered");
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let c = text(&files, "screens/ui_home.c");
+    assert!(c.contains("lv_obj_add_style(ui_go, &ui_style_button, LV_PART_MAIN | LV_STATE_HOVERED)"), "{c}");
+    assert!(c.contains("lv_obj_add_style(ui_go, &ui_style_button_pressed, LV_PART_MAIN | LV_STATE_PRESSED)"), "{c}");
+    assert!(c.contains("lv_obj_add_style(ui_go, &ui_style_button_checked, LV_PART_MAIN | LV_STATE_CHECKED)"), "{c}");
+
+    let (files, warnings) = generate(&with_language(p, "esphome", "9.6"), None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    let pages = &yaml[yaml.find("pages:").expect("pages section")..];
+    let hovered = nested_yaml(pages, "hovered");
+    assert!(
+        hovered.iter().any(|l| *l == "bg_color: 0x333333") && hovered.iter().any(|l| *l == "radius: 8"),
+        "hovered fallback block: {hovered:?}\n{pages}"
+    );
+    let pressed = nested_yaml(pages, "pressed");
+    assert!(pressed.iter().any(|l| *l == "bg_color: 0x111111"), "pressed block: {pressed:?}\n{pages}");
+}
+
+#[test]
+fn esphome_local_style_overrides_shared_block_on_same_selector() {
+    let mut p = templates::blank("override", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let sid = ops::add_style(&mut p, "button").unwrap();
+    ops::update_style_block(&mut p, sid, "main", serde_json::from_value(serde_json::json!({ "bg_color": "#333333" })).unwrap()).unwrap();
+    ops::update_style_block(
+        &mut p,
+        sid,
+        "main:pressed",
+        serde_json::from_value(serde_json::json!({ "bg_color": "#111111", "radius": 5 })).unwrap(),
+    )
+    .unwrap();
+    p.find_mut(go).unwrap().style_refs.push(StyleRef { style: "button".into(), selector: "main".into() });
+    ops::set_local_style(p.find_mut(go).unwrap(), "main:pressed", "bg_color", Some(serde_json::json!("#222222"))).unwrap();
+    let (files, warnings) = generate(&with_language(p, "esphome", "9.6"), None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    let pages = &yaml[yaml.find("pages:").expect("pages section")..];
+    assert_eq!(pages.matches("pressed:\n").count(), 1, "one pressed block, not duplicated:\n{pages}");
+    let pressed = nested_yaml(pages, "pressed");
+    assert_eq!(pressed.iter().filter(|l| **l == "bg_color: 0x222222").count(), 1, "{pressed:?}\n{pages}");
+    assert!(!pressed.iter().any(|l| *l == "bg_color: 0x111111"), "local value wins over the shared block: {pressed:?}");
+    assert!(pressed.iter().any(|l| *l == "radius: 5"), "other shared block properties stay: {pressed:?}");
+}
+
+#[test]
+fn esphome_warns_with_shared_style_name_for_multi_state_block() {
+    let mut p = templates::blank("warn", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let sid = ops::add_style(&mut p, "button").unwrap();
+    ops::update_style_block(&mut p, sid, "main", serde_json::from_value(serde_json::json!({ "bg_color": "#333333" })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed+focused", serde_json::from_value(serde_json::json!({ "bg_color": "#111111" })).unwrap()).unwrap();
+    p.find_mut(go).unwrap().style_refs.push(StyleRef { style: "button".into(), selector: "main".into() });
+    let (files, warnings) = generate(&with_language(p, "esphome", "9.6"), None).unwrap();
+    assert!(
+        warnings
+            .iter()
+            .any(|w| w.contains("shared style `button`") && w.contains("several states at once") && w.contains("only `pressed` is kept")),
+        "{warnings:?}"
+    );
+    assert!(!warnings.iter().any(|w| w.contains("button_pressed_focused")), "warnings should name the user's style:\n{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    assert!(yaml.contains("pressed:\n") && yaml.contains("bg_color: 0x111111"), "{yaml}");
+    assert!(!yaml.contains("focused:\n"), "{yaml}");
+}
+
 #[test]
 fn esphome_packages_validate() {
     if Command::new("esphome").arg("version").output().map(|o| !o.status.success()).unwrap_or(true) {
@@ -707,6 +941,7 @@ fn esphome_packages_validate() {
         ("switch-panel".into(), linked_switch("switch.kerstboom", "int", true)),
         ("brightness-panel".into(), linked_brightness("light.desk_lamp", true)),
         ("4848-sleep".into(), board_4848(5)),
+        ("shared-style-blocks".into(), shared_style_blocks_project()),
     ]) {
         let p = with_language(p, "esphome", "9.6");
         let (files, _) = generate(&p, None).unwrap();

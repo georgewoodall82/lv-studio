@@ -146,6 +146,10 @@ pub struct Program {
     pub fonts: Vec<FontDecl>,
     pub subjects: Vec<SubjectDecl>,
     pub styles: Vec<StyleDecl>,
+    /// Emitted style identifier -> name of the shared style it was generated from (selector blocks
+    /// have generated identifiers such as `button_pressed`). Used for understandable warnings.
+    #[serde(default)]
+    pub style_sources: std::collections::BTreeMap<String, String>,
     pub screens: Vec<ScreenProg>,
     /// Names of user supplied C functions referenced from `call_function` actions.
     pub user_functions: Vec<String>,

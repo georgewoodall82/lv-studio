@@ -411,6 +411,18 @@ pub fn set_local_style(w: &mut Widget, selector: &str, key: &str, value: Option<
     Ok(())
 }
 
+/// Replace one block of a shared style. `selector` may be `main` (updates `props`) or any other
+/// canonical selector (writes/removes `blocks[selector]`); an empty block is removed.
+pub fn update_style_block(p: &mut Project, style_id: Id, selector: &str, props: Props) -> Res<()> {
+    let selector = validate_selector(selector)?;
+    if let Some(k) = props.keys().find(|k| registry::style_prop(k).is_none()) {
+        return Err(format!("unknown style property `{k}`"));
+    }
+    let s = p.styles.iter_mut().find(|s| s.id == style_id).ok_or_else(|| format!("no style with id {style_id}"))?;
+    s.set_block(&selector, props);
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------------
 // JSON patching (MCP)
 // ---------------------------------------------------------------------------------------------
@@ -687,7 +699,17 @@ pub fn add_style(p: &mut Project, name: &str) -> Res<Id> {
         return Err(format!("style `{name}` already exists"));
     }
     let id = p.alloc_id();
-    p.styles.push(StyleDef { id, name, props: Props::new() });
+    p.styles.push(StyleDef { id, name, props: Props::new(), blocks: Default::default() });
+    Ok(id)
+}
+
+/// Duplicate a shared style (including its selector blocks) under a new name.
+pub fn duplicate_style(p: &mut Project, name: &str, new_name: &str) -> Res<Id> {
+    let src = p.style(name).cloned().ok_or_else(|| format!("no style named `{name}`"))?;
+    let id = add_style(p, new_name)?;
+    let dst = p.styles.iter_mut().find(|s| s.id == id).unwrap();
+    dst.props = src.props;
+    dst.blocks = src.blocks;
     Ok(id)
 }
 
@@ -797,6 +819,9 @@ pub fn rename_asset(p: &mut Project, old: &str, new_name: &str) -> Res<String> {
     }
     for sd in p.styles.iter_mut() {
         rewrite_style_asset_refs(&mut sd.props, &map);
+        for props in sd.blocks.values_mut() {
+            rewrite_style_asset_refs(props, &map);
+        }
     }
     for s in p.screens.iter_mut() {
         fix(s, &map);

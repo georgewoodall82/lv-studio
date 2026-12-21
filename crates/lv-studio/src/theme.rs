@@ -317,6 +317,28 @@ pub fn chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
     resp
 }
 
+/// Selectable chip with an optional property count; marked chips get a subtle accent tint.
+pub fn chip_mark(ui: &mut Ui, text: &str, selected: bool, count: usize) -> Response {
+    let p = pal(ui);
+    let label = if count > 0 { format!("{text} {count}") } else { text.to_string() };
+    let galley = ui.painter().layout_no_wrap(label.clone(), FontId::new(12.0, FontFamily::Proportional), p.text);
+    let size = Vec2::new(galley.size().x + 14.0, 20.0);
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+    let marked = count > 0;
+    let (bg, fg, stroke) = if selected {
+        (p.accent.gamma_multiply(0.22), p.accent, p.accent.gamma_multiply(0.7))
+    } else if resp.hovered() {
+        (p.hover, p.text, p.border_strong)
+    } else if marked {
+        (p.accent.gamma_multiply(0.08), p.text, p.accent.gamma_multiply(0.45))
+    } else {
+        (p.bg_raised, p.text_dim, p.border)
+    };
+    ui.painter().rect(rect, 10.0, bg, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, FontId::new(12.0, FontFamily::Proportional), fg);
+    resp
+}
+
 /// Section header with collapse arrow. Returns whether the body should be shown.
 pub fn section_header(ui: &mut Ui, id: &str, title: &str, default_open: bool, right: impl FnOnce(&mut Ui)) -> bool {
     let p = pal(ui);

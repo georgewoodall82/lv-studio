@@ -26,6 +26,7 @@ pub const GUIDE: &str = r#"# LV Studio design guide for agents
 ## Styling
 * Style properties: see `get_catalog` -> `style_properties` (bg_color, radius, border_*, shadow_*, pad_*, text_color, text_font, arc_*, ...).
 * Selector `main` is the widget body, `indicator`, `knob`, `items`, `selected`, `cursor`, `scrollbar` are parts. Add states with a colon: `main:pressed`, `indicator:checked`, `knob:pressed+focused`.
+* A shared style has a base block (`properties`, selector `main`) plus optional selector blocks (`blocks`, e.g. `main:pressed`, `items:checked`). `create_style` and `update_style` take an optional `selector` to edit a block; `apply_style` with selector `main` applies the base and all blocks together.
 * The LVGL default theme already styles every widget; only override what you want to change.
 * Fonts: `montserrat_8..48` (even sizes), `unscii_8`, `unscii_16`, or a TTF asset as `ttf:<asset>:<px>`.
 * Symbols (icons) are glyphs of the built-in Montserrat fonts. In `text` use the private-use characters returned by `get_catalog` -> `symbols` (name list) via the `{name}` token form: writing `"text": "{wifi} Network"` is converted automatically.

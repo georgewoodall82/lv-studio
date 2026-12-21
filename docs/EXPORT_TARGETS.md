@@ -133,15 +133,17 @@ How things map:
 | container, button, label, image, line, switch, checkbox, slider, dropdown, roller, text area, spinbox, keyboard, button matrix, arc, bar, LED, spinner, table, QR code, tab view, tile view, list | the widget of the same name |
 | flex / grid layout | `layout:` with `flex_flow`, `flex_align_*`, `grid_columns`, … and the cells of the children |
 | style properties and parts × states | the same names; `indicator:`, `knob:`, `pressed:`, `checked:` … blocks. States are lowercase (`alt`, `checked`, `focused`, `focus_key`, `edited`, `hovered`, `pressed`, `scrolled`, `disabled`, `user_1` … `user_4`); ESPHome takes one state per block, so a multi-state selector keeps the first state with a warning |
-| shared styles | `style_definitions:` (applied to the main part only) |
+| shared styles | the base block in `style_definitions:` (applied with `styles:`), extra selector blocks inlined on the widget as nested `pressed:`, `checked:`, `items:` … blocks; a single-block style applied on a non-main part/state is inlined there too |
 | theme (dark, primary and secondary colour) | `theme:` and per widget colours: ESPHome sets the default theme up with its own colours |
 | Button ▸ Interactions ▸ Expose tap to Home Assistant | A template event named `<widget name> tap` and an `event.trigger` action on click. See [toggling a switch from a button](HOME_ASSISTANT.md#toggle-a-switch-from-a-touchscreen-button). |
 | events and actions | `on_click:`, `on_press:`, … with ESPHome actions; what has none (animations, toggles) is a C++ lambda using `ui_helpers.h` |
 | variables | `globals:`; changing one runs its `script:`, which updates every bound widget; bound widgets write back through `on_change` |
 
+Shared style blocks export as separate LVGL styles in C, MicroPython and CircuitPython (`ui_style_button` for the base and e.g. `ui_style_button_pressed` / `ui_style_button_items_checked` for the extra blocks), applied together with their part/state selectors. In ESPHome the base block stays a `style_definitions:` entry while each extra block is written as the nested state/part block on every widget that uses the style.
+
 Not exported (with a warning): **chart, scale, calendar and message box** (no ESPHome widget), alignments outside the
-parent (`out_*`), shared styles on other parts than main, the orientation of sliders / bars / switches (ESPHome follows the
-size), a start tab / tile other than the first, and images given as a path instead of an image asset. A symbol shown by an
+parent (`out_*`), the orientation of sliders / bars / switches (ESPHome follows the size), a start tab / tile other than
+the first, and images given as a path instead of an image asset. A symbol shown by an
 image widget becomes a label. List buttons are plain buttons in an ESPHome `list`.
 
 ## Starter projects for MicroPython and CircuitPython

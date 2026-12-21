@@ -54,21 +54,21 @@ Themes and components can be shared between projects as self-contained JSON bund
 }
 ```
 
-Exporting a theme can leave out the shared styles (`include_styles: false`); the assets referenced by `theme.font` (`ttf:<asset>:<px>`) and, when styles are included, by style `bg_image_src` / `text_font` properties are embedded. Importing replaces the project's theme and merges the styles: a style with a new name is added, one whose name and properties already match is reused, and one with the same name but different properties is added under a unique name (`card2`). Assets with the same name, kind, format, `subset`, `keep_chars` and identical bytes are reused; a conflicting asset gets a unique asset name and a unique file name in `assets/`. Importing a bundle with new assets into an unsaved project fails with "Save the project first…", because the files have nowhere to go; if writing an asset fails, files already written by that import are removed again. Screens, widgets, variables and animations are untouched.
+Exporting a theme can leave out the shared styles (`include_styles: false`); the assets referenced by `theme.font` (`ttf:<asset>:<px>`) and, when styles are included, by style `bg_image_src` / `text_font` properties are embedded. Importing replaces the project's theme and merges the styles: a style with a new name is added, one whose name, properties and blocks already match is reused, and one with the same name but different properties or blocks is added under a unique name (`card2`). Assets with the same name, kind, format, `subset`, `keep_chars` and identical bytes are reused; a conflicting asset gets a unique asset name and a unique file name in `assets/`. Importing a bundle with new assets into an unsaved project fails with "Save the project first…", because the files have nowhere to go; if writing an asset fails, files already written by that import are removed again. Screens, widgets, variables and animations are untouched.
 
 ```jsonc
 // .lvcomp
 {
   "format": 1, "kind": "component", "name": "card",
   "root": { /* widget tree */ },
-  "styles": [ /* shared styles used by the subtree */ ],
+  "styles": [ /* shared styles used by the subtree, including their blocks */ ],
   "variables": [ { "name": "temp", "kind": "int", "value": 21 } ],
   "animations": [ { "name": "pulse", "steps": [ /* … */ ], "on_screen_load": "" } ],
   "assets": [ /* images and fonts used by the subtree */ ]
 }
 ```
 
-A component that contains an instance of another component must have it detached before exporting. On import the whole bundle is validated before anything changes: the component (and its root widget) gets a name that is free in the project, every widget gets a fresh id and unique name, and styles, variables, animations and assets merge with the same rename-on-conflict rules as themes. Variables are reused only when name, kind, value and `home_assistant` are all identical, otherwise the imported variable gets a unique name; animations are reused only when name, steps and `on_screen_load` match; assets are reused only when name, kind, format, `subset`, `keep_chars` and bytes match. Animations whose steps target a widget inside the component's own subtree are rejected in both directions for now (animations on internal widgets aren't supported yet; target a widget outside the component instead). References inside the subtree (style refs, local style fonts/images, widget image props, variables, widget targets, keyboard text area links, animation targets and `play_animation` actions) are rewritten to the final names; `change_screen` targets and missing external references (including image/font assets) are left as they are and reported as warnings. Importing a bundle with new assets into an unsaved project fails with "Save the project first…"; failed asset writes are rolled back. The component is added to the Components tab, not instantiated.
+A component that contains an instance of another component must have it detached before exporting. On import the whole bundle is validated before anything changes: the component (and its root widget) gets a name that is free in the project, every widget gets a fresh id and unique name, and styles (compared by name, properties and blocks), variables, animations and assets merge with the same rename-on-conflict rules as themes. Variables are reused only when name, kind, value and `home_assistant` are all identical, otherwise the imported variable gets a unique name; animations are reused only when name, steps and `on_screen_load` match; assets are reused only when name, kind, format, `subset`, `keep_chars` and bytes match. Animations whose steps target a widget inside the component's own subtree are rejected in both directions for now (animations on internal widgets aren't supported yet; target a widget outside the component instead). References inside the subtree (style refs, local style fonts/images, widget image props, variables, widget targets, keyboard text area links, animation targets and `play_animation` actions) are rewritten to the final names; `change_screen` targets and missing external references (including image/font assets) are left as they are and reported as warnings. Importing a bundle with new assets into an unsaved project fails with "Save the project first…"; failed asset writes are rolled back. The component is added to the Components tab, not instantiated.
 
 ## Widget
 
@@ -100,6 +100,38 @@ Radius `32767` means `LV_RADIUS_CIRCLE`.
 Style selectors are `part`, `part:state` or `part:state+state`. The states are `alt`, `checked`, `focused`,
 `focus_key`, `edited`, `hovered`, `pressed`, `scrolled`, `disabled` and `user_1` … `user_4` (`default` is the bare
 part).
+
+## Shared styles
+
+A shared style keeps its base (main) look in `props` and can hold extra part/state blocks in `blocks`, keyed by a
+canonical selector (`main:pressed`, `items:checked`, `main:pressed+focused`). `main` is never stored in `blocks`:
+when a project loads, every key in `blocks` is canonicalised, so hand-written aliases such as `blocks["main"]`,
+`blocks["main:default"]` or `blocks["main "]` fold into `props` and `main:default+pressed` is stored as
+`main:pressed`. Existing values are kept when merging (values already in `props` win over a folded main block; exact
+canonical keys win over aliases, and aliases merge in sorted order). Invalid selector keys are left untouched for
+`validate()` to report. The empty `blocks` map is omitted from saved files, so projects from before blocks existed
+load and save unchanged.
+
+```jsonc
+"styles": [
+  {
+    "id": 2, "name": "button",
+    "props": { "bg_color": "#333333", "radius": 8 },
+    "blocks": {
+      "main:pressed": { "bg_color": "#111111" },
+      "main:checked": { "bg_color": "#111111", "text_color": "#F6FF00" },
+      "items:checked": { "bg_color": "#333333" }
+    }
+  }
+]
+```
+
+A widget's `style_refs` entry `{ "style": "button", "selector": "main" }` applies the base block under `main` and
+every extra block under its own selector. A single-block style (no `blocks`) keeps the older behaviour: its `props`
+apply under the ref's selector, including non-main selectors such as `main:pressed`. For a multi-block style, a
+non-main ref selector applies the matching block under that selector (once, without also applying the base there);
+if no block matches, the base block falls back to that selector. An empty `props` with blocks applies only the
+blocks. Widget local `styles` (also keyed by selector) override shared styles applied to the same selector.
 
 A button may set `"esphome_tap": true` alongside `events`. It defaults to false and is omitted
 when off. Only ESPHome exports publish the button's clicks as a named event entity.

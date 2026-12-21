@@ -609,12 +609,148 @@ pub struct Binding {
 // Shared definitions
 // ---------------------------------------------------------------------------------------------
 
-#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Debug, Default, Serialize)]
 pub struct StyleDef {
     pub id: Id,
     pub name: String,
     #[serde(default)]
     pub props: Props,
+    /// Extra selector blocks keyed by canonical selector (`main:pressed`, `items:checked`, …).
+    /// `props` stays the main/base block; `main` is never stored here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub blocks: BTreeMap<String, Props>,
+}
+
+impl<'de> Deserialize<'de> for StyleDef {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Wire {
+            #[serde(default)]
+            id: Id,
+            #[serde(default)]
+            name: String,
+            #[serde(default)]
+            props: Props,
+            #[serde(default)]
+            blocks: BTreeMap<String, Props>,
+        }
+        fn merge_missing(dst: &mut Props, src: Props) {
+            for (k, v) in src {
+                dst.entry(k).or_insert(v);
+            }
+        }
+        let w = Wire::deserialize(d)?;
+        let mut props = w.props;
+        let mut blocks: BTreeMap<String, Props> = BTreeMap::new();
+        // Canonicalise selector keys so aliases such as `main:default` or `main ` cannot bypass the
+        // "`main` is never in `blocks`" invariant. Exact canonical keys are merged before aliases, and
+        // existing keys win deterministically (`props` wins over blocks folded into it; among aliases the
+        // first raw key in sorted order wins). Invalid selectors stay under their raw key so `validate()`
+        // can report them instead of silently dropping data.
+        let mut entries: Vec<(String, Props)> = w.blocks.into_iter().collect();
+        entries.sort_by(|(a, _), (b, _)| {
+            let a_exact = crate::ops::validate_selector(a).map(|c| c == *a).unwrap_or(false);
+            let b_exact = crate::ops::validate_selector(b).map(|c| c == *b).unwrap_or(false);
+            b_exact.cmp(&a_exact).then_with(|| a.cmp(b))
+        });
+        for (raw, block) in entries {
+            match crate::ops::validate_selector(&raw) {
+                // Older/hand-written files may spell the main block inside `blocks` (e.g. `main:default`);
+                // fold it into `props`, keeping values already in `props`.
+                Ok(canonical) if canonical == "main" => merge_missing(&mut props, block),
+                Ok(canonical) => merge_missing(blocks.entry(canonical).or_default(), block),
+                Err(_) => merge_missing(blocks.entry(raw).or_default(), block),
+            }
+        }
+        blocks.retain(|_, p| !p.is_empty());
+        Ok(StyleDef { id: w.id, name: w.name, props, blocks })
+    }
+}
+
+/// A shared style block to apply to a widget: the definition selector it comes from (`main` for
+/// `props`, otherwise a key of `blocks`), the selector to apply it under, and its properties.
+#[derive(Clone, Debug)]
+pub struct ResolvedStyleBlock<'a> {
+    pub source: String,
+    pub selector: String,
+    pub props: &'a Props,
+}
+
+impl StyleDef {
+    /// The block a selector names: `main` is always `props`; other selectors come from `blocks`.
+    pub fn block(&self, selector: &str) -> Option<&Props> {
+        if selector == "main" {
+            Some(&self.props)
+        } else {
+            self.blocks.get(selector)
+        }
+    }
+
+    pub fn block_mut(&mut self, selector: &str) -> Option<&mut Props> {
+        if selector == "main" {
+            Some(&mut self.props)
+        } else {
+            self.blocks.get_mut(selector)
+        }
+    }
+
+    /// Set a block (`main` updates `props`; an empty block removes a non-main entry).
+    pub fn set_block(&mut self, selector: &str, props: Props) {
+        if selector == "main" {
+            self.props = props;
+        } else if props.is_empty() {
+            self.blocks.remove(selector);
+        } else {
+            self.blocks.insert(selector.to_string(), props);
+        }
+    }
+
+    /// Non-empty block selectors (`main` included when `props` is non-empty), main first.
+    pub fn block_selectors(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if !self.props.is_empty() {
+            out.push("main".to_string());
+        }
+        out.extend(self.blocks.iter().filter(|(_, p)| !p.is_empty()).map(|(k, _)| k.clone()));
+        out
+    }
+
+    /// Resolve a widget's `StyleRef` against this style.
+    ///
+    /// A single-block style keeps its legacy behaviour: `props` applies under the ref's selector.
+    /// A multi-block style applies `props` under the ref's selector only for `main`, applies every
+    /// extra block under its own selector, and for a non-main ref selector uses the matching block
+    /// (once) or falls back to `props` under that selector. Empty blocks never apply.
+    pub fn resolved_blocks<'a>(&'a self, ref_selector: &str) -> Vec<ResolvedStyleBlock<'a>> {
+        if self.blocks.is_empty() {
+            return vec![ResolvedStyleBlock {
+                source: "main".into(),
+                selector: ref_selector.to_string(),
+                props: &self.props,
+            }];
+        }
+        let mut out = Vec::new();
+        let mut exact = false;
+        if ref_selector == "main" {
+            if !self.props.is_empty() {
+                out.push(ResolvedStyleBlock { source: "main".into(), selector: "main".into(), props: &self.props });
+            }
+        } else if let Some(p) = self.blocks.get(ref_selector) {
+            if !p.is_empty() {
+                out.push(ResolvedStyleBlock { source: ref_selector.to_string(), selector: ref_selector.to_string(), props: p });
+            }
+            exact = true;
+        } else if !self.props.is_empty() {
+            out.push(ResolvedStyleBlock { source: "main".into(), selector: ref_selector.to_string(), props: &self.props });
+        }
+        for (sel, p) in &self.blocks {
+            if p.is_empty() || (exact && sel == ref_selector) {
+                continue;
+            }
+            out.push(ResolvedStyleBlock { source: sel.clone(), selector: sel.clone(), props: p });
+        }
+        out
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

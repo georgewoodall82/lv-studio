@@ -20,6 +20,8 @@ struct Ctx<'a> {
     handler_counts: HashMap<String, usize>,
     /// Widgets generated inside an expanded component instance: prefixed name -> widget.
     expanded: HashMap<String, Widget>,
+    /// Shared style name -> (definition selector -> emitted style identifier without prefix).
+    style_blocks: HashMap<String, BTreeMap<String, String>>,
 }
 
 fn s(v: &str) -> Arg {
@@ -120,6 +122,7 @@ pub fn build_program(p: &Project) -> Program {
         warnings: vec![],
         handler_counts: HashMap::new(),
         expanded: HashMap::new(),
+        style_blocks: HashMap::new(),
     };
     let prefix = cx.prefix.clone();
 
@@ -164,18 +167,47 @@ pub fn build_program(p: &Project) -> Program {
 
     // ---- shared styles ------------------------------------------------------------------------
     let mut styles = vec![];
+    let mut style_sources: BTreeMap<String, String> = BTreeMap::new();
+    let mut used_style_names: BTreeSet<String> = p.styles.iter().map(|s| s.name.clone()).collect();
+    let mut style_blocks: HashMap<String, BTreeMap<String, String>> = HashMap::new();
     for sd in &p.styles {
-        let var = format!("{prefix}_style_{}", sd.name);
-        let mut calls = vec![Call::new("lv_style_init", vec![Arg::Style(sd.name.clone())])];
-        for sp in registry::style_props() {
-            if let Some(v) = sd.props.get(sp.key) {
-                if let Some(a) = cx.style_value(sp.key, v) {
-                    calls.push(Call::new(&format!("lv_style_set_{}", style_c_name(sp.key)), vec![Arg::Style(sd.name.clone()), a]));
-                }
-            }
+        if sd.blocks.is_empty() {
+            let var = format!("{prefix}_style_{}", sd.name);
+            let calls = cx.style_calls(&sd.name, &sd.props);
+            styles.push(StyleDecl { var, name: sd.name.clone(), calls });
+            style_blocks.insert(sd.name.clone(), BTreeMap::from([("main".to_string(), sd.name.clone())]));
+            style_sources.insert(sd.name.clone(), sd.name.clone());
+            continue;
         }
-        styles.push(StyleDecl { var, name: sd.name.clone(), calls });
+        let mut map = BTreeMap::new();
+        if !sd.props.is_empty() {
+            let var = format!("{prefix}_style_{}", sd.name);
+            let calls = cx.style_calls(&sd.name, &sd.props);
+            styles.push(StyleDecl { var, name: sd.name.clone(), calls });
+            map.insert("main".to_string(), sd.name.clone());
+            style_sources.insert(sd.name.clone(), sd.name.clone());
+        }
+        for (sel, props) in &sd.blocks {
+            if props.is_empty() {
+                continue;
+            }
+            let base = format!("{}_{}", sd.name, selector_ident(sel));
+            let mut ident = base.clone();
+            let mut n = 2;
+            while used_style_names.contains(&ident) {
+                ident = format!("{base}_{n}");
+                n += 1;
+            }
+            used_style_names.insert(ident.clone());
+            map.insert(sel.clone(), ident.clone());
+            style_sources.insert(ident.clone(), sd.name.clone());
+            let var = format!("{prefix}_style_{ident}");
+            let calls = cx.style_calls(&ident, props);
+            styles.push(StyleDecl { var, name: ident, calls });
+        }
+        style_blocks.insert(sd.name.clone(), map);
     }
+    cx.style_blocks = style_blocks;
 
     // ---- screens ------------------------------------------------------------------------------
     let mut screens = vec![];
@@ -209,6 +241,7 @@ pub fn build_program(p: &Project) -> Program {
         fonts,
         subjects,
         styles,
+        style_sources,
         screens,
         user_functions: cx.user_fns.into_iter().collect(),
         warnings: cx.warnings,
@@ -217,6 +250,29 @@ pub fn build_program(p: &Project) -> Program {
 
 pub fn style_c_name(key: &str) -> &str {
     key
+}
+
+/// `main:pressed` -> `pressed`, `items:checked` -> `items_checked`, `main:pressed+focused` -> `pressed_focused`.
+fn selector_ident(sel: &str) -> String {
+    let (part, states) = crate::ops::parse_selector(sel);
+    let mut parts = Vec::new();
+    if part != "main" {
+        parts.push(part);
+    }
+    parts.extend(states);
+    if parts.is_empty() {
+        return "default".into();
+    }
+    let raw = parts.join("_");
+    let mut out = String::new();
+    for ch in raw.chars() {
+        if ch.is_ascii_alphanumeric() {
+            out.push(ch.to_ascii_lowercase());
+        } else if !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    out.trim_matches('_').to_string()
 }
 
 impl<'a> Ctx<'a> {
@@ -288,6 +344,18 @@ impl<'a> Ctx<'a> {
             }
             _ => return None,
         })
+    }
+
+    fn style_calls(&mut self, name: &str, props: &Props) -> Vec<Call> {
+        let mut calls = vec![Call::new("lv_style_init", vec![Arg::Style(name.to_string())])];
+        for sp in registry::style_props() {
+            if let Some(v) = props.get(sp.key) {
+                if let Some(a) = self.style_value(sp.key, v) {
+                    calls.push(Call::new(&format!("lv_style_set_{}", style_c_name(sp.key)), vec![Arg::Style(name.to_string()), a]));
+                }
+            }
+        }
+        calls
     }
 
     // ---------------------------------------------------------------------------------------
@@ -527,10 +595,19 @@ impl<'a> Ctx<'a> {
 
         // ---- styles -----------------------------------------------------------------------
         for sr in &w.style_refs {
-            if self.p.style(&sr.style).is_some() {
-                out.push(call("lv_obj_add_style", vec![o(), Arg::Style(sr.style.clone()), c(&selector_const(&sr.selector))]));
-            } else {
+            let Some(sd) = self.p.style(&sr.style) else {
                 self.warnings.push(format!("`{}` uses missing style `{}`", w.name, sr.style));
+                continue;
+            };
+            if sd.blocks.is_empty() {
+                out.push(call("lv_obj_add_style", vec![o(), Arg::Style(sr.style.clone()), c(&selector_const(&sr.selector))]));
+                continue;
+            }
+            let map = self.style_blocks.get(&sr.style).cloned().unwrap_or_default();
+            for rb in sd.resolved_blocks(&sr.selector) {
+                if let Some(ident) = map.get(&rb.source) {
+                    out.push(call("lv_obj_add_style", vec![o(), Arg::Style(ident.clone()), c(&selector_const(&rb.selector))]));
+                }
             }
         }
         let mut sels: Vec<&String> = w.styles.keys().collect();

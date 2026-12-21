@@ -325,22 +325,25 @@ fn styles_tab(ui: &mut Ui, cx: &mut Cx) {
             let radius = s.props.get("radius").and_then(|v| v.as_i64()).unwrap_or(0).min(10) as f32;
             ui.painter().rect(sw, radius, egui::Color32::from_rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8), Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
             ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &s.name, FontId::new(12.5, FontFamily::Name(theme::MEDIUM.into())), p.text);
-            ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y + 8.0), Align2::LEFT_CENTER, format!("{} propert{} · {} use{}", s.props.len(), if s.props.len() == 1 { "y" } else { "ies" }, uses, if uses == 1 { "" } else { "s" }), FontId::proportional(10.5), p.text_faint);
+            let total_props = s.props.len() + s.blocks.values().map(|p| p.len()).sum::<usize>();
+            let detail = if s.blocks.is_empty() {
+                format!("{} propert{} · {} use{}", total_props, if total_props == 1 { "y" } else { "ies" }, uses, if uses == 1 { "" } else { "s" })
+            } else {
+                let blocks = s.block_selectors().len();
+                format!("{} block{} · {} props · {} use{}", blocks, if blocks == 1 { "" } else { "s" }, total_props, uses, if uses == 1 { "" } else { "s" })
+            };
+            ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y + 8.0), Align2::LEFT_CENTER, detail, FontId::proportional(10.5), p.text_faint);
             if resp.clicked() {
                 cx.ui.inspect_style = Some(s.name.clone());
                 cx.ui.right_tab = RightTab::Style;
             }
             resp.context_menu(|ui| {
                 if ui.button("Apply to selection").clicked() {
-                    apply_style_to_selection(cx, &s.name);
+                    apply_style_to_selection(cx, &s.name, "main");
                     ui.close();
                 }
                 if ui.button(format!("{}  Duplicate", icons::COPY)).clicked() {
-                    if let Ok(id) = ops::add_style(&mut cx.s.project, &format!("{}_copy", s.name)) {
-                        if let Some(n) = cx.s.project.styles.iter_mut().find(|x| x.id == id) {
-                            n.props = s.props.clone();
-                        }
-                    }
+                    let _ = ops::duplicate_style(&mut cx.s.project, &s.name, &format!("{}_copy", s.name));
                     ui.close();
                 }
                 if ui.button(format!("{}  Delete", icons::TRASH_2)).clicked() {
@@ -352,11 +355,11 @@ fn styles_tab(ui: &mut Ui, cx: &mut Cx) {
     });
 }
 
-pub fn apply_style_to_selection(cx: &mut Cx, name: &str) {
+pub fn apply_style_to_selection(cx: &mut Cx, name: &str, selector: &str) {
     for id in cx.s.selection.clone() {
         if let Some(w) = cx.s.project.find_mut(id) {
-            if !w.style_refs.iter().any(|r| r.style == name && r.selector == "main") {
-                w.style_refs.push(StyleRef { style: name.to_string(), selector: "main".into() });
+            if !w.style_refs.iter().any(|r| r.style == name && r.selector == selector) {
+                w.style_refs.push(StyleRef { style: name.to_string(), selector: selector.to_string() });
             }
         }
     }

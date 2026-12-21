@@ -150,6 +150,27 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             }
         });
     }
+    for sd in &p.styles {
+        check_style_props(p, &format!("Style `{}`", sd.name), &sd.props, &mut push);
+        for (sel, props) in &sd.blocks {
+            match crate::ops::validate_selector(sel) {
+                Err(e) => push(Level::Error, format!("Style `{}`: invalid selector `{sel}`: {e}", sd.name), None),
+                Ok(canonical) => {
+                    if canonical == "main" {
+                        push(Level::Error, format!("Style `{}`: the main block belongs in `props`, not `blocks`", sd.name), None);
+                    }
+                    if canonical != *sel {
+                        push(
+                            Level::Error,
+                            format!("Style `{}`: selector `{sel}` is not canonical; use `{canonical}`", sd.name),
+                            None,
+                        );
+                    }
+                }
+            }
+            check_style_props(p, &format!("Style `{}` block `{sel}`", sd.name), props, &mut push);
+        }
+    }
     for a in &p.assets {
         if a.path.is_empty() {
             push(Level::Error, format!("Asset `{}` has no file", a.name), None);
@@ -164,6 +185,31 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     }
     out.sort_by(|a, b| b.level.cmp(&a.level));
     out
+}
+
+fn check_style_props(p: &Project, what: &str, props: &Props, push: &mut dyn FnMut(Level, String, Option<Id>)) {
+    for (k, v) in props {
+        let Some(sp) = registry::style_prop(k) else {
+            push(Level::Error, format!("{what}: unknown style property `{k}`"), None);
+            continue;
+        };
+        match (&sp.kind, v.as_str()) {
+            (PropKind::Image, Some(s)) if !s.is_empty() && p.asset(s).is_none() && !s.chars().all(|c| c as u32 >= 0xE000) => {
+                push(Level::Warning, format!("{what}: image `{s}` is not an asset"), None);
+            }
+            (PropKind::Font, Some(f)) => {
+                if let Some(rest) = f.strip_prefix("ttf:") {
+                    let asset = rest.rsplit_once(':').map(|x| x.0).unwrap_or(rest);
+                    if p.asset(asset).is_none() {
+                        push(Level::Error, format!("{what}: font asset `{asset}` does not exist"), None);
+                    }
+                } else if !registry::BUILTIN_FONTS.contains(&f) {
+                    push(Level::Error, format!("{what}: unknown font `{f}`"), None);
+                }
+            }
+            _ => {}
+        }
+    }
 }
 
 fn dimpx(d: Dim) -> i32 {

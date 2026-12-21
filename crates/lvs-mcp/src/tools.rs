@@ -85,10 +85,10 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("move_widget", "Move a widget to another parent / position.", schema(json!({"widget": widget_ref(), "parent": widget_ref(), "index": {"type": "integer"}}), &["widget", "parent"]), true, false),
         t("duplicate_widget", "Duplicate a widget with its subtree.", schema(json!({"widget": widget_ref()}), &["widget"]), true, false),
         t("reorder_widget", "Change the z-order of a widget among its siblings.", schema(json!({"widget": widget_ref(), "to": {"type": "string", "enum": ["front", "back", "forward", "backward"]}}), &["widget", "to"]), true, false),
-        t("create_style", "Create a shared style.", schema(json!({"name": {"type": "string"}, "properties": {"type": "object"}}), &["name"]), true, false),
-        t("update_style", "Change a shared style's properties (null removes one).", schema(json!({"name": {"type": "string"}, "properties": {"type": "object"}, "rename": {"type": "string"}}), &["name"]), true, false),
+        t("create_style", "Create a shared style. `selector` picks the block to set the properties in: \"main\" (default, the base block) or a part/state selector such as \"main:pressed\" or \"items:checked\".", schema(json!({"name": {"type": "string"}, "selector": {"type": "string", "description": "part[:state], default \"main\" (the base block)"}, "properties": {"type": "object"}}), &["name"]), true, false),
+        t("update_style", "Change a shared style block's properties (null removes one), rename it, or both. `selector` defaults to \"main\" (the base block); other selectors address extra blocks like \"main:pressed\".", schema(json!({"name": {"type": "string"}, "selector": {"type": "string", "description": "part[:state] block to edit, default \"main\""}, "properties": {"type": "object"}, "rename": {"type": "string"}}), &["name"]), true, false),
         t("delete_style", "Delete a shared style (removes it from widgets).", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
-        t("apply_style", "Apply a shared style to a widget part/state.", schema(json!({"widget": widget_ref(), "style": {"type": "string"}, "selector": {"type": "string"}}), &["widget", "style"]), true, false),
+        t("apply_style", "Apply a shared style to a widget part/state. A multi-block style applied with selector \"main\" applies its base block and all its state/part blocks together.", schema(json!({"widget": widget_ref(), "style": {"type": "string"}, "selector": {"type": "string", "description": "part[:state], default \"main\""}}), &["widget", "style"]), true, false),
         t("remove_style_ref", "Remove a shared style from a widget.", schema(json!({"widget": widget_ref(), "style": {"type": "string"}, "selector": {"type": "string"}}), &["widget", "style"]), true, false),
         t("add_event", "Add an event handler to a widget: when `trigger` fires, run `action` (see get_catalog -> actions for names and args). Returns only the new event and the widget's event count.", schema(json!({"widget": widget_ref(), "trigger": {"type": "string"}, "action": {"type": "string"}, "args": {"type": "object"}}), &["widget", "trigger", "action"]), true, false),
         t("remove_event", "Remove an event handler by index (see get_widget).", schema(json!({"widget": widget_ref(), "index": {"type": "integer"}}), &["widget", "index"]), true, false),
@@ -214,10 +214,6 @@ fn style_props_from(props: &Value) -> Result<Vec<(String, Option<Value>)>, Strin
     Ok(out)
 }
 
-fn find_style_mut<'a>(p: &'a mut Project, name: &str) -> Result<&'a mut StyleDef, String> {
-    p.styles.iter_mut().find(|s| s.name == name).ok_or_else(|| format!("no style named `{name}`"))
-}
-
 fn bundle_text_arg(args: &Value, what: &str) -> Result<String, String> {
     match (opt_str(args, "path"), opt_str(args, "json")) {
         (Some(_), Some(_)) => Err(format!("give either `path` or `json` for the {what} bundle, not both")),
@@ -290,40 +286,51 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             Ok(json!({"ok": true}))
         }
         "create_style" => {
+            let sel = ops::validate_selector(&selector_of(args))?;
+            let list = match args.get("properties") {
+                Some(props) => style_props_from(props)?,
+                None => vec![],
+            };
             let id = ops::add_style(p, str_arg(args, "name")?)?;
             let name = p.styles.iter().find(|s| s.id == id).unwrap().name.clone();
-            if let Some(props) = args.get("properties") {
-                let list = style_props_from(props)?;
-                let s = find_style_mut(p, &name)?;
+            if !list.is_empty() {
+                let mut block = p.style(&name).and_then(|s| s.block(&sel)).cloned().unwrap_or_default();
                 for (k, v) in list {
                     if let Some(v) = v {
-                        s.props.insert(k, v);
+                        block.insert(k, v);
                     }
                 }
+                ops::update_style_block(p, id, &sel, block)?;
             }
-            Ok(json!({"id": id, "name": name}))
+            let s = p.style(&name).ok_or_else(|| format!("no style named `{name}`"))?;
+            Ok(json!({"id": id, "name": name, "selector": sel, "properties": s.props, "blocks": s.blocks}))
         }
         "update_style" => {
             let name = str_arg(args, "name")?.to_string();
+            let sel = ops::validate_selector(&selector_of(args))?;
             if let Some(props) = args.get("properties") {
                 let list = style_props_from(props)?;
-                let s = find_style_mut(p, &name)?;
+                let id = p.style(&name).ok_or_else(|| format!("no style named `{name}`"))?.id;
+                let mut block = p.style(&name).and_then(|s| s.block(&sel)).cloned().unwrap_or_default();
                 for (k, v) in list {
                     match v {
                         Some(v) => {
-                            s.props.insert(k, v);
+                            block.insert(k, v);
                         }
                         None => {
-                            s.props.remove(&k);
+                            block.remove(&k);
                         }
                     }
                 }
+                ops::update_style_block(p, id, &sel, block)?;
             }
-            if let Some(new) = opt_str(args, "rename") {
-                let new = ops::rename_style(p, &name, new)?;
-                return Ok(json!({"name": new}));
-            }
-            Ok(json!({"name": name, "properties": find_style_mut(p, &name)?.props}))
+            let final_name = match opt_str(args, "rename") {
+                Some(new) => ops::rename_style(p, &name, new)?,
+                None => name,
+            };
+            let s = p.style(&final_name).ok_or_else(|| format!("no style named `{final_name}`"))?;
+            let selected = s.block(&sel).cloned().unwrap_or_default();
+            Ok(json!({"name": final_name, "selector": sel, "properties": selected, "blocks": s.blocks}))
         }
         "delete_style" => {
             let name = str_arg(args, "name")?.to_string();

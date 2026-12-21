@@ -51,12 +51,14 @@ fn theme_source(dir: &Path) -> Project {
             "text_font": "ttf:inter:20",
             "bg_image_src": "logo"
         })),
+        ..Default::default()
     });
     let plain_id = p.alloc_id();
     p.styles.push(StyleDef {
         id: plain_id,
         name: "plain".into(),
         props: props(json!({ "text_color": "#FFFFFF" })),
+        ..Default::default()
     });
     p.repair_ids();
     p
@@ -146,9 +148,9 @@ fn theme_import_handles_name_collisions_and_missing_folders() {
     let mut dst = templates::blank("Target", 480, 320);
     // identical style is skipped, conflicting style is renamed
     let plain_id = dst.alloc_id();
-    dst.styles.push(StyleDef { id: plain_id, name: "plain".into(), props: props(json!({ "text_color": "#FFFFFF" })) });
+    dst.styles.push(StyleDef { id: plain_id, name: "plain".into(), props: props(json!({ "text_color": "#FFFFFF" })), ..Default::default() });
     let card_id = dst.alloc_id();
-    dst.styles.push(StyleDef { id: card_id, name: "card".into(), props: props(json!({ "bg_color": "#000000" })) });
+    dst.styles.push(StyleDef { id: card_id, name: "card".into(), props: props(json!({ "bg_color": "#000000" })), ..Default::default() });
     // existing conflicting font asset and identical image asset
     write_asset(&dst_dir, "old_font.ttf", b"different font");
     write_asset(&dst_dir, "logo.png", b"the image bytes");
@@ -242,10 +244,11 @@ fn component_source(dir: &Path) -> Project {
             "bg_image_src": "logo",
             "text_font": "ttf:inter:16"
         })),
+        ..Default::default()
     });
     // an unused style is not exported with the component
     let unused_id = p.alloc_id();
-    p.styles.push(StyleDef { id: unused_id, name: "unused".into(), props: props(json!({ "text_color": "#123456" })) });
+    p.styles.push(StyleDef { id: unused_id, name: "unused".into(), props: props(json!({ "text_color": "#123456" })), ..Default::default() });
     ops::add_variable(&mut p, "temp", "int", json!(21)).unwrap();
     let anim_id = ops::add_animation(&mut p, "pulse").unwrap();
     let anim = p.animations.iter_mut().find(|a| a.id == anim_id).unwrap();
@@ -565,7 +568,7 @@ fn bundles_reject_bad_format_kind_and_malformed_content() {
     assert!(err.contains("unknown part"), "{err}");
     assert_eq!(p, before);
     let mut bad_prop = comp.clone();
-    bad_prop.styles.push(TransferStyle { name: "x".into(), props: props(json!({ "bogus": 1 })) });
+    bad_prop.styles.push(TransferStyle { name: "x".into(), props: props(json!({ "bogus": 1 })), ..Default::default() });
     let err = import_component(&mut p, &bad_prop, None).unwrap_err();
     assert!(err.contains("unknown style property"), "{err}");
     let mut bad_var = comp.clone();
@@ -868,6 +871,135 @@ fn component_import_warns_about_dangling_asset_references() {
         summary.warnings.iter().any(|w| w.contains("widget `picture` references missing asset `missing_pic`")),
         "{joined}"
     );
+
+    let _ = std::fs::remove_dir_all(&src_dir);
+    let _ = std::fs::remove_dir_all(&dst_dir);
+}
+
+#[test]
+fn shared_style_blocks_transfer_roundtrip_and_validation() {
+    let src_dir = temp_dir("blocks_theme_src");
+    let dst_dir = temp_dir("blocks_theme_dst");
+    let mut src = theme_source(&src_dir);
+    let card_id = src.style("card").unwrap().id;
+    let pressed = props(json!({ "bg_color": "#111111" }));
+    let checked = props(json!({ "bg_color": "#111111", "text_color": "#F6FF00" }));
+    ops::update_style_block(&mut src, card_id, "main:pressed", pressed.clone()).unwrap();
+    ops::update_style_block(&mut src, card_id, "main:checked", checked.clone()).unwrap();
+
+    let bundle = export_theme_in(&src, Some(&src_dir), true).unwrap();
+    let card = bundle.styles.iter().find(|s| s.name == "card").unwrap();
+    assert_eq!(card.blocks["main:pressed"]["bg_color"], "#111111");
+    assert_eq!(card.blocks["main:checked"]["text_color"], "#F6FF00");
+    let parsed = parse_theme_bundle(&bundle.to_json().unwrap()).unwrap();
+    assert_eq!(parsed, bundle);
+
+    let mut dst = templates::blank("dst", 320, 240);
+    let summary = import_theme(&mut dst, &bundle, Some(&dst_dir)).unwrap();
+    assert_eq!(summary.styles_added, 2);
+    assert_eq!(dst.style("card").unwrap().blocks, card.blocks);
+    let summary = import_theme(&mut dst, &bundle, Some(&dst_dir)).unwrap();
+    assert_eq!((summary.styles_added, summary.styles_reused), (0, 2));
+
+    // same same name and props but different blocks is a conflict, not a reuse
+    let mut col = templates::blank("col", 320, 240);
+    let cid = ops::add_style(&mut col, "card").unwrap();
+    ops::update_style_block(&mut col, cid, "main", card.props.clone()).unwrap();
+    ops::update_style_block(&mut col, cid, "main:pressed", props(json!({ "bg_color": "#000000" }))).unwrap();
+    let summary = import_theme(&mut col, &bundle, Some(&dst_dir)).unwrap();
+    assert!(summary.styles_renamed.iter().any(|r| r.old == "card" && r.new == "card2"), "{:?}", summary.styles_renamed);
+    assert_eq!(col.style("card").unwrap().blocks["main:pressed"]["bg_color"], "#000000");
+    assert_eq!(col.style("card2").unwrap().blocks["main:checked"]["text_color"], "#F6FF00");
+
+    // invalid selector inside blocks is rejected before changing the project
+    let mut bad = bundle.clone();
+    bad.styles.iter_mut().find(|s| s.name == "card").unwrap().blocks.insert("nope:checked".into(), pressed.clone());
+    let before = col.clone();
+    let err = import_theme(&mut col, &bad, Some(&dst_dir)).unwrap_err();
+    assert!(err.contains("invalid selector") && err.contains("unknown part"), "{err}");
+    assert_eq!(col, before);
+
+    // an alias of `main` inside blocks is rejected before changing the project
+    let mut bad_main = bundle.clone();
+    bad_main.styles.iter_mut().find(|s| s.name == "card").unwrap().blocks.insert("main:default".into(), pressed.clone());
+    let before = col.clone();
+    let err = import_theme(&mut col, &bad_main, Some(&dst_dir)).unwrap_err();
+    assert!(err.contains("main:default") && err.contains("canonicalises to `main`") && err.contains("blocks"), "{err}");
+    assert_eq!(col, before);
+
+    // bundles from older projects without `blocks` still import
+    let old_dir = temp_dir("blocks_old_src");
+    let old = export_theme_in(&theme_source(&old_dir), Some(&old_dir), true).unwrap();
+    assert!(!old.to_json().unwrap().contains("\"blocks\""));
+    let mut old_dst = templates::blank("old_dst", 320, 240);
+    let summary = import_theme(&mut old_dst, &old, Some(&dst_dir)).unwrap();
+    assert_eq!(summary.styles_added, 2);
+    assert!(old_dst.style("card").unwrap().blocks.is_empty());
+
+    // component bundles preserve blocks too
+    let cdir = temp_dir("blocks_comp_src");
+    let cdst_dir = temp_dir("blocks_comp_dst");
+    let mut csrc = component_source(&cdir);
+    let csid = csrc.style("card").unwrap().id;
+    ops::update_style_block(&mut csrc, csid, "main:pressed", pressed.clone()).unwrap();
+    let comp = export_component_in(&csrc, Some(&cdir), "card").unwrap();
+    assert_eq!(comp.styles[0].blocks["main:pressed"]["bg_color"], "#111111");
+    let parsed = parse_component_bundle(&comp.to_json().unwrap()).unwrap();
+    assert_eq!(parsed, comp);
+    let mut cdst = templates::blank("comp_dst", 480, 320);
+    let summary = import_component(&mut cdst, &comp, Some(&cdst_dir)).unwrap();
+    assert_eq!(summary.styles_added, 1);
+    assert_eq!(cdst.style("card").unwrap().blocks["main:pressed"]["bg_color"], "#111111");
+
+    let mut bad_comp = comp.clone();
+    bad_comp.styles[0].blocks.insert("nope:checked".into(), pressed.clone());
+    let before = cdst.clone();
+    let err = import_component(&mut cdst, &bad_comp, Some(&cdst_dir)).unwrap_err();
+    assert!(err.contains("invalid selector") && err.contains("unknown part"), "{err}");
+    assert_eq!(cdst, before);
+
+    let mut bad_comp_main = comp.clone();
+    bad_comp_main.styles[0].blocks.insert("main:default".into(), pressed);
+    let before = cdst.clone();
+    let err = import_component(&mut cdst, &bad_comp_main, Some(&cdst_dir)).unwrap_err();
+    assert!(err.contains("main:default") && err.contains("canonicalises to `main`"), "{err}");
+    assert_eq!(cdst, before);
+
+    let _ = std::fs::remove_dir_all(&src_dir);
+    let _ = std::fs::remove_dir_all(&dst_dir);
+    let _ = std::fs::remove_dir_all(&old_dir);
+    let _ = std::fs::remove_dir_all(&cdir);
+    let _ = std::fs::remove_dir_all(&cdst_dir);
+}
+
+#[test]
+fn shared_style_block_asset_references_rewrite_on_import_conflict() {
+    let src_dir = temp_dir("blocks_assets_src");
+    let dst_dir = temp_dir("blocks_assets_dst");
+    let mut src = theme_source(&src_dir);
+    let card_id = src.style("card").unwrap().id;
+    let block: Props = serde_json::from_value(json!({ "bg_image_src": "logo", "text_font": "ttf:inter:22" })).unwrap();
+    ops::update_style_block(&mut src, card_id, "main:pressed", block).unwrap();
+    let bundle = export_theme_in(&src, Some(&src_dir), true).unwrap();
+
+    // the destination already has conflicting `inter` and `logo` assets, so both are renamed
+    let mut dst = templates::blank("dst", 320, 240);
+    write_asset(&dst_dir, "Inter.ttf", b"old font");
+    write_asset(&dst_dir, "logo.png", b"old image");
+    let inter_id = dst.alloc_id();
+    dst.assets.push(Asset::new(inter_id, "inter", "font", "assets/Inter.ttf", "auto"));
+    let logo_id = dst.alloc_id();
+    dst.assets.push(Asset::new(logo_id, "logo", "image", "assets/logo.png", "auto"));
+    let summary = import_theme(&mut dst, &bundle, Some(&dst_dir)).unwrap();
+    assert_eq!(
+        summary.assets_renamed,
+        vec![OldNew { old: "inter".into(), new: "inter2".into() }, OldNew { old: "logo".into(), new: "logo2".into() }]
+    );
+    let imported = dst.style("card").unwrap();
+    assert_eq!(imported.props["bg_image_src"], "logo2");
+    assert_eq!(imported.props["text_font"], "ttf:inter2:20");
+    assert_eq!(imported.blocks["main:pressed"]["bg_image_src"], "logo2");
+    assert_eq!(imported.blocks["main:pressed"]["text_font"], "ttf:inter2:22");
 
     let _ = std::fs::remove_dir_all(&src_dir);
     let _ = std::fs::remove_dir_all(&dst_dir);

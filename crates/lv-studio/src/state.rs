@@ -142,6 +142,13 @@ pub struct UiState {
     pub sim_active: bool,
     pub style_part: String,
     pub style_states: Vec<String>,
+    /// Widget whose Style tab selector (`style_part`/`style_states`) is active; reset when it changes.
+    pub style_widget: Option<Id>,
+    /// Selector of the shared style editor's current block.
+    pub shared_style_part: String,
+    pub shared_style_states: Vec<String>,
+    /// Shared style whose selector is active in `shared_style_part`/`shared_style_states`; reset when it changes.
+    pub shared_style_name: Option<String>,
     pub inspect_style: Option<String>,
     pub collapsed: HashSet<Id>,
     /// Variables whose Home Assistant link editor is collapsed (session only; new ones start expanded).
@@ -202,6 +209,10 @@ impl Default for UiState {
             sim_active: false,
             style_part: "main".into(),
             style_states: vec![],
+            style_widget: None,
+            shared_style_part: "main".into(),
+            shared_style_states: vec![],
+            shared_style_name: None,
             inspect_style: None,
             collapsed: HashSet::new(),
             variables_collapsed: HashSet::new(),

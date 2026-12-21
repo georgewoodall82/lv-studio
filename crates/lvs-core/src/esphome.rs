@@ -400,6 +400,39 @@ impl<'a> Gen<'a> {
         }
     }
 
+    fn inline_shared_style(&mut self, n: usize, style: &str, sel: &str, in_list: bool) {
+        // `style` is the generated style identifier (`button_pressed`); warn with the user's style name.
+        let source = self.prog.style_sources.get(style).cloned().unwrap_or_else(|| style.to_string());
+        let (mut part, states) = Self::selector(sel);
+        if states.len() > 1 {
+            self.warn(format!(
+                "shared style `{source}` on `{}` is set for several states at once, ESPHome takes one state per block: only `{}` is kept",
+                self.nodes[n].name, states[0]
+            ));
+        }
+        let state = states.first().cloned().unwrap_or_else(|| "default".into());
+        if in_list {
+            part = if part == "selected" { "selected".into() } else { "main".into() };
+        }
+        let target_part = if in_list { format!("dropdown_list:{part}") } else { part };
+        let Some(calls) = self.prog.styles.iter().find(|s| s.name == style).map(|s| s.calls.clone()) else {
+            return;
+        };
+        for c in calls {
+            let Some(key) = c.func.strip_prefix("lv_style_set_") else { continue };
+            if !STYLE_KEYS.contains(&key) {
+                self.warn(format!(
+                    "the style property `{key}` of the shared style `{source}` is not supported by ESPHome (set on `{}`), it is skipped",
+                    self.nodes[n].name
+                ));
+                continue;
+            }
+            let Some(v) = c.args.get(1) else { continue };
+            let Some(y) = self.style_val(key, v) else { continue };
+            self.style(n, &target_part, &state, key, y);
+        }
+    }
+
     fn selector(sel: &str) -> (String, Vec<String>) {
         let mut part = "main".to_string();
         let mut states = vec![];
@@ -647,7 +680,7 @@ impl<'a> Gen<'a> {
             "lv_obj_add_style" => {
                 let (Some(Arg::Style(st)), Some(Arg::Const(sel))) = (a.get(1), a.get(2)) else { return };
                 let (part, states) = Self::selector(sel);
-                if part == "main" && states.is_empty() {
+                if part == "main" && states.is_empty() && !in_list {
                     let id = format!("{}_style_{}", self.prog.prefix, st);
                     let entry = self.nodes[n].cfg.iter_mut().find(|(k, _)| k == "styles");
                     match entry {
@@ -655,7 +688,7 @@ impl<'a> Gen<'a> {
                         _ => self.nodes[n].cfg.push(("styles".into(), Y::L(vec![Y::P(id)]))),
                     }
                 } else {
-                    self.warn(format!("the shared style `{st}` is applied to the `{part}` part / a state of `{}`: ESPHome only applies shared styles to the main part, it is skipped there", self.nodes[n].name));
+                    self.inline_shared_style(n, st, sel, in_list);
                 }
             }
             "lv_obj_add_event_cb" => {} // handled when the handlers are translated
@@ -1845,6 +1878,10 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     // ---- shared styles ----------------------------------------------------------------------
     let mut style_defs: Vec<Y> = vec![];
     for st in &prog.styles {
+        // Extra shared-style selector blocks are inlined on the widgets that use them, not style definitions.
+        if p.style(&st.name).is_none() {
+            continue;
+        }
         let mut entries: Vec<(String, Y)> = vec![("id".into(), Y::P(st.var.clone()))];
         for c in &st.calls {
             let Some(key) = c.func.strip_prefix("lv_style_set_") else { continue };

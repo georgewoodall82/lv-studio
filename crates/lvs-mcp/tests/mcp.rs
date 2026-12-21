@@ -471,3 +471,118 @@ fn component_bundles_export_import_and_undo() {
     assert!(err && text.contains("not both"), "{text}");
     std::fs::remove_dir_all(&dir).ok();
 }
+
+#[test]
+fn shared_style_blocks_via_mcp() {
+    let s = server();
+    let (err, text) = call(&s, "add_widget", json!({"kind": "button", "name": "go"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_style", json!({"name": "button", "properties": {"bg_color": "#333333"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "update_style", json!({"name": "button", "selector": "main:pressed", "properties": {"bg_color": "#111111"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "update_style", json!({"name": "button", "selector": "main:checked", "properties": {"bg_color": "#111111", "text_color": "#f6ff00"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "update_style", json!({"name": "button", "selector": "nope:checked", "properties": {"bg_color": "#eeeeee"}}));
+    assert!(err && text.contains("unknown part"), "{text}");
+
+    let (err, text) = call(&s, "create_style", json!({"name": "bad", "selector": "nope:checked", "properties": {"bg_color": "#eeeeee"}}));
+    assert!(err && text.contains("unknown part"), "{text}");
+    assert!(s.session.lock().unwrap().project.style("bad").is_none(), "invalid create_style must not add a style");
+
+    let (err, text) = call(&s, "create_style", json!({"name": "keys", "selector": "items:checked", "properties": {"bg_color": "#222222"}}));
+    assert!(!err, "{text}");
+    let created: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(created["selector"], "items:checked");
+    assert!(created["properties"].as_object().unwrap().is_empty(), "create_style returns the base properties: {text}");
+    assert_eq!(created["blocks"]["items:checked"]["bg_color"], "#222222");
+    {
+        let sess = s.session.lock().unwrap();
+        let b = sess.project.style("button").unwrap();
+        assert_eq!(b.props["bg_color"], "#333333");
+        assert_eq!(b.blocks["main:pressed"]["bg_color"], "#111111");
+        assert_eq!(b.blocks["main:checked"]["text_color"], "#F6FF00");
+        let k = sess.project.style("keys").unwrap();
+        assert!(k.props.is_empty());
+        assert_eq!(k.blocks["items:checked"]["bg_color"], "#222222");
+    }
+
+    let (err, text) = call(&s, "get_project", json!({}));
+    assert!(!err, "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    let styles = v["styles"].as_array().unwrap();
+    let b = styles.iter().find(|s| s["name"] == "button").unwrap();
+    assert_eq!(b["properties"]["bg_color"], "#333333");
+    assert_eq!(b["blocks"]["main:pressed"]["bg_color"], "#111111");
+    let k = styles.iter().find(|s| s["name"] == "keys").unwrap();
+    assert_eq!(k["blocks"]["items:checked"]["bg_color"], "#222222");
+
+    let (err, text) = call(&s, "apply_style", json!({"widget": "go", "style": "button", "selector": "main:pressed"}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let w = sess.project.find_by_name("go").unwrap();
+        assert_eq!(w.style_refs.last().unwrap().style, "button");
+        assert_eq!(w.style_refs.last().unwrap().selector, "main:pressed");
+    }
+
+    // null removes a property and an emptied non-main block disappears
+    let (err, text) = call(&s, "update_style", json!({"name": "button", "selector": "main:pressed", "properties": {"bg_color": null}}));
+    assert!(!err, "{text}");
+    let updated: Value = serde_json::from_str(&text).unwrap();
+    assert!(updated["blocks"].get("main:pressed").is_none(), "{text}");
+    assert!(s.session.lock().unwrap().project.style("button").unwrap().blocks.get("main:pressed").is_none());
+
+    // rename keeps blocks and references; the response still reports the selector and selected block
+    let (err, text) = call(&s, "update_style", json!({"name": "button", "rename": "Panel"}));
+    assert!(!err, "{text}");
+    let renamed: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(renamed["name"], "panel");
+    assert_eq!(renamed["selector"], "main");
+    assert_eq!(renamed["properties"]["bg_color"], "#333333", "{text}");
+    assert_eq!(renamed["blocks"]["main:checked"]["bg_color"], "#111111", "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let panel = sess.project.style("panel").unwrap();
+        assert_eq!(panel.blocks["main:checked"]["bg_color"], "#111111");
+        assert_eq!(sess.project.find_by_name("go").unwrap().style_refs.last().unwrap().style, "panel");
+    }
+
+    // properties + rename reports the edited block, not the base block
+    let (err, text) = call(
+        &s,
+        "update_style",
+        json!({"name": "panel", "selector": "main:checked", "properties": {"radius": 9}, "rename": "Chip"}),
+    );
+    assert!(!err, "{text}");
+    let updated: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(updated["name"], "chip");
+    assert_eq!(updated["selector"], "main:checked");
+    assert_eq!(updated["properties"]["bg_color"], "#111111", "{text}");
+    assert_eq!(updated["properties"]["radius"], 9, "{text}");
+    assert_eq!(updated["blocks"]["main:checked"]["radius"], 9, "{text}");
+    assert_eq!(s.session.lock().unwrap().project.find_by_name("go").unwrap().style_refs.last().unwrap().style, "chip");
+
+    // rename only with a non-main selector returns that selected block too
+    let (err, text) = call(&s, "update_style", json!({"name": "chip", "selector": "main:checked", "rename": "Panel"}));
+    assert!(!err, "{text}");
+    let renamed: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(renamed["name"], "panel");
+    assert_eq!(renamed["selector"], "main:checked");
+    assert_eq!(renamed["properties"]["radius"], 9, "{text}");
+    assert_eq!(renamed["blocks"]["main:checked"]["bg_color"], "#111111", "{text}");
+}
+
+#[test]
+fn style_tool_schemas_expose_optional_selector() {
+    let s = server();
+    let tools = s.handle(json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})).unwrap();
+    let list = tools["result"]["tools"].as_array().unwrap();
+    for name in ["create_style", "update_style"] {
+        let t = list.iter().find(|t| t["name"] == name).unwrap();
+        let props = t["inputSchema"]["properties"].as_object().unwrap();
+        assert_eq!(props["selector"]["type"], "string", "{name}: {:?}", props["selector"]);
+        let required = t["inputSchema"]["required"].as_array().unwrap();
+        assert!(!required.iter().any(|r| r == "selector"), "{name}: selector must be optional");
+    }
+}

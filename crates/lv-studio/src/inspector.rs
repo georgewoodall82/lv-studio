@@ -1,5 +1,7 @@
 //! The right-hand property inspector.
 
+use std::collections::BTreeMap;
+
 use eframe::egui::{self, Align, Align2, FontFamily, FontId, Layout, Sense, Stroke, Ui, Vec2};
 use serde_json::{json, Value};
 
@@ -673,54 +675,148 @@ fn json_prop_editor(ui: &mut Ui, kind: &str, pd: &registry::PropDef, val: &mut V
 // Style tab
 // ---------------------------------------------------------------------------------------------
 
+fn selector_counts(styles: &BTreeMap<String, Props>) -> BTreeMap<String, usize> {
+    styles.iter().map(|(k, v)| (k.clone(), v.len())).collect()
+}
+
+fn part_prop_count(counts: &BTreeMap<String, usize>, part: &str) -> usize {
+    counts.iter().filter(|(sel, _)| ops::parse_selector(sel).0 == part).map(|(_, n)| *n).sum()
+}
+
+fn style_selector_chips(
+    ui: &mut Ui,
+    parts: &[&str],
+    part: &mut String,
+    states: &mut Vec<String>,
+    counts: &BTreeMap<String, usize>,
+    state_label: &str,
+) {
+    ui.label(theme::muted(ui, "Part").size(11.0));
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+        for p in parts {
+            let label = registry::PARTS.iter().find(|(k, _)| k == p).map(|(_, l)| *l).unwrap_or(p);
+            let n = part_prop_count(counts, p);
+            if theme::chip_mark(ui, label, part == p, n).clicked() {
+                *part = p.to_string();
+            }
+        }
+    });
+    ui.add_space(2.0);
+    ui.add(egui::Label::new(theme::muted(ui, state_label).size(11.0)).wrap());
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
+        let default_sel = part.clone();
+        let n = counts.get(&default_sel).copied().unwrap_or(0);
+        if theme::chip_mark(ui, "default", states.is_empty(), n).clicked() {
+            states.clear();
+        }
+        if let Some(def) = registry::enum_def("state") {
+            for &(s, label) in def.items {
+                if s == "default" {
+                    continue;
+                }
+                let on = states.iter().any(|x| x == s);
+                let sel = ops::make_selector(part, &[s.to_string()]);
+                let n = counts.get(&sel).copied().unwrap_or(0);
+                if theme::chip_mark(ui, label, on, n).clicked() {
+                    if on {
+                        states.retain(|x| x != s);
+                    } else {
+                        states.push(s.to_string());
+                    }
+                }
+            }
+        }
+    });
+}
+
+/// Compact block rows: click selects a selector, the X requests its removal.
+fn style_block_rows(ui: &mut Ui, blocks: &[(String, usize)], current: &str, empty_label: &str) -> (Option<String>, Option<String>) {
+    if blocks.is_empty() {
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            ui.add_space(10.0);
+            ui.label(theme::faint(ui, empty_label).size(11.0));
+        });
+        return (None, None);
+    }
+    let p = pal(ui);
+    let mut select = None;
+    let mut remove = None;
+    ui.vertical(|ui| {
+        for (sel, count) in blocks {
+            ui.horizontal(|ui| {
+                ui.add_space(10.0);
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let selected = sel == current;
+                let label = format!("{}  ·  {} prop{}", sel, count, if *count == 1 { "" } else { "s" });
+                let text = if selected { theme::medium(label).size(11.5) } else { theme::muted(ui, label).size(11.5) };
+                if ui.add(egui::Label::new(text).sense(Sense::click())).clicked() {
+                    select = Some(sel.clone());
+                }
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::tiny_icon(ui, icons::X, "Remove this block", p.text_faint).clicked() {
+                        remove = Some(sel.clone());
+                    }
+                });
+            });
+        }
+    });
+    (select, remove)
+}
+
 fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     let Some(mut w) = cx.s.project.find(id).cloned() else { return };
     let orig = w.clone();
+    if cx.ui.style_widget != Some(id) {
+        cx.ui.style_widget = Some(id);
+        cx.ui.style_part = "main".into();
+        cx.ui.style_states.clear();
+    }
     let def = registry::widget_def(&w.kind);
     let parts: Vec<&str> = def.map(|d| d.parts.to_vec()).unwrap_or_else(|| vec!["main"]);
     if !parts.contains(&cx.ui.style_part.as_str()) {
         cx.ui.style_part = "main".into();
     }
     let p = pal(ui);
+    let counts = selector_counts(&w.styles);
 
     // selector -------------------------------------------------------------------------------
     egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 6, bottom: 2 }).show(ui, |ui| {
-        ui.label(theme::muted(ui, "Part").size(11.0));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-            for part in &parts {
-                let label = registry::PARTS.iter().find(|(k, _)| k == part).map(|(_, l)| *l).unwrap_or(part);
-                if theme::chip(ui, label, cx.ui.style_part == *part).clicked() {
-                    cx.ui.style_part = part.to_string();
-                }
-            }
-        });
-        ui.add_space(2.0);
-        ui.label(theme::muted(ui, "State").size(11.0));
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
-            if theme::chip(ui, "default", cx.ui.style_states.is_empty()).clicked() {
-                cx.ui.style_states.clear();
-            }
-            if let Some(def) = registry::enum_def("state") {
-                for &(s, label) in def.items {
-                    if s == "default" {
-                        continue;
-                    }
-                    let on = cx.ui.style_states.iter().any(|x| x == s);
-                    if theme::chip(ui, label, on).clicked() {
-                        if on {
-                            cx.ui.style_states.retain(|x| x != s);
-                        } else {
-                            cx.ui.style_states.push(s.to_string());
-                        }
-                    }
-                }
-            }
-        });
+        style_selector_chips(
+            ui,
+            &parts,
+            &mut cx.ui.style_part,
+            &mut cx.ui.style_states,
+            &counts,
+            "State (combine with +; default is the base look)",
+        );
     });
-    let selector = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
+    let mut selector = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
     ui.add_space(2.0);
+
+    // existing local blocks --------------------------------------------------------------------
+    if !w.styles.is_empty() {
+        let mut keys: Vec<String> = w.styles.keys().cloned().collect();
+        keys.sort_by_key(|s| (s.contains(':'), s.clone()));
+        let blocks: Vec<(String, usize)> = keys.iter().map(|k| (k.clone(), w.styles[k].len())).collect();
+        let mut remove_local = None;
+        egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 2, bottom: 2 }).show(ui, |ui| {
+            ui.label(theme::muted(ui, "Local blocks").size(11.0));
+            let (select, remove) = style_block_rows(ui, &blocks, &selector, "");
+            if let Some(sel) = select {
+                let (part, states) = ops::parse_selector(&sel);
+                cx.ui.style_part = part;
+                cx.ui.style_states = states;
+                selector = sel;
+            }
+            remove_local = remove;
+        });
+        if let Some(sel) = remove_local {
+            w.styles.remove(&sel);
+        }
+    }
 
     // shared styles ---------------------------------------------------------------------------
     let mut add_ref = false;
@@ -733,11 +829,9 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         let name = format!("style{}", cx.s.project.styles.len() + 1);
         if let Ok(sid) = ops::add_style(&mut cx.s.project, &name) {
             let local = w.styles.get(&selector).cloned().unwrap_or_default();
-            if let Some(s) = cx.s.project.styles.iter_mut().find(|s| s.id == sid) {
-                s.props = local;
-            }
+            let _ = ops::update_style_block(&mut cx.s.project, sid, &selector, local);
             w.styles.remove(&selector);
-            w.style_refs.push(StyleRef { style: name.clone(), selector: selector.clone() });
+            w.style_refs.push(StyleRef { style: name.clone(), selector: "main".into() });
             cx.ui.toast_style(&name);
         }
     }
@@ -797,12 +891,30 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             });
         }
     });
+    if props.is_empty() {
+        let hint = if selector == "main" {
+            "No local properties for `main` yet — this is the base look; click a property to add it.".to_string()
+        } else {
+            format!("No local properties for `{selector}` yet — click a property to add it.")
+        };
+        fields::hint(ui, theme::muted(ui, hint).size(11.0));
+    }
     // shared styles applied to this very selector: their values are what the local ones override
     let inherited: Vec<(String, Props)> = w
         .style_refs
         .iter()
-        .filter(|r| r.selector == selector)
-        .filter_map(|r| cx.s.project.style(&r.style).map(|s| (r.style.clone(), s.props.clone())))
+        .flat_map(|r| {
+            cx.s.project
+                .style(&r.style)
+                .map(|sd| {
+                    sd.resolved_blocks(&r.selector)
+                        .into_iter()
+                        .filter(|b| b.selector == selector)
+                        .map(|b| (r.style.clone(), b.props.clone()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
         .collect();
     style_props_editor(ui, (id, selector.clone()), &mut props, refs, &w.kind, Some(&cx.ui.style_part.clone()), &inherited);
     if props != before {
@@ -830,6 +942,9 @@ impl ToastStyle for UiState {
 
 /// Which style groups make sense for a widget kind / part.
 fn group_relevant(group: &str, kind: &str, part: Option<&str>) -> bool {
+    if kind.is_empty() {
+        return true;
+    }
     match group {
         "Arc" => matches!(kind, "arc" | "spinner" | "scale" | "chart" | "led") || matches!(part, Some("indicator") | Some("knob")),
         "Line" => matches!(kind, "line" | "chart" | "scale" | "table" | "calendar" | "arc" | "spinner"),
@@ -909,15 +1024,24 @@ pub fn style_props_editor(ui: &mut Ui, salt: impl std::hash::Hash, props: &mut P
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 22.0, 22.0), Sense::click());
                     if resp.hovered() {
                         ui.painter().rect(rect, 3.0, p.bg_raised, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-                        ui.painter().text(rect.center(), Align2::CENTER_CENTER, "Set", FontId::proportional(11.5), p.text_dim);
-                    } else if let Some((sname, sval)) = shared {
+                    }
+                    if let Some((sname, sval)) = shared {
                         // not set locally, but a shared style provides it
                         let g = ui.painter().layout_no_wrap(format!("{}: {}", sname, value_hint(sval)), FontId::proportional(11.5), p.guide);
                         let pos = rect.left_center() + Vec2::new(6.0, -g.size().y / 2.0);
-                        ui.painter().with_clip_rect(rect).galley(pos, g, p.guide);
+                        let clip = egui::Rect::from_min_max(rect.min, egui::pos2((rect.right() - 38.0).max(rect.left()), rect.bottom()));
+                        ui.painter().with_clip_rect(clip).galley(pos, g, p.guide);
                     } else {
                         ui.painter().text(rect.left_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, "—", FontId::proportional(12.0), p.text_faint);
                     }
+                    let set_color = if resp.hovered() { p.text } else { p.text_faint };
+                    ui.painter().text(
+                        rect.right_center() - Vec2::new(6.0, 0.0),
+                        Align2::RIGHT_CENTER,
+                        "+ Set",
+                        FontId::proportional(11.0),
+                        set_color,
+                    );
                     if resp.clicked() {
                         props.insert(d.key.to_string(), d.default_value());
                     }
@@ -936,7 +1060,13 @@ fn normalize(d: &registry::StylePropDef, v: Value) -> Value {
 }
 
 fn shared_style_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
+    if cx.ui.shared_style_name.as_deref() != Some(name) {
+        cx.ui.shared_style_name = Some(name.to_string());
+        cx.ui.shared_style_part = "main".into();
+        cx.ui.shared_style_states.clear();
+    }
     let p = pal(ui);
+    let shared_selector = ops::make_selector(&cx.ui.shared_style_part, &cx.ui.shared_style_states);
     egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 6 }).show(ui, |ui| {
         ui.horizontal(|ui| {
             if theme::icon_button(ui, icons::ARROW_LEFT, "Back to the selection", false).clicked() {
@@ -973,21 +1103,99 @@ fn shared_style_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
             });
         });
         ui.label(theme::faint(ui, "Shared style · changes apply to every widget that uses it").size(11.0));
+        fields::hint(
+            ui,
+            theme::muted(ui, "A shared style can style several part/state blocks — default is the base, other states are applied with it wherever the style is used.").size(11.0),
+        );
         if !cx.s.selection.is_empty() {
-            if ui.button(format!("{}  Apply to selection", icons::PLUS)).clicked() {
-                crate::library::apply_style_to_selection(cx, name);
+            if ui
+                .button(format!("{}  Apply to selection", icons::PLUS))
+                .on_hover_text(format!("Apply `{name}` to the selected widget(s) with selector `{shared_selector}`"))
+                .clicked()
+            {
+                crate::library::apply_style_to_selection(cx, name, &shared_selector);
             }
         }
     });
     let Some(idx) = cx.s.project.styles.iter().position(|s| s.name == name) else { return };
-    let mut props = cx.s.project.styles[idx].props.clone();
+    let orig = cx.s.project.styles[idx].clone();
+    let mut style = orig.clone();
+    let all_parts: Vec<&str> = registry::PARTS.iter().map(|(k, _)| *k).collect();
+    let mut remove_block = None;
+    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 2 }).show(ui, |ui| {
+        let counts: BTreeMap<String, usize> = style.block_selectors().into_iter().filter_map(|sel| style.block(&sel).map(|p| (sel, p.len()))).collect();
+        style_selector_chips(
+            ui,
+            &all_parts,
+            &mut cx.ui.shared_style_part,
+            &mut cx.ui.shared_style_states,
+            &counts,
+            "State (combine with +; default is the base block)",
+        );
+        ui.add_space(2.0);
+        ui.label(theme::muted(ui, "Blocks").size(11.0));
+        let blocks: Vec<(String, usize)> = style
+            .block_selectors()
+            .into_iter()
+            .map(|sel| {
+                let n = style.block(&sel).map(|p| p.len()).unwrap_or(0);
+                (sel, n)
+            })
+            .collect();
+        let (select, remove) = style_block_rows(ui, &blocks, &shared_selector, "No blocks yet");
+        if let Some(sel) = select {
+            let (part, states) = ops::parse_selector(&sel);
+            cx.ui.shared_style_part = part;
+            cx.ui.shared_style_states = states;
+        }
+        remove_block = remove;
+    });
+    let shared_selector = ops::make_selector(&cx.ui.shared_style_part, &cx.ui.shared_style_states);
+    if let Some(sel) = remove_block {
+        style.set_block(&sel, Props::new());
+    }
+    let mut props = style.block(&shared_selector).cloned().unwrap_or_default();
     let before = props.clone();
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("shared-style-scroll").show(ui, |ui| {
-        style_props_editor(ui, ("shared", name.to_string()), &mut props, refs, "container", None, &[]);
+        ui.horizontal(|ui| {
+            ui.add_space(10.0);
+            ui.label(theme::semibold(format!("Block · {}", shared_selector)).size(11.5));
+            if !props.is_empty() {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if ui.small_button("Reset").on_hover_text("Remove all properties in this block").clicked() {
+                        props.clear();
+                    }
+                    ui.add_space(8.0);
+                });
+            }
+        });
+        if props.is_empty() {
+            let hint = if shared_selector == "main" {
+                "No properties in the base block yet — click a property to add it.".to_string()
+            } else {
+                format!("No properties in `{shared_selector}` yet — click a property to add it.")
+            };
+            fields::hint(ui, theme::muted(ui, hint).size(11.0));
+        }
+        style_props_editor(ui, ("shared", name.to_string(), shared_selector.clone()), &mut props, refs, "", None, &[]);
         ui.add_space(40.0);
     });
     if props != before {
-        cx.s.project.styles[idx].props = props;
+        style.set_block(&shared_selector, props);
+    }
+    if style != orig {
+        if style.props != orig.props {
+            let _ = ops::update_style_block(&mut cx.s.project, style.id, "main", style.props.clone());
+        }
+        let mut sels: std::collections::BTreeSet<String> = orig.blocks.keys().cloned().collect();
+        sels.extend(style.blocks.keys().cloned());
+        for sel in sels {
+            let new = style.blocks.get(&sel).cloned().unwrap_or_default();
+            let old = orig.blocks.get(&sel).cloned().unwrap_or_default();
+            if new != old {
+                let _ = ops::update_style_block(&mut cx.s.project, style.id, &sel, new);
+            }
+        }
     }
 }
 

@@ -98,6 +98,8 @@ pub struct TransferStyle {
     pub name: String,
     #[serde(default)]
     pub props: Props,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub blocks: BTreeMap<String, Props>,
 }
 
 /// A variable without its file-local id.
@@ -260,8 +262,11 @@ pub fn export_theme_in(project: &Project, project_dir: Option<&Path>, include_st
     let styles: Vec<TransferStyle> = if include_styles {
         for sd in &project.styles {
             collect_style_assets(&sd.props, project, &mut asset_names)?;
+            for props in sd.blocks.values() {
+                collect_style_assets(props, project, &mut asset_names)?;
+            }
         }
-        project.styles.iter().map(|s| TransferStyle { name: s.name.clone(), props: s.props.clone() }).collect()
+        project.styles.iter().map(|s| TransferStyle { name: s.name.clone(), props: s.props.clone(), blocks: s.blocks.clone() }).collect()
     } else {
         vec![]
     };
@@ -343,7 +348,7 @@ pub fn export_component_in(project: &Project, project_dir: Option<&Path>, compon
     let mut styles = vec![];
     for name in style_names {
         let sd = project.style(&name).ok_or_else(|| format!("component `{component_name}` uses missing style `{name}`"))?;
-        styles.push(TransferStyle { name: sd.name.clone(), props: sd.props.clone() });
+        styles.push(TransferStyle { name: sd.name.clone(), props: sd.props.clone(), blocks: sd.blocks.clone() });
     }
     let mut variables = vec![];
     for name in var_names {
@@ -361,6 +366,9 @@ pub fn export_component_in(project: &Project, project_dir: Option<&Path>, compon
     collect_widget_assets(&comp.root, project, &mut asset_names)?;
     for st in &styles {
         collect_style_assets(&st.props, project, &mut asset_names)?;
+        for props in st.blocks.values() {
+            collect_style_assets(props, project, &mut asset_names)?;
+        }
     }
     let mut assets_out = vec![];
     for name in asset_names {
@@ -775,8 +783,39 @@ fn plan_styles(project: &Project, styles_in: &[TransferStyle], asset_map: &BTree
         }
         let mut props = st.props.clone();
         ops::rewrite_style_asset_refs(&mut props, asset_map);
+        let mut blocks: BTreeMap<String, Props> = BTreeMap::new();
+        let mut block_keys: Vec<&String> = st.blocks.keys().collect();
+        // Merge exact canonical selectors before aliases so an alias cannot override the canonical key.
+        block_keys.sort_by(|a, b| {
+            let a_exact = ops::validate_selector(a).map(|c| c == **a).unwrap_or(false);
+            let b_exact = ops::validate_selector(b).map(|c| c == **b).unwrap_or(false);
+            b_exact.cmp(&a_exact).then_with(|| a.cmp(b))
+        });
+        for sel in block_keys {
+            let block = &st.blocks[sel];
+            let canonical = ops::validate_selector(sel).map_err(|e| format!("style `{}` has invalid selector `{sel}`: {e}", st.name))?;
+            if canonical == "main" {
+                return Err(format!(
+                    "style `{}` has selector `{sel}` in `blocks` that canonicalises to `main`; put the main block in `props`",
+                    st.name
+                ));
+            }
+            for k in block.keys() {
+                if registry::style_prop(k).is_none() {
+                    return Err(format!("style `{}` block `{sel}` has unknown style property `{k}`", st.name));
+                }
+            }
+            let mut block = block.clone();
+            ops::rewrite_style_asset_refs(&mut block, asset_map);
+            if !block.is_empty() {
+                let entry = blocks.entry(canonical).or_default();
+                for (k, v) in block {
+                    entry.entry(k).or_insert(v);
+                }
+            }
+        }
         if let Some(existing) = project.style(&base) {
-            if existing.props == props {
+            if existing.props == props && existing.blocks == blocks {
                 plan.map.insert(st.name.clone(), base.clone());
                 plan.reused += 1;
                 if st.name != base {
@@ -788,7 +827,7 @@ fn plan_styles(project: &Project, styles_in: &[TransferStyle], asset_map: &BTree
                 plan.map.insert(st.name.clone(), new_name.clone());
                 plan.renamed.push(OldNew { old: st.name.clone(), new: new_name.clone() });
                 let id = alloc_id(next_id);
-                plan.new_styles.push(StyleDef { id, name: new_name, props });
+                plan.new_styles.push(StyleDef { id, name: new_name, props, blocks });
             }
         } else {
             let final_name = if used.contains(&base) {
@@ -802,7 +841,7 @@ fn plan_styles(project: &Project, styles_in: &[TransferStyle], asset_map: &BTree
                 plan.renamed.push(OldNew { old: st.name.clone(), new: final_name.clone() });
             }
             let id = alloc_id(next_id);
-            plan.new_styles.push(StyleDef { id, name: final_name, props });
+            plan.new_styles.push(StyleDef { id, name: final_name, props, blocks });
         }
     }
     Ok(plan)
@@ -1310,6 +1349,9 @@ pub fn import_component(project: &mut Project, bundle: &ComponentBundle, base_di
         };
         for sd in &style_plan.new_styles {
             ctx.check_style_asset_refs(&format!("style `{}`", sd.name), &sd.props);
+            for (sel, props) in &sd.blocks {
+                ctx.check_style_asset_refs(&format!("style `{}` block `{sel}`", sd.name), props);
+            }
         }
         for anim in &anim_plan.new_anims {
             for st in &anim.steps {

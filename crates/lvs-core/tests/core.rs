@@ -1207,6 +1207,12 @@ fn rename_style_and_asset_update_references() {
     icon_style.insert("text_font".into(), json!("ttf:brand:24"));
     let style_el = p.styles.iter_mut().find(|s| s.name == "icon_style").unwrap();
     style_el.props = icon_style;
+    ops::add_style(&mut p, "block_style").unwrap();
+    let block_style = p.styles.iter_mut().find(|s| s.name == "block_style").unwrap();
+    block_style.blocks.insert(
+        "items:checked".into(),
+        serde_json::from_value(json!({ "bg_image_src": "logo", "text_font": "ttf:brand:20" })).unwrap(),
+    );
 
     assert_eq!(ops::rename_asset(&mut p, "logo", "mark").unwrap(), "mark");
     assert!(p.asset("logo").is_none());
@@ -1216,9 +1222,137 @@ fn rename_style_and_asset_update_references() {
     assert!(p.asset("brand").is_none());
     assert_eq!(p.find(lbl).unwrap().styles["main"]["text_font"], "ttf:brand2:20");
     assert_eq!(p.style("icon_style").unwrap().props["text_font"], "ttf:brand2:24");
+    let block = &p.style("block_style").unwrap().blocks["items:checked"];
+    assert_eq!(block["bg_image_src"], "mark");
+    assert_eq!(block["text_font"], "ttf:brand2:20");
     assert_eq!(ops::rename_asset(&mut p, "brand2", "brand2").unwrap(), "brand2");
     assert!(ops::rename_asset(&mut p, "mark", "not valid").is_err());
     assert!(ops::rename_asset(&mut p, "mark", "brand2").is_err());
     assert!(ops::rename_asset(&mut p, "missing", "x").is_err());
     assert!(p.asset("mark").is_some());
+}
+
+#[test]
+fn shared_style_blocks_model_backcompat_and_ops() {
+    let mut p = templates::blank("t", 320, 240);
+    let sid = ops::add_style(&mut p, "button").unwrap();
+    let main: Props = serde_json::from_value(json!({ "bg_color": "#333333" })).unwrap();
+    ops::update_style_block(&mut p, sid, "main", main.clone()).unwrap();
+    let pressed: Props = serde_json::from_value(json!({ "bg_color": "#111111" })).unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed", pressed.clone()).unwrap();
+    let items: Props = serde_json::from_value(json!({ "bg_color": "#222222" })).unwrap();
+    ops::update_style_block(&mut p, sid, "items:checked", items.clone()).unwrap();
+    assert!(ops::update_style_block(&mut p, sid, "main:nope", pressed.clone()).is_err());
+    assert!(ops::update_style_block(&mut p, sid, "main", serde_json::from_value(json!({ "bogus": 1 })).unwrap()).is_err());
+
+    let sd = p.style("button").unwrap();
+    assert_eq!(sd.block("main"), Some(&main));
+    assert_eq!(sd.block("main:pressed"), Some(&pressed));
+    assert_eq!(sd.block("items:checked"), Some(&items));
+    assert_eq!(sd.block_selectors(), vec!["main".to_string(), "items:checked".to_string(), "main:pressed".to_string()]);
+
+    // JSON roundtrip keeps blocks; legacy JSON without blocks loads unchanged and stays without a `blocks` key.
+    let text = p.to_json();
+    assert!(text.contains("\"blocks\""));
+    let q = Project::from_json(&text).unwrap();
+    assert_eq!(q, p);
+    let mut legacy = templates::blank("old", 320, 240);
+    ops::add_style(&mut legacy, "card").unwrap();
+    let ltext = legacy.to_json();
+    assert!(!ltext.contains("\"blocks\""));
+    let lq = Project::from_json(&ltext).unwrap();
+    assert_eq!(lq, legacy);
+    assert!(lq.style("card").unwrap().blocks.is_empty());
+
+    // blocks["main"] in a hand-written file folds into props
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["styles"][0]["blocks"]["main"] = json!({ "radius": 12 });
+    let folded = Project::from_json(&v.to_string()).unwrap();
+    let sd = folded.style("button").unwrap();
+    assert_eq!(sd.props["bg_color"], "#333333");
+    assert_eq!(sd.props["radius"], 12);
+    assert!(!sd.blocks.contains_key("main"));
+
+    // selector aliases canonicalise: `main:default` / `main ` fold into props (existing props win),
+    // `main:default+pressed` merges into the canonical block (canonical key wins)
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["styles"][0]["blocks"]["main:default"] = json!({ "radius": 12, "bg_color": "#999999" });
+    v["styles"][0]["blocks"]["main "] = json!({ "text_color": "#abcdef" });
+    v["styles"][0]["blocks"]["main:default+pressed"] = json!({ "bg_color": "#aaaaaa", "radius": 4 });
+    let folded = Project::from_json(&v.to_string()).unwrap();
+    let sd = folded.style("button").unwrap();
+    assert_eq!(sd.props["bg_color"], "#333333", "props win over folded main aliases");
+    assert_eq!(sd.props["radius"], 12);
+    assert_eq!(sd.props["text_color"], "#abcdef");
+    assert!(!sd.blocks.contains_key("main") && !sd.blocks.contains_key("main:default") && !sd.blocks.contains_key("main "));
+    assert_eq!(sd.blocks["main:pressed"]["bg_color"], "#111111", "canonical key wins over its alias");
+    assert_eq!(sd.blocks["main:pressed"]["radius"], 4);
+
+    // invalid selector keys survive deserialization untouched for validate() to report
+    let mut v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    v["styles"][0]["blocks"]["nope:checked"] = json!({ "bg_color": "#000000" });
+    let loaded = Project::from_json(&v.to_string()).unwrap();
+    assert!(loaded.style("button").unwrap().blocks.contains_key("nope:checked"));
+
+    // clearing the last property removes a non-main block
+    ops::update_style_block(&mut p, sid, "items:checked", Props::new()).unwrap();
+    assert!(!p.style("button").unwrap().blocks.contains_key("items:checked"));
+
+    // rename and duplicate preserve blocks
+    let renamed = ops::rename_style(&mut p, "button", "Panel!").unwrap();
+    assert_eq!(renamed, "panel");
+    assert_eq!(p.style("panel").unwrap().blocks["main:pressed"]["bg_color"], "#111111");
+    let copy = ops::duplicate_style(&mut p, "panel", "panel_copy").unwrap();
+    let cp = p.styles.iter().find(|s| s.id == copy).unwrap();
+    assert_eq!(cp.props["bg_color"], "#333333");
+    assert_eq!(cp.blocks["main:pressed"]["bg_color"], "#111111");
+    assert!(!cp.blocks.contains_key("items:checked"));
+
+    // validate rejects invalid, main and non-canonical block selectors and checks block properties
+    let mut bad = templates::blank("bad", 320, 240);
+    let bid = ops::add_style(&mut bad, "x").unwrap();
+    let sd = bad.styles.iter_mut().find(|s| s.id == bid).unwrap();
+    sd.blocks.insert("nope:checked".into(), pressed.clone());
+    sd.blocks.insert("main".into(), pressed.clone());
+    sd.blocks.insert("main:default".into(), pressed);
+    sd.blocks.insert(
+        "main:checked".into(),
+        serde_json::from_value(json!({ "bogus_prop": 1, "bg_image_src": "missing_img", "text_font": "ttf:missing_font:12" })).unwrap(),
+    );
+    let issues = lvs_core::validate::validate(&bad);
+    let has = |level, needle: &str| issues.iter().any(|i| i.level == level && i.message.contains(needle));
+    assert!(has(lvs_core::validate::Level::Error, "invalid selector `nope:checked`"), "{issues:?}");
+    assert!(has(lvs_core::validate::Level::Error, "main block belongs in `props`"), "{issues:?}");
+    assert!(has(lvs_core::validate::Level::Error, "selector `main:default` is not canonical"), "{issues:?}");
+    assert!(has(lvs_core::validate::Level::Error, "unknown style property `bogus_prop`"), "{issues:?}");
+    assert!(has(lvs_core::validate::Level::Error, "font asset `missing_font` does not exist"), "{issues:?}");
+    assert!(has(lvs_core::validate::Level::Warning, "image `missing_img` is not an asset"), "{issues:?}");
+}
+
+#[test]
+fn shared_style_resolution_semantics() {
+    let mut sd = StyleDef { id: 1, name: "button".into(), props: serde_json::from_value(json!({ "bg_color": "#333333" })).unwrap(), ..Default::default() };
+    sd.set_block("main:pressed", serde_json::from_value(json!({ "bg_color": "#111111" })).unwrap());
+    sd.set_block("items:checked", serde_json::from_value(json!({ "bg_color": "#222222" })).unwrap());
+
+    let main = sd.resolved_blocks("main");
+    assert_eq!(main.iter().map(|b| (b.source.as_str(), b.selector.as_str())).collect::<Vec<_>>(), vec![("main", "main"), ("items:checked", "items:checked"), ("main:pressed", "main:pressed")]);
+    let exact = sd.resolved_blocks("main:pressed");
+    assert_eq!(exact.iter().filter(|b| b.selector == "main:pressed").count(), 1);
+    assert_eq!(exact.iter().find(|b| b.selector == "main:pressed").unwrap().props["bg_color"], "#111111");
+    assert!(!exact.iter().any(|b| b.source == "main"));
+    let fallback = sd.resolved_blocks("indicator");
+    assert_eq!(fallback.iter().find(|b| b.selector == "indicator").unwrap().props["bg_color"], "#333333");
+
+    // legacy single-block style applies its props under the ref selector
+    let legacy = StyleDef { id: 2, name: "old".into(), props: sd.props.clone(), ..Default::default() };
+    let rb = legacy.resolved_blocks("main:pressed");
+    assert_eq!(rb.len(), 1);
+    assert_eq!((rb[0].selector.as_str(), rb[0].props["bg_color"].as_str()), ("main:pressed", Some("#333333")));
+
+    // empty props with blocks applies only the blocks
+    let mut only = StyleDef { id: 3, name: "only".into(), ..Default::default() };
+    only.set_block("main:checked", serde_json::from_value(json!({ "bg_color": "#111111" })).unwrap());
+    let main = only.resolved_blocks("main");
+    assert_eq!(main.iter().map(|b| b.selector.as_str()).collect::<Vec<_>>(), vec!["main:checked"]);
 }

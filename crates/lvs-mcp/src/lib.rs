@@ -243,7 +243,7 @@ impl McpServer {
                     "theme": p.theme,
                     "export": p.export,
                     "screens": screens,
-                    "styles": p.styles.iter().map(|x| json!({"name": x.name, "properties": x.props})).collect::<Vec<_>>(),
+                    "styles": p.styles.iter().map(|x| json!({"name": x.name, "properties": x.props, "blocks": x.blocks})).collect::<Vec<_>>(),
                     "variables": p.variables.iter().map(|v| json!({"name": v.name, "kind": v.kind, "value": v.value})).collect::<Vec<_>>(),
                     "assets": p.assets.iter().map(|a| json!({"name": a.name, "kind": a.kind, "path": a.path})).collect::<Vec<_>>(),
                     "components": p.components.iter().map(|c| json!({"name": c.name, "kind": c.root.kind})).collect::<Vec<_>>(),
