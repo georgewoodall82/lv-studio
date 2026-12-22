@@ -1,8 +1,6 @@
-## LV Studio 0.6.2
+## LV Studio 0.6.3
 
-- Project settings ▸ Hardware has a Board picker now, with all the catalog boards grouped by vendor (including the Sunton ESP32-4848S040) and a Custom display option. Board projects show their preset hardware straight away and the first edit saves a custom copy, with Reset to board preset to go back. There's also a Hardware entry in the Project menu now.
-- The ESPHome init sequence box takes multiple lines properly now. It was resetting the draft every frame so pressing Enter never stuck a new line.
-- Changing the display preset clears old custom hardware instead of leaving it attached, and board/custom hardware plus the init sequence stay put when you save and reopen a project.
-- ESPHome image exports use the new `image: - platform: file` format, so the deprecation warning is gone.
-- MCP has a `list_boards` tool and `set_display` takes `board` now.
-- Thanks to @ageurtse for the reports!
+- Buttons can call a Home Assistant action on press now, so scene buttons are easy: select the button, open Interactions, tick **Call Home Assistant action**, set Action to `scene.turn_on` and Entity ID to your scene (like `scene.movie_night`). It runs when the button is clicked while connected to Home Assistant and works alongside normal click events and Expose tap. Other actions like `script.turn_on` or `light.toggle` work too, and MCP takes `home_assistant_action` on `add_widget` / `update_widget`.
+- Fixed shared styles with pressed/checked blocks not properly applying to buttons. Applying a shared style now removes the widget's local style blocks that the shared style replaces, so editing the style's pressed/checked blocks actually changes the button. Creating a shared style from a widget moves all of its state blocks into the new style too, not just the base look.
+- If an older project still has local blocks shadowing a shared style, the Style tab shows an "Overrides shared style" warning with a **Use shared style** button to clean it up.
+- Thanks to @ageurtse for the reports and the test files!
