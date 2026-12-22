@@ -157,10 +157,11 @@ Add a widget (and optionally a whole subtree via `children`). Any patch field (x
 | `cell` | object | Child placement in a flex/grid parent: {grow, col, row, col_span, row_span, x_align, y_align} |
 | `locked` | boolean |  |
 | `note` | string |  |
+| `home_assistant_action` | object/null | ESPHome only: call this Home Assistant action on click, e.g. {"action": "scene.turn_on", "entity": "scene.movie_night"}; null removes it. |
 
 #### `update_widget`
 
-Change a widget: position/size/alignment, props, local styles, flags, states, layout, rename.
+Change a widget: position/size/alignment, props, local styles, flags, states, layout, rename, Home Assistant action.
 
 | argument | | description |
 |---|---|---|
@@ -180,6 +181,7 @@ Change a widget: position/size/alignment, props, local styles, flags, states, la
 | `cell` | object | Child placement in a flex/grid parent: {grow, col, row, col_span, row_span, x_align, y_align} |
 | `locked` | boolean |  |
 | `note` | string |  |
+| `home_assistant_action` | object/null | ESPHome only: call this Home Assistant action on click, e.g. {"action": "scene.turn_on", "entity": "scene.movie_night"}; null removes it. |
 
 #### `set_style`
 
@@ -257,7 +259,7 @@ Delete a shared style (removes it from widgets). (destructive)
 
 #### `apply_style`
 
-Apply a shared style to a widget part/state. A multi-block style applied with selector `"main"` applies its base block and all its extra selector blocks together; a non-main selector uses the matching block once or falls back to the base block.
+Apply a shared style to a widget part/state. A multi-block style applied with selector `"main"` applies its base block and all its extra selector blocks together; a non-main selector uses the matching block once or falls back to the base block. Removes widget-local style entries for the selectors the shared style covers and returns the removed selectors in `removed`.
 
 | argument | | description |
 |---|---|---|
@@ -536,7 +538,7 @@ Generate the code for the project: LVGL 9 C by default, MicroPython (lv_micropyt
 
 ESPHome exports include any button taps enabled in the editor under **Interactions**.
 This option is saved on the widget and is independent of the MCP event action list.
-Exports also honor links configured in **Data ▸ Variables ▸ Link to Home Assistant**.
+Exports also honor links configured in **Data ▸ Variables ▸ Link to Home Assistant** and widget actions set with `home_assistant_action` (for example a scene button).
 The editor saves the connection on the variable. Use ordinary widget bindings to share it.
 
 Write the generated code (C, MicroPython, CircuitPython or ESPHome YAML, see set_export `language`) to a directory on disk.
@@ -627,7 +629,7 @@ Select a widget in the editor GUI (and switch to its screen).
 ## Styling
 * Style properties: see `get_catalog` -> `style_properties` (bg_color, radius, border_*, shadow_*, pad_*, text_color, text_font, arc_*, ...).
 * Selector `main` is the widget body, `indicator`, `knob`, `items`, `selected`, `cursor`, `scrollbar` are parts. Add states with a colon: `main:pressed`, `indicator:checked`, `knob:pressed+focused`. States: `alt`, `checked`, `focused`, `focus_key`, `edited`, `hovered`, `pressed`, `scrolled`, `disabled`, `user_1` … `user_4`.
-* A shared style has a base block (`properties`, selector `main`) plus optional selector blocks (`blocks`, e.g. `main:pressed`, `items:checked`). `create_style` and `update_style` accept an optional `selector` to edit a block; `apply_style` with selector `main` applies the base and all blocks together.
+* A shared style has a base block (`properties`, selector `main`) plus optional selector blocks (`blocks`, e.g. `main:pressed`, `items:checked`). `create_style` and `update_style` accept an optional `selector` to edit a block; `apply_style` with selector `main` applies the base and all blocks together and removes matching widget-local overrides (returned as `removed`).
 * The LVGL default theme already styles every widget; only override what you want to change.
 * Fonts: `montserrat_8..48` (even sizes), `unscii_8`, `unscii_16`, or a TTF asset as `ttf:<asset>:<px>`.
 * Symbols (icons) are glyphs of the built-in Montserrat fonts. In `text` use the private-use characters returned by `get_catalog` -> `symbols` (name list) via the `{name}` token form: writing `"text": "{wifi} Network"` is converted automatically.
@@ -645,6 +647,7 @@ Select a widget in the editor GUI (and switch to its screen).
 ## Interaction
 * Events: `add_event` with a trigger (`clicked`, `value_changed`, `screen_loaded`...) and an action (`change_screen`, `set_text`, `set_value`, `show`, `hide`, `toggle_visibility`, `add_state`, `set_variable`, `increment_variable`, `play_animation`, `call_function`).
 * Variables bind to widgets (`bind`): label `text` (printf format e.g. `"%d%%"`), `value` of arc/slider/roller/dropdown, `checked` state.
+* For ESPHome exports, set a widget's `home_assistant_action` (`{"action": "scene.turn_on", "entity": "scene.movie_night"}`) to call a Home Assistant action on click, or `null` to clear it.
 * `simulate` clicks widgets in the real runtime and returns a screenshot, which is the best way to test navigation.
 
 ## Good practice

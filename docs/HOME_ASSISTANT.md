@@ -122,6 +122,17 @@ How it works:
 5. Use a single-setpoint thermostat and match its range and units. The example uses 10 to 30 in whole degrees. If your thermostat has no `hvac_action` attribute, clear **Attribute** on `status` to show its mode instead.
 6. Configure the panel's permission as above, export and upload.
 
+### Activate a scene from a touchscreen button
+
+A button can call a Home Assistant action directly, for example turning on a scene. The action only runs while the panel is connected to Home Assistant.
+
+1. With **Export as** set to ESPHome, select the **Button** itself (not its child label) and give it a unique name, for example `movie_button`.
+2. Open **Interactions** and tick **Call Home Assistant action**. Leave **Action** as `scene.turn_on` and enter the scene's entity ID under **Entity ID**, for example `scene.movie_night`.
+3. Export and upload. The generated `ui.yaml` adds an `api.connected` check to the button's `on_click` action, then calls `homeassistant.action` with `action: scene.turn_on` and `data: entity_id: "scene.movie_night"`. Pressing the button on the panel sends the action.
+4. In Home Assistant, open **Settings ▸ Devices & services ▸ ESPHome**, configure this panel and enable **Allow the device to perform Home Assistant actions**. Scenes and other actions need this permission.
+
+The same fields accept other actions such as `script.turn_on` or `light.toggle`; use the matching entity ID for the action. Local click actions on the button still run as well. The panel does not show the scene's state because scenes have no on/off state in Home Assistant.
+
 ### Toggle a switch from a touchscreen button
 
 Buttons can publish their taps as an [event entity](https://www.home-assistant.io/integrations/event/) in Home Assistant, so an automation decides what a tap does. This is new in LV Studio 0.4.5.
@@ -147,6 +158,7 @@ The switch target lives in Home Assistant, so you can retarget the automation wi
 | Integer variable, `light` `brightness` attribute | `sensor` (0-100%) + `binary_sensor` for the light's state (off -> 0) | Yes (tick "Send changes to Home Assistant") | `light.turn_on` with `brightness_pct` when the value is not 0, `light.turn_off` when it is 0 |
 | Integer variable, any other attribute (for example a light's `color_temp`) | `sensor` | No | none |
 | Button with **Expose tap to Home Assistant** | Event entity `<button name> tap`, event type `tap` | No | your automation decides |
+| Widget with **Call Home Assistant action** | No entity created | Yes (needs **Allow the device to perform Home Assistant actions**) | `homeassistant.action` with `action` and `entity_id`, for example `scene.turn_on` on `scene.movie_night`, only while connected |
 
 ## How reads and writes behave
 
@@ -167,6 +179,7 @@ The switch target lives in Home Assistant, so you can retarget the automation wi
 | A switch shows the wrong thing or never follows Home Assistant | Link an Integer variable to the entity with **Attribute** left blank so it uses the `binary_sensor` path. With an attribute set it reads that attribute numerically instead; only a light's `brightness` attribute can also send. After boot the panel should pick up the current state once it connects; if an older export is on the panel, re-export and upload |
 | A Button used as a switch does not toggle or send | A plain Button only changes its checked state if **Checkable** is on. Select the Button, tick **Behavior ▸ Flags ▸ Checkable**, then bind **Checked** to the Integer variable and link that variable with **Send changes to Home Assistant** |
 | The **desk_lamp tap** entity is not in Home Assistant | The export language is ESPHome, the tick is on the **Button** itself (not its child label), the button name is unique, and the new firmware is running. Reload the integration page |
+| A button with a Home Assistant action does nothing | Check the **Action** and **Entity ID** fields show no warning, the export language is ESPHome, the panel is connected to the API, and **Allow the device to perform Home Assistant actions** is on in the ESPHome integration. A `scene.turn_on` action needs a `scene.` entity |
 | Tapping the button toggles the switch twice | An older automation still reacts to the button, for example a press sensor. Disable it |
 
 ## Next

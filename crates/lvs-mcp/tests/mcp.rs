@@ -659,3 +659,82 @@ fn style_tool_schemas_expose_optional_selector() {
         assert!(!required.iter().any(|r| r == "selector"), "{name}: selector must be optional");
     }
 }
+
+#[test]
+fn apply_style_removes_matching_local_overrides_via_mcp() {
+    let s = server();
+    let (err, text) = call(&s, "add_widget", json!({"kind": "button", "name": "go"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_style", json!({"name": "style2", "properties": {"bg_color": "#333333"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "update_style", json!({"name": "style2", "selector": "main:pressed", "properties": {"bg_color": "#111111"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "update_style", json!({"name": "style2", "selector": "main:checked", "properties": {"text_color": "#f6ff00"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "set_style", json!({"widget": "go", "selector": "main:pressed", "properties": {"bg_color": "#222222"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "set_style", json!({"widget": "go", "selector": "main:checked", "properties": {"text_color": "#222222"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "set_style", json!({"widget": "go", "selector": "main:hovered", "properties": {"bg_color": "#444444"}}));
+    assert!(!err, "{text}");
+
+    let (err, text) = call(&s, "apply_style", json!({"widget": "go", "style": "style2", "selector": "main"}));
+    assert!(!err, "{text}");
+    let applied: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(applied["removed"], json!(["main:checked", "main:pressed"]), "{text}");
+    assert_eq!(applied["style_refs"][0]["style"], "style2");
+    {
+        let sess = s.session.lock().unwrap();
+        let w = sess.project.find_by_name("go").unwrap();
+        assert!(!w.styles.contains_key("main:checked") && !w.styles.contains_key("main:pressed"));
+        assert_eq!(w.styles["main:hovered"]["bg_color"], "#444444");
+    }
+    // applying again does not duplicate the ref and reports no new removals
+    let (err, text) = call(&s, "apply_style", json!({"widget": "go", "style": "style2", "selector": "main"}));
+    assert!(!err, "{text}");
+    let again: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(again["removed"], json!([]));
+    assert_eq!(again["style_refs"].as_array().unwrap().len(), 1);
+}
+
+#[test]
+fn home_assistant_action_via_mcp() {
+    let s = server();
+    let (err, text) = call(&s, "add_widget", json!({"kind": "button", "name": "go"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(
+        &s,
+        "update_widget",
+        json!({"widget": "go", "home_assistant_action": {"action": "scene.turn_on", "entity": "scene.movie_night"}}),
+    );
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "get_widget", json!({"widget": "go"}));
+    assert!(!err, "{text}");
+    let w: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(w["home_assistant_action"], json!({"action": "scene.turn_on", "entity": "scene.movie_night"}));
+
+    for (action, entity) in [("scene", "scene.movie_night"), ("scene.turn_on", "light.desk"), ("scene.turn_on", "bad id")] {
+        let (err, text) = call(&s, "update_widget", json!({"widget": "go", "home_assistant_action": {"action": action, "entity": entity}}));
+        assert!(err && text.contains("Home Assistant · go:"), "{action} {entity}: {text}");
+    }
+    // failed patch does not replace the stored valid action
+    let (err, text) = call(&s, "get_widget", json!({"widget": "go"}));
+    assert!(!err, "{text}");
+    let w: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(w["home_assistant_action"]["entity"], "scene.movie_night");
+
+    // object form can also be passed to add_widget, and null clears it
+    let (err, text) = call(&s, "add_widget", json!({"kind": "button", "name": "go2", "home_assistant_action": {"action": "light.toggle", "entity": "light.desk"}}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let w = sess.project.find_by_name("go2").unwrap();
+        assert_eq!(w.home_assistant_action.as_ref().unwrap().action, "light.toggle");
+    }
+    let (err, text) = call(&s, "update_widget", json!({"widget": "go", "home_assistant_action": null}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "get_widget", json!({"widget": "go"}));
+    assert!(!err, "{text}");
+    let w: Value = serde_json::from_str(&text).unwrap();
+    assert!(w.get("home_assistant_action").is_none(), "{text}");
+}

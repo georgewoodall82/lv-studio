@@ -29,6 +29,11 @@ fn action(action: &str, entity: &str) -> Y {
     ]))])
 }
 
+/// A Home Assistant action that only runs while the ESPHome API is connected.
+pub(super) fn connected_action(service: &str, entity: &str) -> Y {
+    branch(connected(), vec![action(service, entity)], vec![])
+}
+
 impl Gen<'_> {
     pub(super) fn local_edit(&self, name: &str, code: String) -> Vec<Y> {
         let prefix = &self.prog.prefix;
@@ -48,9 +53,6 @@ impl Gen<'_> {
     }
 
     pub(super) fn home_assistant(&self, top: &mut Vec<(String, Y)>, globals: &mut Vec<Y>, scripts: &mut Vec<Y>) {
-        if self.links.is_empty() {
-            return;
-        }
         let prefix = &self.prog.prefix;
         let mut imports = BTreeMap::<&str, Vec<Y>>::new();
         let mut disconnect = vec![];
@@ -212,7 +214,11 @@ impl Gen<'_> {
             top.push((key.into(), Y::L(sensors)));
         }
         // Disconnecting the log viewer should not mark a connected panel offline.
-        let offline = branch(m(vec![("not", connected())]), disconnect, vec![]);
-        top.push(("api".into(), m(vec![("on_client_disconnected", Y::L(vec![offline]))])));
+        let mut api = vec![];
+        if !self.links.is_empty() {
+            let offline = branch(m(vec![("not", connected())]), disconnect, vec![]);
+            api.push(("on_client_disconnected".into(), Y::L(vec![offline])));
+        }
+        top.push(("api".into(), m(api)));
     }
 }

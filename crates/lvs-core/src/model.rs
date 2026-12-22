@@ -383,6 +383,9 @@ pub struct Widget {
     /// Publish clicks as a named event entity in ESPHome exports.
     #[serde(default, skip_serializing_if = "is_false")]
     pub esphome_tap: bool,
+    /// ESPHome only: call a Home Assistant action on click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_assistant_action: Option<HomeAssistantAction>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bindings: Vec<Binding>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -433,6 +436,7 @@ impl Widget {
             cell: Cell::default(),
             events: vec![],
             esphome_tap: false,
+            home_assistant_action: None,
             bindings: vec![],
             children: vec![],
             locked: false,
@@ -770,6 +774,33 @@ pub struct Variable {
     pub value: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub home_assistant: Option<HomeAssistant>,
+}
+
+/// An ESPHome-only Home Assistant action run when a widget is clicked, for example
+/// `scene.turn_on` on `scene.movie_night`.
+#[derive(Clone, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub struct HomeAssistantAction {
+    #[serde(default)]
+    pub action: String,
+    #[serde(default)]
+    pub entity: String,
+}
+
+impl HomeAssistantAction {
+    pub fn problem(&self) -> Option<&'static str> {
+        let slug = |s: &str| !s.is_empty() && !s.starts_with('_') && !s.ends_with('_') && !s.contains("__")
+            && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+        if !self.action.split_once('.').is_some_and(|(domain, service)| slug(domain) && slug(service)) {
+            return Some("Use an action like scene.turn_on (lowercase domain.service, for example scene.turn_on).");
+        }
+        if !self.entity.split_once('.').is_some_and(|(domain, name)| slug(domain) && slug(name)) {
+            return Some("Paste an entity ID like scene.movie_night, without spaces.");
+        }
+        if self.action == "scene.turn_on" && !self.entity.starts_with("scene.") {
+            return Some("scene.turn_on needs a scene entity like scene.movie_night.");
+        }
+        None
+    }
 }
 
 /// A subscription shared by all bindings to a variable. The domain determines

@@ -39,7 +39,14 @@ fn patch_props() -> Value {
         "layout": {"type": "object", "description": "{kind: none|flex|grid, flow, main, cross, track, cols, rows, grid_col_align, grid_row_align}"},
         "cell": {"type": "object", "description": "Child placement in a flex/grid parent: {grow, col, row, col_span, row_span, x_align, y_align}"},
         "locked": {"type": "boolean"},
-        "note": {"type": "string"}
+        "note": {"type": "string"},
+        "home_assistant_action": {
+            "description": "ESPHome only: call this Home Assistant action on click, e.g. {\"action\": \"scene.turn_on\", \"entity\": \"scene.movie_night\"}; null removes it.",
+            "oneOf": [
+                {"type": "object", "properties": {"action": {"type": "string"}, "entity": {"type": "string"}}, "required": ["action", "entity"]},
+                {"type": "null"}
+            ]
+        }
     })
 }
 
@@ -80,7 +87,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         // ---- editing ----
         t("add_screen", "Add a new screen.", schema(json!({"name": {"type": "string"}}), &[]), true, false),
         t("add_widget", "Add a widget (and optionally a whole subtree via `children`). Any patch field (x, y, w, h, align, props, style, layout, ...) can be given at the same time. `kind` may also be the name of a component, or the preset `layout_box` (an invisible flex row container with no background, border or padding).", with_patch(json!({"parent": widget_ref(), "kind": {"type": "string"}, "index": {"type": "integer", "description": "Position among siblings (default: last)"}, "children": {"type": "array", "description": "Nested widget specs, same fields as add_widget", "items": {"type": "object"}}}), &["kind"]), true, false),
-        t("update_widget", "Change a widget: position/size/alignment, props, local styles, flags, states, layout, rename.", with_patch(json!({"widget": widget_ref()}), &["widget"]), true, false),
+        t("update_widget", "Change a widget: position/size/alignment, props, local styles, flags, states, layout, rename, Home Assistant action.", with_patch(json!({"widget": widget_ref()}), &["widget"]), true, false),
         t("set_style", "Set (or with null remove) local style properties on a widget part/state.", schema(json!({"widget": widget_ref(), "selector": {"type": "string", "description": "part[:state], default \"main\""}, "properties": {"type": "object", "description": "e.g. {\"bg_color\": \"#202830\", \"radius\": 12}"}}), &["widget", "properties"]), true, false),
         t("delete_widget", "Delete a widget (or a whole screen) and its children.", schema(json!({"widget": widget_ref()}), &["widget"]), true, false),
         t("move_widget", "Move a widget to another parent / position.", schema(json!({"widget": widget_ref(), "parent": widget_ref(), "index": {"type": "integer"}}), &["widget", "parent"]), true, false),
@@ -89,7 +96,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("create_style", "Create a shared style. `selector` picks the block to set the properties in: \"main\" (default, the base block) or a part/state selector such as \"main:pressed\" or \"items:checked\".", schema(json!({"name": {"type": "string"}, "selector": {"type": "string", "description": "part[:state], default \"main\" (the base block)"}, "properties": {"type": "object"}}), &["name"]), true, false),
         t("update_style", "Change a shared style block's properties (null removes one), rename it, or both. `selector` defaults to \"main\" (the base block); other selectors address extra blocks like \"main:pressed\".", schema(json!({"name": {"type": "string"}, "selector": {"type": "string", "description": "part[:state] block to edit, default \"main\""}, "properties": {"type": "object"}, "rename": {"type": "string"}}), &["name"]), true, false),
         t("delete_style", "Delete a shared style (removes it from widgets).", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
-        t("apply_style", "Apply a shared style to a widget part/state. A multi-block style applied with selector \"main\" applies its base block and all its state/part blocks together.", schema(json!({"widget": widget_ref(), "style": {"type": "string"}, "selector": {"type": "string", "description": "part[:state], default \"main\""}}), &["widget", "style"]), true, false),
+        t("apply_style", "Apply a shared style to a widget part/state. A multi-block style applied with selector \"main\" applies its base block and all its state/part blocks together. Removes widget-local style entries for the selectors the shared style covers and returns them in `removed`.", schema(json!({"widget": widget_ref(), "style": {"type": "string"}, "selector": {"type": "string", "description": "part[:state], default \"main\""}}), &["widget", "style"]), true, false),
         t("remove_style_ref", "Remove a shared style from a widget.", schema(json!({"widget": widget_ref(), "style": {"type": "string"}, "selector": {"type": "string"}}), &["widget", "style"]), true, false),
         t("add_event", "Add an event handler to a widget: when `trigger` fires, run `action` (see get_catalog -> actions for names and args). Returns only the new event and the widget's event count.", schema(json!({"widget": widget_ref(), "trigger": {"type": "string"}, "action": {"type": "string"}, "args": {"type": "object"}}), &["widget", "trigger", "action"]), true, false),
         t("remove_event", "Remove an event handler by index (see get_widget).", schema(json!({"widget": widget_ref(), "index": {"type": "integer"}}), &["widget", "index"]), true, false),
@@ -351,15 +358,9 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
         "apply_style" => {
             let id = ops::resolve(p, args.get("widget").ok_or("missing `widget`")?)?;
             let style = str_arg(args, "style")?.to_string();
-            if p.style(&style).is_none() {
-                return Err(format!("no style named `{style}`"));
-            }
-            let sel = ops::validate_selector(&selector_of(args))?;
-            let w = p.find_mut(id).unwrap();
-            if !w.style_refs.iter().any(|r| r.style == style && r.selector == sel) {
-                w.style_refs.push(StyleRef { style, selector: sel });
-            }
-            Ok(json!({"style_refs": w.style_refs}))
+            let removed = ops::apply_style(p, id, &style, &selector_of(args))?;
+            let w = p.find(id).unwrap();
+            Ok(json!({"style_refs": w.style_refs, "removed": removed}))
         }
         "remove_style_ref" => {
             let id = ops::resolve(p, args.get("widget").ok_or("missing `widget`")?)?;

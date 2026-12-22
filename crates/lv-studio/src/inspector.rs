@@ -781,6 +781,17 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     }
     let p = pal(ui);
     let counts = selector_counts(&w.styles);
+    // Shared styles referenced by this widget whose local blocks still shadow them.
+    let override_warnings: Vec<(String, Vec<String>)> = w
+        .style_refs
+        .iter()
+        .filter_map(|r| {
+            let sd = cx.s.project.style(&r.style)?;
+            let covered = ops::style_covered_selectors(sd, &r.selector).ok()?;
+            let local: Vec<String> = w.styles.keys().filter(|sel| covered.contains(*sel)).cloned().collect();
+            (!local.is_empty()).then_some((r.style.clone(), local))
+        })
+        .collect();
 
     // selector -------------------------------------------------------------------------------
     egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 6, bottom: 2 }).show(ui, |ui| {
@@ -817,6 +828,22 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             w.styles.remove(&sel);
         }
     }
+    let mut use_shared: Option<Vec<String>> = None;
+    if !override_warnings.is_empty() {
+        egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 4 }).show(ui, |ui| {
+            for (sname, local) in &override_warnings {
+                ui.horizontal_wrapped(|ui| {
+                    fields::warn_label(ui, &format!("Overrides shared style `{sname}`"));
+                    if ui.small_button("Use shared style").on_hover_text(format!("Remove local {} so `{sname}` shows through", local.join(", "))).clicked() {
+                        use_shared = Some(local.clone());
+                    }
+                });
+            }
+        });
+    }
+    if let Some(sels) = use_shared {
+        ops::clear_style_overrides(&mut w, &sels);
+    }
 
     // shared styles ---------------------------------------------------------------------------
     let mut add_ref = false;
@@ -827,14 +854,17 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     });
     if add_ref {
         let name = format!("style{}", cx.s.project.styles.len() + 1);
-        if let Ok(sid) = ops::add_style(&mut cx.s.project, &name) {
-            let local = w.styles.get(&selector).cloned().unwrap_or_default();
-            let _ = ops::update_style_block(&mut cx.s.project, sid, &selector, local);
-            w.styles.remove(&selector);
-            w.style_refs.push(StyleRef { style: name.clone(), selector: "main".into() });
-            cx.ui.toast_style(&name);
+        match ops::style_from_widget(&mut cx.s.project, id, &name) {
+            Ok(name) => {
+                if let Some(latest) = cx.s.project.find(id) {
+                    w = latest.clone();
+                }
+                cx.ui.toast_style(&name);
+            }
+            Err(e) => cx.toast_err(e),
         }
     }
+    let mut apply_shared: Option<String> = None;
     if open {
         ui.horizontal(|ui| {
             ui.add_space(10.0);
@@ -863,7 +893,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                     ui.menu_button(format!("{}  Apply style to {}", icons::PLUS, selector), |ui| {
                         for s in &available {
                             if ui.button(s).clicked() {
-                                w.style_refs.push(StyleRef { style: s.clone(), selector: selector.clone() });
+                                apply_shared = Some(s.clone());
                                 ui.close();
                             }
                         }
@@ -874,6 +904,26 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             });
         });
         ui.add_space(4.0);
+    }
+    if let Some(style) = apply_shared {
+        match ops::apply_style(&mut cx.s.project, id, &style, &selector) {
+            Ok(removed) => {
+                if let Some(latest) = cx.s.project.find(id) {
+                    w = latest.clone();
+                }
+                if removed.is_empty() {
+                    cx.toast(format!("Applied {style}"));
+                } else {
+                    cx.toast(format!(
+                        "Applied {style} · removed {} local override{}: {}",
+                        removed.len(),
+                        if removed.len() == 1 { "" } else { "s" },
+                        removed.join(", ")
+                    ));
+                }
+            }
+            Err(e) => cx.toast_err(e),
+        }
     }
 
     // local properties --------------------------------------------------------------------------
@@ -1232,6 +1282,67 @@ fn c_snippet(ui: &mut Ui, name: &str) -> bool {
     copied
 }
 
+fn home_assistant_action_editor(ui: &mut Ui, id: Id, w: &mut Widget) {
+    let mut enabled = w.home_assistant_action.is_some();
+    if ui.checkbox(&mut enabled, "Call Home Assistant action").changed() {
+        if enabled {
+            w.home_assistant_action = Some(HomeAssistantAction { action: "scene.turn_on".into(), entity: String::new() });
+        } else {
+            w.home_assistant_action = None;
+            let action_id = fields::sid(&("ha-action", id)).with("draft");
+            let entity_id = fields::sid(&("ha-entity", id)).with("draft");
+            ui.data_mut(|d| {
+                d.remove::<String>(action_id);
+                d.remove::<String>(entity_id);
+            });
+        }
+    }
+    let Some(ha) = w.home_assistant_action.as_mut() else { return };
+    let action_id = fields::sid(&("ha-action", id)).with("draft");
+    let entity_id = fields::sid(&("ha-entity", id)).with("draft");
+    let action_focused = ui.ctx().memory(|m| m.has_focus(action_id));
+    let entity_focused = ui.ctx().memory(|m| m.has_focus(entity_id));
+    let mut action: String = ui.data(|d| d.get_temp::<String>(action_id)).unwrap_or_else(|| ha.action.clone());
+    let mut entity: String = ui.data(|d| d.get_temp::<String>(entity_id)).unwrap_or_else(|| ha.entity.clone());
+    if !action_focused && action != ha.action {
+        action = ha.action.clone();
+    }
+    if !entity_focused && entity != ha.entity {
+        entity = ha.entity.clone();
+    }
+    ui.label(theme::muted(ui, "Action").size(11.5));
+    let r = ui.add(
+        egui::TextEdit::singleline(&mut action)
+            .id(action_id)
+            .hint_text("scene.turn_on, script.turn_on, ...")
+            .desired_width(f32::INFINITY),
+    );
+    if r.changed() {
+        ha.action = action.clone();
+    }
+    ui.label(theme::muted(ui, "Entity ID").size(11.5));
+    let r = ui.add(
+        egui::TextEdit::singleline(&mut entity)
+            .id(entity_id)
+            .hint_text("scene.movie_night")
+            .desired_width(f32::INFINITY),
+    );
+    if r.changed() {
+        ha.entity = entity.clone();
+    }
+    ui.data_mut(|d| {
+        d.insert_temp(action_id, action);
+        d.insert_temp(entity_id, entity);
+    });
+    if let Some(problem) = ha.problem() {
+        fields::warn_label(ui, problem);
+    }
+    crate::fields::hint(
+        ui,
+        theme::muted(ui, "Only runs while the panel is connected to Home Assistant. Allow the device to perform Home Assistant actions in the ESPHome integration.").size(11.0),
+    );
+}
+
 fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     let Some(mut w) = cx.s.project.find(id).cloned() else { return };
     let orig = w.clone();
@@ -1244,6 +1355,9 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         if w.esphome_tap {
             crate::fields::hint(ui, theme::muted(ui, format!("ESPHome event: {} tap", w.name)).size(11.0));
         }
+    }
+    if w.kind != "screen" && cx.s.project.export.language == "esphome" {
+        home_assistant_action_editor(ui, id, &mut w);
     }
     let open = theme::section_header(ui, "sec-events", "Events", true, |ui| {
         add = theme::icon_button(ui, icons::PLUS, "Add event", false).clicked();

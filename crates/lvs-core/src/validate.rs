@@ -33,6 +33,13 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                 push(Level::Error, format!("Home Assistant · {}: {problem}", v.name), None);
             }
         }
+        for c in &p.components {
+            c.root.walk(&mut |w, _| {
+                if let Some(problem) = w.home_assistant_action.as_ref().and_then(|h| h.problem()) {
+                    push(Level::Error, format!("Home Assistant · {}: {problem}", w.name), Some(w.id));
+                }
+            });
+        }
     }
     let mut seen: HashSet<String> = HashSet::new();
     let (dw, dh) = (p.display.width as i32, p.display.height as i32);
@@ -49,6 +56,11 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                 push(Level::Error, format!("`{}` has unknown type `{}`", w.name, w.kind), Some(w.id));
                 return;
             };
+            if p.export.language == "esphome" {
+                if let Some(problem) = w.home_assistant_action.as_ref().and_then(|h| h.problem()) {
+                    push(Level::Error, format!("Home Assistant · {}: {problem}", w.name), Some(w.id));
+                }
+            }
             if w.kind == "spinner" && w.props.get("arc_length").and_then(|v| v.as_i64()).map(|v| v < 180).unwrap_or(false) {
                 push(Level::Warning, format!("`{}`: spinner arc sweep below 180 is below 180, which makes LVGL 9's animation snap to a full ring; it is raised to 180 on export (use 180-360, default 200)", w.name), Some(w.id));
             }

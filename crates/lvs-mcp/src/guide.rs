@@ -26,7 +26,7 @@ pub const GUIDE: &str = r#"# LV Studio design guide for agents
 ## Styling
 * Style properties: see `get_catalog` -> `style_properties` (bg_color, radius, border_*, shadow_*, pad_*, text_color, text_font, arc_*, ...).
 * Selector `main` is the widget body, `indicator`, `knob`, `items`, `selected`, `cursor`, `scrollbar` are parts. Add states with a colon: `main:pressed`, `indicator:checked`, `knob:pressed+focused`.
-* A shared style has a base block (`properties`, selector `main`) plus optional selector blocks (`blocks`, e.g. `main:pressed`, `items:checked`). `create_style` and `update_style` take an optional `selector` to edit a block; `apply_style` with selector `main` applies the base and all blocks together.
+* A shared style has a base block (`properties`, selector `main`) plus optional selector blocks (`blocks`, e.g. `main:pressed`, `items:checked`). `create_style` and `update_style` take an optional `selector` to edit a block; `apply_style` with selector `main` applies the base and all blocks together and removes matching widget-local overrides (returned as `removed`).
 * The LVGL default theme already styles every widget; only override what you want to change.
 * Fonts: `montserrat_8..48` (even sizes), `unscii_8`, `unscii_16`, or a TTF asset as `ttf:<asset>:<px>`.
 * Symbols (icons) are glyphs of the built-in Montserrat fonts. In `text` use the private-use characters returned by `get_catalog` -> `symbols` (name list) via the `{name}` token form: writing `"text": "{wifi} Network"` is converted automatically.
@@ -44,6 +44,7 @@ pub const GUIDE: &str = r#"# LV Studio design guide for agents
 ## Interaction
 * Events: `add_event` with a trigger (`clicked`, `value_changed`, `screen_loaded`...) and an action (`change_screen`, `set_text`, `set_value`, `show`, `hide`, `toggle_visibility`, `add_state`, `set_variable`, `increment_variable`, `play_animation`, `call_function`).
 * Variables bind to widgets (`bind`): label `text` (printf format e.g. `"%d%%"`), `value` of arc/slider/roller/dropdown, `checked` state.
+* For ESPHome exports, set a widget's `home_assistant_action` (`{"action": "scene.turn_on", "entity": "scene.movie_night"}`) to call a Home Assistant action on click, or `null` to clear it.
 * `simulate` clicks widgets in the real runtime and returns a screenshot, which is the best way to test navigation.
 
 ## Good practice

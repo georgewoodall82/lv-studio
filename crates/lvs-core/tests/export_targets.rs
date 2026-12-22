@@ -961,6 +961,144 @@ fn esphome_warns_with_shared_style_name_for_multi_state_block() {
     assert!(!yaml.contains("focused:\n"), "{yaml}");
 }
 
+fn ha_action_panel(action: &str, entity: &str) -> Project {
+    let mut p = templates::blank("Button action", 320, 240);
+    p.export.set_language("esphome");
+    let scr = p.screens[0].id;
+    let lbl = ops::add_widget(&mut p, scr, "label", None).unwrap();
+    ops::rename_widget(&mut p, lbl, "lbl").unwrap();
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    ops::add_event(&mut p, go, "clicked", "set_text", serde_json::json!({ "target": "lbl", "text": "pressed" })).unwrap();
+    let w = p.find_mut(go).unwrap();
+    w.esphome_tap = true;
+    w.home_assistant_action = Some(HomeAssistantAction { action: action.into(), entity: entity.into() });
+    p
+}
+
+#[test]
+fn home_assistant_action_on_a_button_exports_guarded_service_call() {
+    let p = ha_action_panel("scene.turn_on", "scene.movie_night");
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    assert!(yaml.contains("\napi:") || yaml.starts_with("api:"), "scene-only project must enable the API:\n{yaml}");
+    assert!(!yaml.contains("on_client_disconnected"), "no link disconnect handler is needed for an action-only project:\n{yaml}");
+    let pages = &yaml[yaml.find("pages:").expect("pages section")..];
+    assert_eq!(pages.matches("on_click:").count(), 1, "one on_click list:\n{pages}");
+    assert!(pages.contains("api.connected:") && pages.contains("state_subscription_only: true"), "{pages}");
+    assert!(pages.contains("action: scene.turn_on") && pages.contains("entity_id: \"scene.movie_night\""), "{pages}");
+    assert!(pages.contains("lvgl.label.update:") && pages.contains("text: \"pressed\""), "local click action stays:\n{pages}");
+    assert!(pages.contains("event.trigger:") && pages.contains("event_type: tap"), "tap event stays:\n{pages}");
+    // the guard wraps the action, not just the whole button
+    let guard = pages.find("api.connected:").unwrap();
+    let call = pages.find("homeassistant.action:").unwrap();
+    assert!(guard < call, "homeassistant.action must be inside the api.connected branch:\n{pages}");
+
+    let preview = text(&files, "preview.yaml");
+    assert!(preview.contains("!include preview-ui.yaml"), "{preview}");
+    let preview_ui = text(&files, "preview-ui.yaml");
+    assert!(!preview_ui.contains("homeassistant.action") && !preview_ui.contains("scene.movie_night"), "{preview_ui}");
+    assert!(!preview_ui.contains("\napi:") && !preview_ui.contains("on_client_disconnected"), "{preview_ui}");
+
+    // other non-scene actions work too
+    let other = ha_action_panel("script.turn_on", "script.morning");
+    let (files, warnings) = generate(&other, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    assert!(yaml.contains("action: script.turn_on") && yaml.contains("entity_id: \"script.morning\""), "{yaml}");
+    assert_eq!(other.find_by_name("go").unwrap().home_assistant_action.as_ref().unwrap().problem(), None);
+
+    // invalid action/entity fails generation and validation with the widget name
+    for (action, entity) in [("scene", "scene.movie_night"), ("scene.turn_on", "light.desk"), ("scene.turn_on", "not an id")] {
+        let bad = ha_action_panel(action, entity);
+        let err = generate(&bad, None).err().expect("invalid action must fail");
+        assert!(err.contains("Home Assistant · go:"), "{action} {entity}: {err}");
+        let go_id = bad.find_by_name("go").map(|w| w.id);
+        let issues = validate::validate(&bad);
+        assert!(
+            issues.iter().any(|i| i.level == validate::Level::Error && i.widget == go_id && i.message.contains("Home Assistant · go:")),
+            "{action} {entity}: {issues:?}"
+        );
+    }
+
+    // other export targets ignore the field completely
+    let baseline = ha_action_panel("scene.turn_on", "scene.movie_night");
+    let mut plain = baseline.clone();
+    plain.find_mut(plain.find_by_name("go").unwrap().id).unwrap().home_assistant_action = None;
+    for lang in ["c", "micropython", "circuitpython"] {
+        let export = |q| generate(&with_language(q, lang, "9.6"), None).unwrap().0;
+        let with_action = export(baseline.clone());
+        let without = export(plain.clone());
+        assert_eq!(with_action.len(), without.len());
+        for (a, b) in with_action.iter().zip(&without) {
+            assert_eq!(a.path, b.path);
+            assert_eq!(a.content, b.content, "{lang} changed for a Home Assistant action");
+        }
+    }
+}
+
+#[test]
+fn home_assistant_action_on_component_root_reaches_every_instance() {
+    let mut p = templates::blank("Component action", 320, 240);
+    p.export.set_language("esphome");
+    let scr = p.screens[0].id;
+    let btn = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, btn, "movie_button").unwrap();
+    ops::make_component(&mut p, btn, "movie_button_comp").unwrap();
+    p.components.iter_mut().find(|c| c.name == "movie_button_comp").unwrap().root.home_assistant_action =
+        Some(HomeAssistantAction { action: "scene.turn_on".into(), entity: "scene.movie_night".into() });
+    let inst = ops::instantiate_component(&mut p, scr, "movie_button_comp", None).unwrap();
+    ops::rename_widget(&mut p, inst, "movie_button_second").unwrap();
+    let inst2 = ops::instantiate_component(&mut p, scr, "movie_button_comp", None).unwrap();
+    ops::rename_widget(&mut p, inst2, "movie_button_third").unwrap();
+    p.find_mut(inst2).unwrap().home_assistant_action = Some(HomeAssistantAction { action: "script.turn_on".into(), entity: "script.morning".into() });
+
+    let issues = validate::validate(&p);
+    assert!(issues.iter().all(|i| i.level != validate::Level::Error), "{issues:?}");
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    assert!(yaml.contains("\napi:") || yaml.starts_with("api:"), "component action must enable the API:\n{yaml}");
+    let pages = &yaml[yaml.find("pages:").expect("pages section")..];
+    assert_eq!(pages.matches("action: scene.turn_on").count(), 2, "component root action on the original and new instance:\n{pages}");
+    assert_eq!(pages.matches("action: script.turn_on").count(), 1, "instance-level action overrides the component root:\n{pages}");
+    assert_eq!(pages.matches("entity_id: \"scene.movie_night\"").count(), 2, "{pages}");
+    assert_eq!(pages.matches("api.connected:").count(), 3, "{pages}");
+    let preview = text(&files, "preview.yaml");
+    assert!(preview.contains("!include preview-ui.yaml"), "{preview}");
+    let preview_ui = text(&files, "preview-ui.yaml");
+    assert!(
+        !preview_ui.contains("homeassistant.action") && !preview_ui.contains("scene.movie_night") && !preview_ui.contains("script.morning"),
+        "{preview_ui}"
+    );
+}
+
+#[test]
+fn home_assistant_action_combines_with_variable_links() {
+    let mut p = linked_switch("switch.kerstboom", "int", true);
+    let scr = p.screens[0].id;
+    let btn = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, btn, "scene_button").unwrap();
+    p.find_mut(btn).unwrap().home_assistant_action = Some(HomeAssistantAction { action: "scene.turn_on".into(), entity: "scene.movie_night".into() });
+
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ui = text(&files, "ui.yaml");
+    assert!(ui.contains("on_client_disconnected") && ui.contains("id(ui_ready_lamp) = false;"), "link disconnect handler stays:\n{ui}");
+    let pages = &ui[ui.find("pages:").expect("pages section")..];
+    assert!(pages.contains("action: scene.turn_on") && pages.contains("entity_id: \"scene.movie_night\""), "{pages}");
+    let guard = pages.find("api.connected:").expect("guarded widget action");
+    let call = pages.find("homeassistant.action:").expect("widget action");
+    assert!(guard < call, "widget action inside api.connected:\n{pages}");
+
+    let preview = text(&files, "preview.yaml");
+    assert!(preview.contains("!include preview-ui.yaml"), "{preview}");
+    let preview_ui = text(&files, "preview-ui.yaml");
+    assert!(!preview_ui.contains("homeassistant.action") && !preview_ui.contains("scene.movie_night"), "{preview_ui}");
+    assert!(!preview_ui.contains("on_client_disconnected") && !preview_ui.contains("platform: homeassistant"), "{preview_ui}");
+}
+
 #[test]
 fn esphome_packages_validate() {
     if Command::new("esphome").arg("version").output().map(|o| !o.status.success()).unwrap_or(true) {
@@ -984,6 +1122,7 @@ fn esphome_packages_validate() {
         ("brightness-panel".into(), linked_brightness("light.desk_lamp", true), None),
         ("4848-sleep".into(), board_4848(5), None),
         ("shared-style-blocks".into(), shared_style_blocks_project(), None),
+        ("ha-action-panel".into(), ha_action_panel("scene.turn_on", "scene.movie_night"), None),
         ("image-panel".into(), image_panel, Some(image_dir)),
     ]);
     for (name, p, project_dir) in fixtures {
@@ -1363,4 +1502,66 @@ fn every_style_state_exports_to_all_targets() {
     assert!(yaml.contains("bg_color: 0x445566"), "the multi-state selector keeps its first state:\n{yaml}");
     assert_eq!(yaml.matches("focused:\n").count(), 1, "the multi-state selector is not exported as focused too:\n{yaml}");
     assert!(yaml.contains("alt: true") && yaml.contains("user_4: true"), "initial states reach ESPHome:\n{yaml}");
+}
+
+#[test]
+fn shared_style_blocks_after_apply_style_overrides_local_blocks_all_targets() {
+    // Reporter-like project: the button had local copies of the shared style's main/checked/pressed
+    // entries. Applying the shared style removes them so its blocks drive the widget everywhere.
+    let mut p = templates::blank("merged", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let sid = ops::add_style(&mut p, "style2").unwrap();
+    ops::update_style_block(&mut p, sid, "main", serde_json::from_value(serde_json::json!({ "bg_color": "#333333", "radius": 8 })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed", serde_json::from_value(serde_json::json!({ "bg_color": "#111111" })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, sid, "main:checked", serde_json::from_value(serde_json::json!({ "bg_color": "#111111", "text_color": "#F6FF00" })).unwrap()).unwrap();
+    let w = p.find_mut(go).unwrap();
+    ops::set_local_style(w, "main", "bg_opa", Some(serde_json::json!(85))).unwrap();
+    ops::set_local_style(w, "main:pressed", "bg_color", Some(serde_json::json!("#222222"))).unwrap();
+    ops::set_local_style(w, "main:checked", "text_color", Some(serde_json::json!("#222222"))).unwrap();
+
+    let removed = ops::apply_style(&mut p, go, "style2", "main").unwrap();
+    assert_eq!(removed, vec!["main".to_string(), "main:checked".to_string(), "main:pressed".to_string()]);
+    assert!(p.find(go).unwrap().styles.is_empty(), "local overrides are gone: {:?}", p.find(go).unwrap().styles);
+    assert_eq!(p.find(go).unwrap().style_refs, vec![StyleRef { style: "style2".into(), selector: "main".into() }]);
+
+    // The theme bundle keeps the shared style's state blocks too.
+    let theme = lvs_core::transfer::export_theme_in(&p, None, true).unwrap();
+    let ts = theme.styles.iter().find(|s| s.name == "style2").unwrap();
+    assert_eq!(ts.blocks["main:pressed"]["bg_color"], "#111111");
+    assert_eq!(ts.blocks["main:checked"]["text_color"], "#F6FF00");
+
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let c = text(&files, "screens/ui_home.c");
+    assert!(c.contains("lv_obj_add_style(ui_go, &ui_style_style2, LV_PART_MAIN | LV_STATE_DEFAULT)"), "{c}");
+    assert!(c.contains("lv_obj_add_style(ui_go, &ui_style_style2_pressed, LV_PART_MAIN | LV_STATE_PRESSED)"), "{c}");
+    assert!(c.contains("lv_obj_add_style(ui_go, &ui_style_style2_checked, LV_PART_MAIN | LV_STATE_CHECKED)"), "{c}");
+    assert!(!c.contains("lv_obj_set_style_bg_opa(ui_go"), "the overriding local entry must not be emitted:\n{c}");
+
+    for lang in ["micropython", "circuitpython"] {
+        let (files, warnings) = generate(&with_language(p.clone(), lang, "9.6"), None).unwrap();
+        assert!(warnings.is_empty(), "{lang}: {warnings:?}");
+        let py = text(&files, "ui.py");
+        for name in ["ui_style_style2", "ui_style_style2_pressed", "ui_style_style2_checked"] {
+            assert!(py.contains(&format!("{name} = lv.style_t()")), "{lang} misses {name}:\n{py}");
+        }
+        assert!(py.contains("ui_go.add_style(ui_style_style2, lv.PART.MAIN | lv.STATE.DEFAULT)"), "{lang}:\n{py}");
+        assert!(py.contains("ui_go.add_style(ui_style_style2_pressed, lv.PART.MAIN | lv.STATE.PRESSED)"), "{lang}:\n{py}");
+        assert!(py.contains("ui_go.add_style(ui_style_style2_checked, lv.PART.MAIN | lv.STATE.CHECKED)"), "{lang}:\n{py}");
+    }
+
+    let (files, warnings) = generate(&with_language(p, "esphome", "9.6"), None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    assert!(yaml.contains("id: ui_style_style2"), "{yaml}");
+    assert!(!yaml.contains("ui_style_style2_pressed") && !yaml.contains("ui_style_style2_checked"), "blocks are inlined:\n{yaml}");
+    let pages = &yaml[yaml.find("pages:").expect("pages section")..];
+    assert!(pages.contains("styles:\n              - ui_style_style2"), "{pages}");
+    let checked = nested_yaml(pages, "checked");
+    assert!(checked.iter().any(|l| *l == "bg_color: 0x111111") && checked.iter().any(|l| *l == "text_color: 0xF6FF00"), "{checked:?}\n{pages}");
+    let pressed = nested_yaml(pages, "pressed");
+    assert!(pressed.iter().any(|l| *l == "bg_color: 0x111111"), "{pressed:?}\n{pages}");
+    assert!(!pages.contains("0x222222") && !pages.contains("bg_opa:"), "stale local values are gone:\n{pages}");
 }

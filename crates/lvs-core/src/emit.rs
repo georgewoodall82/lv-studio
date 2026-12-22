@@ -419,6 +419,9 @@ impl<'a> Ctx<'a> {
                 root.cell = w.cell.clone();
                 root.events.extend(w.events.iter().cloned());
                 root.esphome_tap |= w.esphome_tap;
+                if w.home_assistant_action.is_some() {
+                    root.home_assistant_action = w.home_assistant_action.clone();
+                }
                 for (k, v) in &w.flags {
                     root.flags.insert(k.clone(), *v);
                 }
@@ -496,6 +499,7 @@ impl<'a> Ctx<'a> {
             name: w.name.clone(),
             parent: parent.as_ref().map(|(pw, _)| pw.id),
             esphome_tap: w.esphome_tap,
+            home_assistant_action: w.home_assistant_action.clone(),
         });
         let o = || obj(var);
 

@@ -8,7 +8,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::Id;
+use crate::model::{HomeAssistantAction, Id};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Arg {
@@ -91,6 +91,10 @@ pub struct WidgetInfo {
     pub parent: Option<Id>,
     #[serde(default)]
     pub esphome_tap: bool,
+    /// ESPHome only: action called on click (carried on the expanded widget so component root
+    /// actions reach every instance).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub home_assistant_action: Option<HomeAssistantAction>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

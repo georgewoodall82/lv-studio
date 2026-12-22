@@ -356,12 +356,38 @@ fn styles_tab(ui: &mut Ui, cx: &mut Cx) {
 }
 
 pub fn apply_style_to_selection(cx: &mut Cx, name: &str, selector: &str) {
+    let mut removed: Vec<String> = vec![];
+    let mut applied = 0usize;
     for id in cx.s.selection.clone() {
-        if let Some(w) = cx.s.project.find_mut(id) {
-            if !w.style_refs.iter().any(|r| r.style == name && r.selector == selector) {
-                w.style_refs.push(StyleRef { style: name.to_string(), selector: selector.to_string() });
+        if cx.s.project.find(id).is_none() {
+            continue;
+        }
+        match ops::apply_style(&mut cx.s.project, id, name, selector) {
+            Ok(mut r) => {
+                applied += 1;
+                removed.append(&mut r);
+            }
+            Err(e) => {
+                cx.toast_err(e);
+                return;
             }
         }
+    }
+    if applied == 0 {
+        return;
+    }
+    removed.sort();
+    removed.dedup();
+    let widgets = format!("{applied} widget{}", if applied == 1 { "" } else { "s" });
+    if removed.is_empty() {
+        cx.toast(format!("Applied {name} to {widgets}"));
+    } else {
+        cx.toast(format!(
+            "Applied {name} to {widgets} · removed {} local override{}: {}",
+            removed.len(),
+            if removed.len() == 1 { "" } else { "s" },
+            removed.join(", ")
+        ));
     }
 }
 

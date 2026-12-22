@@ -316,6 +316,16 @@ The switch target lives in Home Assistant, so you can change it without reflashi
 still runs its local click actions. This sends taps only and does not mirror switch state. If
 you already toggle the switch with a press sensor, disable that automation to avoid double toggles.
 
+## Run a Home Assistant scene from a touchscreen button
+
+Select the **Button** with **Export as** set to ESPHome, open **Interactions** and tick
+**Call Home Assistant action**. The **Action** defaults to `scene.turn_on`; enter the scene's
+entity ID such as `scene.movie_night` under **Entity ID**. Export and upload, then enable
+**Allow the device to perform Home Assistant actions** for the panel in the ESPHome integration.
+Pressing the button calls the action while the panel is connected to Home Assistant. The same
+fields work for other actions like `script.turn_on` or `light.toggle`; local click actions still
+run too.
+
 ## AI agents (MCP)
 
 Start the editor and connect any MCP client to `http://127.0.0.1:7421/mcp`:

@@ -911,7 +911,7 @@ impl<'a> Gen<'a> {
 }
 
 mod home_assistant;
-use home_assistant::{branch, test};
+use home_assistant::{branch, connected_action, test};
 
 /// The `lambda:` action running a C++ statement.
 fn act(code: String) -> Y {
@@ -1753,19 +1753,68 @@ fn hardware_package(hw: &Hw, w: u32, h: u32, sleep_s: u32, warnings: &mut Vec<St
     Some((out, has_light))
 }
 
+fn ha_action_error(p: &Project) -> Option<String> {
+    let mut err = None;
+    let mut check = |w: &Widget| {
+        if err.is_none() {
+            if let Some(problem) = w.home_assistant_action.as_ref().and_then(|h| h.problem()) {
+                err = Some(format!("Home Assistant · {}: {problem}", w.name));
+            }
+        }
+    };
+    for s in &p.screens {
+        s.walk(&mut |w, _| check(w));
+    }
+    for c in &p.components {
+        c.root.walk(&mut |w, _| check(w));
+    }
+    err
+}
+
+fn has_ha_actions(p: &Project) -> bool {
+    let mut any = false;
+    let mut check = |w: &Widget| any |= w.home_assistant_action.is_some();
+    for s in &p.screens {
+        s.walk(&mut |w, _| check(w));
+    }
+    for c in &p.components {
+        c.root.walk(&mut |w, _| check(w));
+    }
+    any
+}
+
+fn clear_ha_actions(p: &mut Project) {
+    fn clear(w: &mut Widget) {
+        w.home_assistant_action = None;
+        for c in &mut w.children {
+            clear(c);
+        }
+    }
+    for s in &mut p.screens {
+        clear(s);
+    }
+    for c in &mut p.components {
+        clear(&mut c.root);
+    }
+}
+
 pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
     for v in &p.variables {
         if let Some(problem) = v.home_assistant.as_ref().and_then(|h| h.problem(&v.kind)) {
             return Err(format!("Home Assistant · {}: {problem}", v.name));
         }
     }
+    if let Some(err) = ha_action_error(p) {
+        return Err(err);
+    }
     let (mut files, warnings) = package(p, project_dir)?;
-    if p.variables.iter().any(|v| v.home_assistant.is_some()) {
+    if p.variables.iter().any(|v| v.home_assistant.is_some()) || has_ha_actions(p) {
         // The host preview must never send actions to a real home or open an API port.
         let mut local = p.clone();
         for v in &mut local.variables {
             v.home_assistant = None;
         }
+        clear_ha_actions(&mut local);
         let (offline, _) = package(&local, project_dir)?;
         let mut ui = offline.into_iter().find(|f| f.path == "ui.yaml").unwrap();
         ui.path = "preview-ui.yaml".into();
@@ -1874,6 +1923,16 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         let action = m(vec![("event.trigger", m(vec![("id", Y::P(id)), ("event_type", Y::P("tap".into()))]))]);
         g.nodes[n].events.push(("on_click".into(), vec![action]));
     }
+    let mut saw_action = false;
+    for widget in prog.screens.iter().flat_map(|sc| &sc.widgets) {
+        let Some(ha) = widget.home_assistant_action.as_ref() else { continue };
+        let Some(&n) = g.by_var.get(&widget.var) else { continue };
+        if g.nodes[n].ty.is_empty() {
+            continue;
+        }
+        saw_action = true;
+        g.nodes[n].events.push(("on_click".into(), vec![connected_action(&ha.action, &ha.entity)]));
+    }
 
     // ---- shared styles ----------------------------------------------------------------------
     let mut style_defs: Vec<Y> = vec![];
@@ -1947,20 +2006,24 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
 
     // variables
     let mut scripts = vec![];
-    if !prog.subjects.is_empty() {
+    if !prog.subjects.is_empty() || saw_action {
         let mut gl = vec![];
-        g.home_assistant(&mut top, &mut gl, &mut scripts);
-        for s in &prog.subjects {
-            let string = s.kind == "string";
-            let init = if string { crate::codegen::c_string(s.init.as_str().unwrap_or("")) } else { s.init.as_i64().unwrap_or(0).to_string() };
-            gl.push(m(vec![
-                ("id", Y::P(g.global_id(&s.name))),
-                ("type", Y::P(if string { "std::string".into() } else { "int".into() })),
-                ("restore_value", Y::P("no".into())),
-                ("initial_value", Y::S(init)),
-            ]));
+        if !g.links.is_empty() || saw_action {
+            g.home_assistant(&mut top, &mut gl, &mut scripts);
         }
-        top.push(("globals".into(), Y::L(gl)));
+        if !prog.subjects.is_empty() {
+            for s in &prog.subjects {
+                let string = s.kind == "string";
+                let init = if string { crate::codegen::c_string(s.init.as_str().unwrap_or("")) } else { s.init.as_i64().unwrap_or(0).to_string() };
+                gl.push(m(vec![
+                    ("id", Y::P(g.global_id(&s.name))),
+                    ("type", Y::P(if string { "std::string".into() } else { "int".into() })),
+                    ("restore_value", Y::P("no".into())),
+                    ("initial_value", Y::S(init)),
+                ]));
+            }
+            top.push(("globals".into(), Y::L(gl)));
+        }
     }
 
     // scripts that refresh the widgets bound to a variable
@@ -2156,7 +2219,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         "{}# Runs the UI in a window on your computer: `esphome run preview.yaml` (needs SDL2 and a C++ compiler).\n# The mouse acts as the touch screen.\nesphome:\n  name: {name}-preview\n\nhost:\n\nlogger:\n\ndisplay:\n  - platform: sdl\n    id: preview_display\n    dimensions:\n      width: {w}\n      height: {h}\n\ntouchscreen:\n  - platform: sdl\n    id: preview_touch\n\nlvgl:\n  touchscreens:\n    - preview_touch\n\npackages:\n  ui: !include ui.yaml\n",
         header("preview.yaml")
     );
-    let prev = if g.links.is_empty() { prev } else { prev.replace("!include ui.yaml", "!include preview-ui.yaml") };
+    let prev = if g.links.is_empty() && !saw_action { prev } else { prev.replace("!include ui.yaml", "!include preview-ui.yaml") };
     files.push(GeneratedFile::text("preview.yaml", prev));
 
     // ---- README ---------------------------------------------------------------------------------------

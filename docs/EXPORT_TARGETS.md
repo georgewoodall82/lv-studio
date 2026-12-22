@@ -137,6 +137,7 @@ How things map:
 | shared styles | the base block in `style_definitions:` (applied with `styles:`), extra selector blocks inlined on the widget as nested `pressed:`, `checked:`, `items:` … blocks; a single-block style applied on a non-main part/state is inlined there too |
 | theme (dark, primary and secondary colour) | `theme:` and per widget colours: ESPHome sets the default theme up with its own colours |
 | Button ▸ Interactions ▸ Expose tap to Home Assistant | A template event named `<widget name> tap` and an `event.trigger` action on click. See [toggling a switch from a button](HOME_ASSISTANT.md#toggle-a-switch-from-a-touchscreen-button). |
+| Widget ▸ Interactions ▸ Call Home Assistant action | A guarded `homeassistant.action` (`action` + `entity_id`) in the widget's `on_click` list, only while `api.connected`. See [activating a scene](HOME_ASSISTANT.md#activate-a-scene-from-a-touchscreen-button). |
 | events and actions | `on_click:`, `on_press:`, … with ESPHome actions; what has none (animations, toggles) is a C++ lambda using `ui_helpers.h` |
 | variables | `globals:`; changing one runs its `script:`, which updates every bound widget; bound widgets write back through `on_change` |
 

@@ -131,10 +131,19 @@ every extra block under its own selector. A single-block style (no `blocks`) kee
 apply under the ref's selector, including non-main selectors such as `main:pressed`. For a multi-block style, a
 non-main ref selector applies the matching block under that selector (once, without also applying the base there);
 if no block matches, the base block falls back to that selector. An empty `props` with blocks applies only the
-blocks. Widget local `styles` (also keyed by selector) override shared styles applied to the same selector.
+blocks. Widget local `styles` (also keyed by selector) override shared styles applied to the same selector;
+applying a shared style (editor, `apply_style` / `ops::apply_style`) removes the widget's local entries for the
+selectors that style covers so its base and state blocks take effect, while manually set local entries still win.
 
 A button may set `"esphome_tap": true` alongside `events`. It defaults to false and is omitted
 when off. Only ESPHome exports publish the button's clicks as a named event entity.
+
+A widget may set `"home_assistant_action": {"action": "scene.turn_on", "entity": "scene.movie_night"}`
+to call a Home Assistant action when clicked. Both fields default to empty and the object is
+omitted when unset. `action` is a `domain.service` name such as `scene.turn_on` or `script.turn_on`;
+`entity` is the target entity ID, and `scene.turn_on` requires a `scene.` entity. The field is
+ESPHome-only: C, MicroPython and CircuitPython exports ignore it. In ESPHome it adds a guarded
+`homeassistant.action` to the widget's `on_click` action and enables the native API when needed.
 
 An optional `home_assistant` object on a variable applies only to ESPHome. For example,
 `"home_assistant": {"entity":"climate.study","attribute":"temperature","write":true}`.

@@ -1553,3 +1553,146 @@ fn shared_style_resolution_semantics() {
     let main = only.resolved_blocks("main");
     assert_eq!(main.iter().map(|b| b.selector.as_str()).collect::<Vec<_>>(), vec!["main:checked"]);
 }
+
+#[test]
+fn apply_style_empty_base_only_clears_selectors_the_style_applies() {
+    let mut p = templates::blank("blocks_only", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let sid = ops::add_style(&mut p, "pressed_only").unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed", serde_json::from_value(json!({ "bg_color": "#111111" })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, sid, "main:checked", serde_json::from_value(json!({ "bg_color": "#222222" })).unwrap()).unwrap();
+    let w = p.find_mut(go).unwrap();
+    ops::set_local_style(w, "main", "bg_color", Some(json!("#333333"))).unwrap();
+    ops::set_local_style(w, "main:pressed", "bg_color", Some(json!("#444444"))).unwrap();
+    ops::set_local_style(w, "main:checked", "bg_color", Some(json!("#555555"))).unwrap();
+    ops::set_local_style(w, "main:hovered", "bg_color", Some(json!("#666666"))).unwrap();
+
+    assert_eq!(
+        ops::style_covered_selectors(p.style("pressed_only").unwrap(), "main").unwrap(),
+        vec!["main:checked".to_string(), "main:pressed".to_string()],
+        "an empty base does not cover `main`"
+    );
+    let removed = ops::apply_style(&mut p, go, "pressed_only", "main").unwrap();
+    assert_eq!(removed, vec!["main:checked".to_string(), "main:pressed".to_string()]);
+    let w = p.find(go).unwrap();
+    assert_eq!(w.styles["main"]["bg_color"], "#333333", "local base stays when the style has no base block");
+    assert_eq!(w.styles["main:hovered"]["bg_color"], "#666666");
+    assert!(!w.styles.contains_key("main:pressed") && !w.styles.contains_key("main:checked"));
+    assert_eq!(w.style_refs, vec![StyleRef { style: "pressed_only".into(), selector: "main".into() }]);
+
+    // non-main selector: an empty base with no matching block applies only the block selectors
+    let w = p.find_mut(go).unwrap();
+    ops::set_local_style(w, "main", "radius", Some(json!(4))).unwrap();
+    ops::set_local_style(w, "main:hovered", "radius", Some(json!(5))).unwrap();
+    ops::set_local_style(w, "main:pressed", "radius", Some(json!(6))).unwrap();
+    let removed = ops::apply_style(&mut p, go, "pressed_only", "main:hovered").unwrap();
+    assert_eq!(removed, vec!["main:pressed".to_string()]);
+    let w = p.find(go).unwrap();
+    assert_eq!(w.styles["main:hovered"]["radius"], 5);
+    assert_eq!(w.styles["main"]["radius"], 4);
+    assert!(!w.styles.contains_key("main:pressed"));
+
+    // a legacy single-block style still covers the reference selector
+    let legacy = ops::add_style(&mut p, "legacy").unwrap();
+    ops::update_style_block(&mut p, legacy, "main", serde_json::from_value(json!({ "bg_color": "#777777" })).unwrap()).unwrap();
+    assert_eq!(ops::style_covered_selectors(p.style("legacy").unwrap(), "main:hovered").unwrap(), vec!["main:hovered".to_string()]);
+}
+
+#[test]
+fn apply_style_replaces_local_overrides_and_style_from_widget_migrates_all_blocks() {
+    let mut p = templates::blank("apply", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    let sid = ops::add_style(&mut p, "style2").unwrap();
+    ops::update_style_block(&mut p, sid, "main", serde_json::from_value(json!({ "bg_color": "#333333", "radius": 8 })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed", serde_json::from_value(json!({ "bg_color": "#111111" })).unwrap()).unwrap();
+    ops::update_style_block(&mut p, sid, "main:checked", serde_json::from_value(json!({ "bg_color": "#111111", "text_color": "#F6FF00" })).unwrap()).unwrap();
+    let w = p.find_mut(go).unwrap();
+    ops::set_local_style(w, "main", "bg_opa", Some(json!(85))).unwrap();
+    ops::set_local_style(w, "main:pressed", "bg_color", Some(json!("#222222"))).unwrap();
+    ops::set_local_style(w, "main:checked", "bg_color", Some(json!("#222222"))).unwrap();
+    ops::set_local_style(w, "main:hovered", "bg_color", Some(json!("#444444"))).unwrap();
+
+    let removed = ops::apply_style(&mut p, go, "style2", "main").unwrap();
+    assert_eq!(removed, vec!["main".to_string(), "main:checked".to_string(), "main:pressed".to_string()]);
+    let w = p.find(go).unwrap();
+    assert_eq!(w.style_refs, vec![StyleRef { style: "style2".into(), selector: "main".into() }]);
+    assert!(!w.styles.contains_key("main") && !w.styles.contains_key("main:checked") && !w.styles.contains_key("main:pressed"));
+    assert_eq!(w.styles["main:hovered"]["bg_color"], "#444444", "selectors the style does not cover stay local");
+    // idempotent: applying again does not duplicate the ref or remove unrelated local styles
+    assert!(ops::apply_style(&mut p, go, "style2", "main").unwrap().is_empty());
+    assert_eq!(p.find(go).unwrap().style_refs.len(), 1);
+
+    // creating a shared style from a widget moves every local selector into it, not only the current one
+    let mut q = templates::blank("migrate", 320, 240);
+    let scr = q.screens[0].id;
+    let btn = ops::add_widget(&mut q, scr, "button", None).unwrap();
+    ops::rename_widget(&mut q, btn, "btn").unwrap();
+    let w = q.find_mut(btn).unwrap();
+    ops::set_local_style(w, "main", "bg_color", Some(json!("#333333"))).unwrap();
+    ops::set_local_style(w, "main:pressed", "bg_color", Some(json!("#111111"))).unwrap();
+    ops::set_local_style(w, "main:checked", "text_color", Some(json!("#F6FF00"))).unwrap();
+    assert_eq!(ops::style_from_widget(&mut q, btn, "copied").unwrap(), "copied");
+    let w = q.find(btn).unwrap();
+    assert!(w.styles.is_empty(), "no local blocks are left behind: {:?}", w.styles);
+    assert_eq!(w.style_refs, vec![StyleRef { style: "copied".into(), selector: "main".into() }]);
+    let sd = q.style("copied").unwrap();
+    assert_eq!(sd.props["bg_color"], "#333333");
+    assert_eq!(sd.blocks["main:pressed"]["bg_color"], "#111111");
+    assert_eq!(sd.blocks["main:checked"]["text_color"], "#F6FF00");
+}
+
+#[test]
+fn home_assistant_action_problem_and_backcompat() {
+    let ok = |action: &str, entity: &str| HomeAssistantAction { action: action.into(), entity: entity.into() }.problem();
+    assert_eq!(ok("scene.turn_on", "scene.movie_night"), None);
+    assert_eq!(ok("script.turn_on", "script.morning"), None);
+    assert_eq!(ok("light.toggle", "light.desk"), None);
+    for (action, entity) in [
+        ("", "scene.movie_night"),
+        ("scene", "scene.movie_night"),
+        ("scene.", "scene.movie_night"),
+        (".turn_on", "scene.movie_night"),
+        ("Scene.turn_on", "scene.movie_night"),
+        ("scene.turn_on.extra", "scene.movie_night"),
+        ("scene.turn-on", "scene.movie_night"),
+        ("scene.turn__on", "scene.movie_night"),
+        ("scene._turn_on", "scene.movie_night"),
+    ] {
+        assert!(ok(action, entity).is_some(), "action `{action}` should be rejected");
+    }
+    for entity in ["", "scene", "scene.", ".movie_night", "scene.Movie", "scene.movie__night", "scene.movie.night", "scene.movie-night"] {
+        assert!(ok("scene.turn_on", entity).is_some(), "entity `{entity}` should be rejected");
+    }
+    assert!(ok("scene.turn_on", "light.desk").is_some(), "scene.turn_on needs a scene entity");
+
+    let mut p = templates::blank("ha", 320, 240);
+    let scr = p.screens[0].id;
+    let go = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, go, "go").unwrap();
+    assert!(p.find(go).unwrap().home_assistant_action.is_none());
+    assert!(!p.to_json().contains("home_assistant_action"), "unset action is omitted");
+    let ha = HomeAssistantAction { action: "scene.turn_on".into(), entity: "scene.movie_night".into() };
+    assert_eq!(serde_json::from_str::<HomeAssistantAction>(r#"{"action":"scene.turn_on","entity":"scene.movie_night"}"#).unwrap(), ha);
+    assert_eq!(serde_json::from_str::<HomeAssistantAction>(r#"{}"#).unwrap(), HomeAssistantAction::default());
+    ops::patch_widget(&mut p, go, &json!({ "home_assistant_action": { "action": "scene.turn_on", "entity": "scene.movie_night" } })).unwrap();
+    assert_eq!(p.find(go).unwrap().home_assistant_action.as_ref(), Some(&ha));
+    let q = Project::from_json(&p.to_json()).unwrap();
+    assert_eq!(q.find(go).unwrap().home_assistant_action, Some(ha));
+    assert!(ops::patch_widget(&mut p, go, &json!({ "home_assistant_action": { "action": "scene.turn_on", "entity": "light.desk" } })).is_err());
+    assert!(ops::patch_widget(&mut p, go, &json!({ "home_assistant_action": { "action": "nope", "entity": "scene.x" } })).is_err());
+    ops::patch_widget(&mut p, go, &json!({ "home_assistant_action": null })).unwrap();
+    assert!(p.find(go).unwrap().home_assistant_action.is_none());
+
+    // older files without the field load unchanged
+    let mut with_action = p.clone();
+    with_action.find_mut(go).unwrap().home_assistant_action = Some(HomeAssistantAction { action: "scene.turn_on".into(), entity: "scene.movie_night".into() });
+    let mut v: serde_json::Value = serde_json::from_str(&with_action.to_json()).unwrap();
+    assert!(v["screens"][0]["children"][0].get("home_assistant_action").is_some());
+    v["screens"][0]["children"][0].as_object_mut().unwrap().remove("home_assistant_action");
+    let old = Project::from_json(&v.to_string()).unwrap();
+    assert_eq!(old.find(go).unwrap().home_assistant_action, None);
+}

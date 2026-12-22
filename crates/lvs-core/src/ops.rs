@@ -1,7 +1,7 @@
 //! Editing operations on a [`Project`]. Both the GUI and the MCP server go through these so
 //! that every client gets identical validation and defaults.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use serde_json::{json, Value};
 
@@ -423,6 +423,62 @@ pub fn update_style_block(p: &mut Project, style_id: Id, selector: &str, props: 
     Ok(())
 }
 
+/// Canonical selectors a shared style touches when applied with `selector`: the selectors of the
+/// blocks `resolved_blocks` actually emits (base, states and parts). A multi-block style with an
+/// empty base emits nothing under the reference selector, so a local block there is not covered.
+pub fn style_covered_selectors(sd: &StyleDef, selector: &str) -> Res<Vec<String>> {
+    let sel = validate_selector(selector)?;
+    let covered: BTreeSet<String> = sd.resolved_blocks(&sel).into_iter().map(|b| b.selector).collect();
+    Ok(covered.into_iter().collect())
+}
+
+/// Remove the widget-local style entries for the given covered selectors, returning the removed
+/// canonical selectors in sorted order.
+pub fn clear_style_overrides(w: &mut Widget, covered: &[String]) -> Vec<String> {
+    let mut removed: Vec<String> = covered.iter().filter(|s| w.styles.contains_key(*s)).cloned().collect();
+    removed.sort();
+    removed.dedup();
+    for s in &removed {
+        w.styles.remove(s);
+    }
+    removed
+}
+
+/// Apply a shared style to a widget and remove widget-local style entries for every selector the
+/// style applies (`resolved_blocks`), so the shared style actually takes effect.
+/// Returns the removed local selectors in canonical order.
+pub fn apply_style(p: &mut Project, widget_id: Id, style: &str, selector: &str) -> Res<Vec<String>> {
+    let sd = p.style(style).ok_or_else(|| format!("no style named `{style}`"))?.clone();
+    let covered = style_covered_selectors(&sd, selector)?;
+    let sel = validate_selector(selector)?;
+    let w = p.find_mut(widget_id).ok_or_else(|| format!("no widget with id {widget_id}"))?;
+    if !w.style_refs.iter().any(|r| r.style == style && r.selector == sel) {
+        w.style_refs.push(StyleRef { style: style.to_string(), selector: sel });
+    }
+    Ok(clear_style_overrides(w, &covered))
+}
+
+/// Create a shared style from all of a widget's local style blocks (`main` -> `props`, other
+/// selectors -> `blocks`), clear the local styles and apply the new style with selector `main`.
+/// Returns the final (sanitized) style name.
+pub fn style_from_widget(p: &mut Project, widget_id: Id, name: &str) -> Res<String> {
+    let w = p.find(widget_id).ok_or_else(|| format!("no widget with id {widget_id}"))?;
+    for (sel, props) in &w.styles {
+        validate_selector(sel)?;
+        if let Some(k) = props.keys().find(|k| registry::style_prop(k).is_none()) {
+            return Err(format!("unknown style property `{k}`"));
+        }
+    }
+    let id = add_style(p, name)?;
+    let final_name = p.styles.iter().find(|s| s.id == id).map(|s| s.name.clone()).ok_or("the new style disappeared")?;
+    let local = std::mem::take(&mut p.find_mut(widget_id).unwrap().styles);
+    for (sel, props) in local {
+        update_style_block(p, id, &sel, props)?;
+    }
+    p.find_mut(widget_id).unwrap().style_refs.push(StyleRef { style: final_name.clone(), selector: "main".into() });
+    Ok(final_name)
+}
+
 // ---------------------------------------------------------------------------------------------
 // JSON patching (MCP)
 // ---------------------------------------------------------------------------------------------
@@ -510,7 +566,7 @@ pub fn coerce_prop(kind: &PropKind, v: &Value) -> Res<Value> {
 
 /// Apply a JSON patch to a widget. Recognised keys:
 /// `name`, `x`, `y`, `w`/`width`, `h`/`height`, `align`, `props`, `style`, `style_refs`,
-/// `flags`, `states`, `layout`, `cell`, `locked`, `editor_hidden`, `note`.
+/// `flags`, `states`, `layout`, `cell`, `locked`, `editor_hidden`, `note`, `home_assistant_action`.
 pub fn patch_widget(p: &mut Project, id: Id, patch: &Value) -> Res<Vec<String>> {
     let obj = patch.as_object().ok_or("patch must be a JSON object")?;
     let mut warnings = vec![];
@@ -647,6 +703,17 @@ pub fn patch_widget(p: &mut Project, id: Id, patch: &Value) -> Res<Vec<String>> 
             "locked" => w.locked = v.as_bool().unwrap_or(false),
             "editor_hidden" => w.editor_hidden = v.as_bool().unwrap_or(false),
             "note" => w.note = v.as_str().unwrap_or("").to_string(),
+            "home_assistant_action" => {
+                if v.is_null() {
+                    w.home_assistant_action = None;
+                } else {
+                    let ha: HomeAssistantAction = serde_json::from_value(v.clone()).map_err(|e| format!("home_assistant_action: {e}"))?;
+                    if let Some(problem) = ha.problem() {
+                        return Err(format!("Home Assistant · {}: {problem}", w.name));
+                    }
+                    w.home_assistant_action = Some(ha);
+                }
+            }
             "component" => {
                 let n = v.as_str().unwrap_or("");
                 if !component_names.iter().any(|c| c == n) {
