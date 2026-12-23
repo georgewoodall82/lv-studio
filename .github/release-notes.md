@@ -1,3 +1,9 @@
+## LV Studio 0.7.1
+
+- Fixed removing an image or font asset leaving references behind. Deleting an asset now clears it from screen and widget styles (including pressed/checked blocks), shared styles, components, action icons/images and the theme font, all in one undoable step. So ESPHome and the C/Python exports don't reference a background that isn't there anymore.
+- If an older project still has a dangling asset reference, validation flags it and the exports skip it instead of emitting broken YAML or code.
+- Thanks to @ageurtse for the report!
+
 ## LV Studio 0.7.0
 
 - Big UI cleanup. The whole editor has one consistent set of colours, text sizes and controls now. The toolbar is tidier (Run and Export on the right, view controls in a small floating bar on the canvas), the left panel tabs are labelled (Widgets, Assets, Styles, Data, Components), and the New project, Project settings, Code export, Starter project, AI assistant and Keyboard shortcuts dialogs got a redesign.
