@@ -16,7 +16,8 @@ A project is one pretty-printed JSON document (`*.lvstudio`, format version 1). 
                     "steps": [ { "target": "status_label", "prop": "opacity", "from": 255, "to": 90, "duration": 900,
                                  "easing": "ease_in_out", "repeat": -1, "playback": 900 } ] } ],
   "assets": [ { "id": 5, "name": "logo", "kind": "image", "path": "assets/logo.png", "format": "auto" },
-              { "id": 6, "name": "inter", "kind": "font", "path": "assets/Inter.ttf", "subset": true, "keep_chars": "äöü" } ],
+              { "id": 6, "name": "inter", "kind": "font", "path": "assets/Inter.ttf", "subset": true, "keep_chars": "äöü",
+                "glyphs": [ { "name": "lightbulb", "code": "U+F0643" } ] } ],
   "components": [ { "id": 6, "name": "footer_bar", "root": { /* widget */ } } ],
   "next_id": 40
 }
@@ -26,7 +27,7 @@ A project is one pretty-printed JSON document (`*.lvstudio`, format version 1). 
 
 `display.color_format` (`RGB565`, `RGB888`, `ARGB8888`, `XRGB8888`) is the colour format of the target framebuffer. The preview renders in it (RGB565 shows the same gradient banding as a 16-bit panel), images are converted to it, and the exported README lists the matching `LV_COLOR_FORMAT_DEFAULT` / `LV_COLOR_DEPTH` setting together with the other `lv_conf.h` options the UI needs (fonts, `LV_USE_OBSERVER`, ...).
 
-Font assets (`kind: "font"`) have `subset` (default `true`, also for files saved before the field existed) and `keep_chars`. On export a subset font keeps only the glyphs for the characters in the project's text (labels, options, tab names, variable start values), printable ASCII and `keep_chars`, so the TTF linked into the firmware is a few kilobytes instead of the whole file. With `subset: false` the whole file is exported. The preview always draws with the whole font.
+Font assets (`kind: "font"`) have `subset` (default `true`, also for files saved before the field existed), `keep_chars` and an optional `glyphs` list of `{ "name": "...", "code": "U+F0643" }` (`code` accepts `U+`, `0x`, `\U` or bare hex). Glyph names are global across the project's font assets and must be unique. In a label text `\N{name}` expands to the named glyph, and `\U000F0643` / `\uF643` expand to the code point; unknown names and malformed escapes stay literal and unknown names produce a validation warning. On export a subset font keeps only the glyphs for the characters in the project's text (labels, options, tab names, variable start values), the declared glyphs, printable ASCII (when the font has it) and `keep_chars`, so the TTF linked into the firmware is a few kilobytes instead of the whole file. With `subset: false` the whole file is exported. The preview always draws with the whole font.
 
 `display.board` is the id of the catalog board the project was made for (`crates/lvs-core/src/boards.rs`), empty for a custom display. Selecting a catalog board in Project settings ▸ Hardware clears `display.hw` so the board's preset description is used; editing that hardware saves a copy in `display.hw` (and "Reset to board preset" removes it again, so the preset is used once more). `display.hw` (optional) is a hardware description for custom displays, edited catalog-board hardware (stored next to `display.board`) and starter projects of boards that are not in the catalog: microcontroller, display and touch driver ids, pins, backlight (`none`, `gpio`, `pwm` or an I2C helper chip), and for SPI and 8080 parallel panels `invert` / `bgr` (inverted colours, swapped red and blue), `flip` (turned by 180°) and `gap_x` / `gap_y` (where the visible area starts inside the controller's memory). The display `bus` is `rgb16`, `spi`, `i80` (8080 parallel: `wr`, `rd`, `dc`, `cs`, `rst`, `data` with 8 or 16 pins, `freq_hz`) or `qspi` (`cs`, `sclk`, `data` with 4 pins, `rst`, `freq_hz`, 0 = the library's speed); RGB buses may also set `pclk_idle_high` / `de_idle_high` / `hsync_idle_low` / `vsync_idle_low` and `init_spi` (`cs`, `sclk`, `mosi`: the 3-wire SPI some controllers such as the ST7701 are set up over). `display.init` picks one of a controller's start-up sequences (`type1` ... `type9` for the ST7701). `display.hw.esphome_init_sequence` (default `[]`) is the byte-wise start-up table for ESPHome instead: a list of commands, each a list of bytes (`[[1], [255, 119, 1, 0, 0, 16], [205, 0]]`); the Hardware editor shows one command per line in decimal or `0x` hex and parser errors are never saved. The Sunton ESP32-4848S040 preset carries this table; the other board presets keep an empty one. The backlight may also be `controller` (AMOLED: brightness set in the display controller, `enable_pin` powers the panel), and `native_usb` says the board's only USB port is the chip's own The touch controller may carry `swap_xy`, `mirror_x`, `mirror_y`, `raw_x_max`, `raw_y_max` (axis conversion, applied in that order) and, for resistive panels, `calibration` (TFT_eSPI's five `setTouch` numbers); its `reset` is `none`, `pin`, `i2c_byte` or `pca9557` (an I/O expander on the touch I2C bus). All of these fields are optional (`crates/lvs-core/src/hw.rs`; `lv-studio boards --hw <board id>` prints one).
 
@@ -54,7 +55,7 @@ Themes and components can be shared between projects as self-contained JSON bund
 }
 ```
 
-Exporting a theme can leave out the shared styles (`include_styles: false`); the assets referenced by `theme.font` (`ttf:<asset>:<px>`) and, when styles are included, by style `bg_image_src` / `text_font` properties are embedded. Importing replaces the project's theme and merges the styles: a style with a new name is added, one whose name, properties and blocks already match is reused, and one with the same name but different properties or blocks is added under a unique name (`card2`). Assets with the same name, kind, format, `subset`, `keep_chars` and identical bytes are reused; a conflicting asset gets a unique asset name and a unique file name in `assets/`. Importing a bundle with new assets into an unsaved project fails with "Save the project first…", because the files have nowhere to go; if writing an asset fails, files already written by that import are removed again. Screens, widgets, variables and animations are untouched.
+Exporting a theme can leave out the shared styles (`include_styles: false`); the assets referenced by `theme.font` (`ttf:<asset>:<px>`) and, when styles are included, by style `bg_image_src` / `text_font` properties are embedded. Importing replaces the project's theme and merges the styles: a style with a new name is added, one whose name, properties and blocks already match is reused, and one with the same name but different properties or blocks is added under a unique name (`card2`). Assets with the same name, kind, format, `subset`, `keep_chars`, `glyphs` and identical bytes are reused; a conflicting asset gets a unique asset name and a unique file name in `assets/`. Importing a bundle with new assets into an unsaved project fails with "Save the project first…", because the files have nowhere to go; if writing an asset fails, files already written by that import are removed again. Screens, widgets, variables and animations are untouched.
 
 ```jsonc
 // .lvcomp
@@ -94,7 +95,7 @@ A component that contains an instance of another component must have it detached
 ```
 
 Colors are `#RRGGBB`. Text may contain LVGL symbol glyphs (private-use code points); editors and MCP accept `{home}`
-style tokens. Fonts are `montserrat_8 … montserrat_48`, `unscii_8/16` or `ttf:<asset>:<px>`.
+style tokens, font glyph escapes `\N{name}`, `\U000F0643` and `\uF643`. Fonts are `montserrat_8 … montserrat_48`, `unscii_8/16` or `ttf:<asset>:<px>`.
 Radius `32767` means `LV_RADIUS_CIRCLE`.
 
 Style selectors are `part`, `part:state` or `part:state+state`. The states are `alt`, `checked`, `focused`,
@@ -140,7 +141,7 @@ when off. Only ESPHome exports publish the button's clicks as a named event enti
 
 A widget may set `"home_assistant_action": {"action": "scene.turn_on", "entity": "scene.movie_night"}`
 to call a Home Assistant action when clicked. Both fields default to empty and the object is
-omitted when unset. `action` is a `domain.service` name such as `scene.turn_on` or `script.turn_on`;
+omitted when unset. `action` is a `domain.service` name such as `scene.turn_on` or `script.turn_on` (`scene.activate` is accepted as an alias for `scene.turn_on`);
 `entity` is the target entity ID, and `scene.turn_on` requires a `scene.` entity. The field is
 ESPHome-only: C, MicroPython and CircuitPython exports ignore it. In ESPHome it adds a guarded
 `homeassistant.action` to the widget's `on_click` action and enables the native API when needed.

@@ -9,6 +9,7 @@ pub mod compat;
 pub mod emit;
 pub mod esphome;
 pub mod fontsub;
+pub mod glyphs;
 pub mod ir;
 pub mod model;
 pub mod mpy;

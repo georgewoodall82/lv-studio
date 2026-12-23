@@ -22,7 +22,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use crate::assets;
-use crate::codegen::{subset_font_bytes, GeneratedFile, GENERATOR};
+use crate::codegen::{GeneratedFile, GENERATOR};
 use crate::emit::build_program;
 use crate::hw::{Backlight, Bus, Hw, TouchBus};
 use crate::ir::*;
@@ -62,8 +62,13 @@ fn quote(s: &str) -> String {
             c if (c as u32) < 0x20 => {
                 let _ = write!(o, "\\x{:02x}", c as u32);
             }
-            c if (0xE000..=0xF8FF).contains(&(c as u32)) => {
-                let _ = write!(o, "\\u{:04X}", c as u32);
+            c if crate::codegen::is_pua(c) => {
+                let cp = c as u32;
+                if cp <= 0xFFFF {
+                    let _ = write!(o, "\\u{:04X}", cp);
+                } else {
+                    let _ = write!(o, "\\U{:08X}", cp);
+                }
             }
             c => o.push(c),
         }
@@ -1931,7 +1936,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
             continue;
         }
         saw_action = true;
-        g.nodes[n].events.push(("on_click".into(), vec![connected_action(&ha.action, &ha.entity)]));
+        g.nodes[n].events.push(("on_click".into(), vec![connected_action(&ha.normalized_action(), &ha.entity)]));
     }
 
     // ---- shared styles ----------------------------------------------------------------------
@@ -2081,25 +2086,80 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     // fonts
     let mut font_yaml: Vec<Y> = vec![];
     let mut asset_files: Vec<GeneratedFile> = vec![];
-    let mut chars = crate::fontsub::base_chars();
-    chars.extend(prog.used_chars());
+    let used = prog.used_chars();
     for (var, reference) in g.fonts.clone() {
         let Some(fd) = prog.font_var(&reference) else { continue };
         let Some(a) = p.asset(&fd.asset) else { continue };
         let path = assets::asset_file(p, project_dir, a);
         match crate::vfs::read(&path) {
-            Ok(bytes) => {
-                let bytes = if a.subset { subset_font_bytes(a, bytes, &prog, &mut g.warnings) } else { bytes };
-                let mut all = chars.clone();
-                all.extend(a.keep_chars.chars());
-                // ESPHome rejects a glyph the font file lacks, so list only what this font has (a character used
-                // with another font, such as an icon, is left out). An unreadable font keeps the full list.
-                let all = crate::fontsub::chars_in_font(&bytes, &all).unwrap_or(all);
+            Ok(original) => {
+                // Request only the text used in the UI plus declared glyphs and keep_chars. Filter against
+                // the ORIGINAL font's cmap: subsetting an icon-only font to zero glyphs drops its cmap.
+                let mut requested: BTreeSet<char> = used.clone();
+                requested.extend(a.keep_chars.chars());
+                let declared: BTreeSet<char> = a.glyphs.iter().filter_map(|g| crate::glyphs::parse_codepoint(&g.code).ok()).collect();
+                requested.extend(declared.iter().copied());
+                let mut glyph_chars = BTreeSet::new();
+                let readable = match crate::fontsub::chars_in_font(&original, &requested) {
+                    Ok(mapped) => {
+                        glyph_chars.extend(mapped);
+                        // A text font (most printable ASCII present) keeps printable ASCII for text set at
+                        // run time; an icon font maps none and gets only its requested/declared glyphs.
+                        if let Ok(ascii) = crate::fontsub::chars_in_font(&original, &crate::fontsub::base_chars()) {
+                            if ascii.len() >= 0x20 {
+                                glyph_chars.extend(ascii);
+                            }
+                        }
+                        if let Ok(mapped_declared) = crate::fontsub::chars_in_font(&original, &declared) {
+                            for glyph in &a.glyphs {
+                                if let Ok(c) = crate::glyphs::parse_codepoint(&glyph.code) {
+                                    if !mapped_declared.contains(&c) {
+                                        g.warnings.push(format!("font asset `{}`: glyph `{}` ({}) is not in the font", a.name, glyph.name, crate::glyphs::format_codepoint(c)));
+                                    }
+                                }
+                            }
+                        }
+                        true
+                    }
+                    Err(e) => {
+                        g.warnings.push(format!("font asset `{}`: {e}; listing the requested glyphs as written", a.name));
+                        glyph_chars.extend(requested.iter().copied());
+                        false
+                    }
+                };
+                let _ = readable;
+                glyph_chars.retain(|c| (*c as u32) >= 0x20);
+                if glyph_chars.is_empty() {
+                    let fallback = crate::fontsub::lowest_char_in_font(&original).ok().flatten();
+                    if let Some(c) = fallback {
+                        glyph_chars.insert(c);
+                        g.warnings.push(format!("font asset `{}` has no glyphs used by the UI; add Glyphs or extra characters (using {})", a.name, crate::glyphs::format_codepoint(c)));
+                    } else {
+                        glyph_chars.insert(' ');
+                        g.warnings.push(format!("font asset `{}` has no glyphs used by the UI and its glyphs could not be read; add Glyphs or extra characters", a.name));
+                    }
+                }
+                let bytes = if a.subset {
+                    match crate::fontsub::subset_ttf(&original, &glyph_chars) {
+                        Ok(s) if s.kept > 0 && s.bytes.len() < original.len() && crate::fontsub::has_cmap(&s.bytes) => s.bytes,
+                        Ok(s) if s.kept == 0 => {
+                            g.warnings.push(format!("font asset `{}`: none of the requested characters are in the font; exporting the whole file", a.name));
+                            original
+                        }
+                        Ok(_) => original,
+                        Err(e) => {
+                            g.warnings.push(format!("font `{}` is exported whole: {e}", a.name));
+                            original
+                        }
+                    }
+                } else {
+                    original
+                };
                 let file = format!("assets/{}.ttf", a.name);
                 if !asset_files.iter().any(|f| f.path == file) {
                     asset_files.push(GeneratedFile { path: file.clone(), content: bytes, overwrite: true });
                 }
-                let glyphs: String = all.into_iter().filter(|c| (*c as u32) >= 0x20 && !(0xE000..=0xF8FF).contains(&(*c as u32))).collect();
+                let glyphs: String = glyph_chars.into_iter().collect();
                 font_yaml.push(m(vec![("file", Y::S(file)), ("id", Y::P(var.clone())), ("size", num(fd.px)), ("glyphs", Y::S(glyphs))]));
             }
             Err(e) => g.warnings.push(format!("font asset `{}`: {}: {e}", a.name, path.display())),

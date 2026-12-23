@@ -223,7 +223,7 @@ fn align_picker(ui: &mut Ui, align: &mut String) -> bool {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Essentials / quick style (shared by Appearance and Properties)
+// Essentials / quick style (Properties tab only)
 // ---------------------------------------------------------------------------------------------
 
 const ESS_ROW_H: f32 = 32.0;
@@ -266,7 +266,7 @@ fn style_i64(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64))
 }
 
-/// Label column used by the Essentials rows: the field label plus a grey/italic placeholder
+/// Label column used by the Quick style (Essentials) rows: the field label plus a grey/italic placeholder
 /// ("Default" or "Inherited") when the value is not set locally.
 fn essentials_label_col(ui: &mut Ui, label: &str, status: Option<(&str, String)>, p: theme::Palette) {
     ui.allocate_ui_with_layout(Vec2::new(fields::LABEL_W, ESS_ROW_H), Layout::top_down(Align::Min), |ui| {
@@ -379,7 +379,7 @@ fn essentials_int_row(ui: &mut Ui, label: &str, keys: &[&str], min: i64, max: i6
     });
 }
 
-/// The "Essentials" card: always-visible background, text, radius and padding editors writing to
+/// The Quick style ("Essentials") card: always-visible background, text, radius and padding editors writing to
 /// this widget's local `main` style block.
 fn essentials_card(ui: &mut Ui, id: Id, surface: &'static str, w: &mut Widget, inherited: &[(String, Props)]) {
     let p = pal(ui);
@@ -985,7 +985,6 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     }
     let p = pal(ui);
     let counts = selector_counts(&w.styles);
-    let inherited_main = inherited_blocks(cx, &w, "main");
 
     // ---- state & part selector (always visible at the top) -----------------------------------
     let selector_before = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
@@ -1018,11 +1017,6 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         }
     });
     let selector = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
-
-    // ---- essentials card ---------------------------------------------------------------------
-    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 4 }).show(ui, |ui| {
-        essentials_card(ui, id, "appearance", &mut w, &inherited_main);
-    });
 
     // Flush the local edits before shared-style actions read/update the project.
     if w != orig {
@@ -1176,7 +1170,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     });
     if props.is_empty() {
         let hint = if selector == "main" {
-            "No local overrides yet — use Essentials above or click a property below to add it.".to_string()
+            "No local overrides yet — click a property below to add it.".to_string()
         } else {
             format!("No local overrides for {} yet — click a property below to add it.", friendly_selector(&selector))
         };
@@ -1545,7 +1539,7 @@ fn home_assistant_action_editor(ui: &mut Ui, id: Id, w: &mut Widget) {
     let r = ui.add(
         egui::TextEdit::singleline(&mut action)
             .id(action_id)
-            .hint_text("scene.turn_on, script.turn_on, ...")
+            .hint_text("scene.turn_on (or scene.activate), script.turn_on, ...")
             .desired_width(f32::INFINITY),
     );
     if r.changed() {

@@ -707,7 +707,8 @@ pub fn patch_widget(p: &mut Project, id: Id, patch: &Value) -> Res<Vec<String>> 
                 if v.is_null() {
                     w.home_assistant_action = None;
                 } else {
-                    let ha: HomeAssistantAction = serde_json::from_value(v.clone()).map_err(|e| format!("home_assistant_action: {e}"))?;
+                    let mut ha: HomeAssistantAction = serde_json::from_value(v.clone()).map_err(|e| format!("home_assistant_action: {e}"))?;
+                    ha.action = ha.normalized_action();
                     if let Some(problem) = ha.problem() {
                         return Err(format!("Home Assistant · {}: {problem}", w.name));
                     }

@@ -124,11 +124,11 @@ How it works:
 
 ### Activate a scene from a touchscreen button
 
-A button can call a Home Assistant action directly, for example turning on a scene. The action only runs while the panel is connected to Home Assistant.
+A button can call a Home Assistant action directly, for example turning on a scene (`scene.turn_on`; `scene.activate` is accepted as an alias). The action only runs while the panel is connected to Home Assistant (no state subscription is needed).
 
 1. With **Export as** set to ESPHome, select the **Button** itself (not its child label) and give it a unique name, for example `movie_button`.
 2. Open **Interactions** and tick **Call Home Assistant action**. Leave **Action** as `scene.turn_on` and enter the scene's entity ID under **Entity ID**, for example `scene.movie_night`.
-3. Export and upload. The generated `ui.yaml` adds an `api.connected` check to the button's `on_click` action, then calls `homeassistant.action` with `action: scene.turn_on` and `data: entity_id: "scene.movie_night"`. Pressing the button on the panel sends the action.
+3. Export and upload. The generated `ui.yaml` adds an `api.connected` check to the button's `on_click` action, then calls `homeassistant.action` with `action: scene.turn_on` and `data: entity_id: "scene.movie_night"`. Pressing the button on the panel sends the action. `scene.activate` is accepted as an alias for `scene.turn_on` and is written as `scene.turn_on`.
 4. In Home Assistant, open **Settings ▸ Devices & services ▸ ESPHome**, configure this panel and enable **Allow the device to perform Home Assistant actions**. Scenes and other actions need this permission.
 
 The same fields accept other actions such as `script.turn_on` or `light.toggle`; use the matching entity ID for the action. Local click actions on the button still run as well. The panel does not show the scene's state because scenes have no on/off state in Home Assistant.

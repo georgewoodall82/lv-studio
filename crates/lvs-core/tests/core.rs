@@ -1696,3 +1696,59 @@ fn home_assistant_action_problem_and_backcompat() {
     let old = Project::from_json(&v.to_string()).unwrap();
     assert_eq!(old.find(go).unwrap().home_assistant_action, None);
 }
+
+
+#[test]
+fn glyph_codes_and_escapes() {
+    use lvs_core::glyphs;
+    assert_eq!(glyphs::parse_codepoint("U+F0643").unwrap(), '\u{F0643}');
+    assert_eq!(glyphs::parse_codepoint("0xF0643").unwrap(), '\u{F0643}');
+    assert_eq!(glyphs::parse_codepoint("\\U000F0643").unwrap(), '\u{F0643}');
+    assert_eq!(glyphs::parse_codepoint("f0643").unwrap(), '\u{F0643}');
+    assert_eq!(glyphs::format_codepoint('\u{F0643}'), "U+F0643");
+    for bad in ["", "U+", "U+110000", "U+D800", "U+0001", "xyz", "123456789"] {
+        assert!(glyphs::parse_codepoint(bad).is_err(), "{bad}");
+    }
+    let mut map = std::collections::BTreeMap::new();
+    map.insert("lightbulb".to_string(), '\u{F0643}');
+    let r = |t: &str| glyphs::resolve_text(t, &map);
+    assert_eq!(r("\\N{lightbulb} lamp"), "\u{F0643} lamp");
+    assert_eq!(r("\\U000F0643"), "\u{F0643}");
+    assert_eq!(r("\\u00e9"), "é");
+    assert_eq!(r("\\N{missing}"), "\\N{missing}");
+    assert_eq!(r("C:\\Users"), "C:\\Users");
+    assert_eq!(r("\\\\U000F0643"), "\\U000F0643");
+    assert_eq!(glyphs::unknown_names("\\N{nope} \\N{lightbulb} \\N{nope}", &map), vec!["nope".to_string()]);
+}
+
+#[test]
+fn glyph_assets_roundtrip_and_validate() {
+    let old: Asset = serde_json::from_str(r#"{"id":1,"name":"f","kind":"font","path":"f.ttf"}"#).unwrap();
+    assert!(old.glyphs.is_empty());
+    let mut p = templates::blank("t", 320, 240);
+    let mut a = Asset::new(1, "icons", "font", "icons.ttf", "auto");
+    a.glyphs.push(FontGlyph { name: "lightbulb".into(), code: "U+F0643".into() });
+    p.assets.push(a);
+    let json_text = p.to_json();
+    assert!(json_text.contains("\"glyphs\"") && json_text.contains("\"U+F0643\""), "{json_text}");
+    let q = Project::from_json(&p.to_json()).unwrap();
+    assert_eq!(q.glyph_map().get("lightbulb"), Some(&'\u{F0643}'));
+    // duplicate names and bad codes are errors; unknown named references are warnings
+    let mut dup = p.clone();
+    dup.assets[0].glyphs.push(FontGlyph { name: "lightbulb".into(), code: "U+F0644".into() });
+    dup.assets[0].glyphs.push(FontGlyph { name: "bad name".into(), code: "nope".into() });
+    let s = dup.screens[0].id;
+    let lbl = ops::add_widget(&mut dup, s, "label", None).unwrap();
+    dup.find_mut(lbl).unwrap().props.insert("text".into(), json!("\\N{missing}"));
+    let issues = validate::validate(&dup);
+    assert!(issues.iter().filter(|i| i.level == validate::Level::Error).count() >= 3, "{issues:?}");
+    assert!(issues.iter().any(|i| i.level == validate::Level::Warning && i.message.contains("missing")), "{issues:?}");
+}
+
+#[test]
+fn supplementary_glyph_string_escapes() {
+    let sp = "\u{F0643}";
+    assert_eq!(codegen::c_string(sp), "\"\\363\\260\\231\\203\"");
+    assert_eq!(mpy::py_string(sp), "\"\\U000f0643\"");
+    assert_eq!(mpy::py_string("\u{F643}"), "\"\\uf643\"");
+}

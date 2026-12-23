@@ -787,16 +787,23 @@ pub struct HomeAssistantAction {
 }
 
 impl HomeAssistantAction {
+    /// Canonical Home Assistant action name: accepts `scene.activate` as an alias for `scene.turn_on`.
+    pub fn normalized_action(&self) -> String {
+        let a = self.action.trim();
+        if a == "scene.activate" { "scene.turn_on".into() } else { a.to_string() }
+    }
+
     pub fn problem(&self) -> Option<&'static str> {
         let slug = |s: &str| !s.is_empty() && !s.starts_with('_') && !s.ends_with('_') && !s.contains("__")
             && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
-        if !self.action.split_once('.').is_some_and(|(domain, service)| slug(domain) && slug(service)) {
+        let action = self.normalized_action();
+        if !action.split_once('.').is_some_and(|(domain, service)| slug(domain) && slug(service)) {
             return Some("Use an action like scene.turn_on (lowercase domain.service, for example scene.turn_on).");
         }
         if !self.entity.split_once('.').is_some_and(|(domain, name)| slug(domain) && slug(name)) {
             return Some("Paste an entity ID like scene.movie_night, without spaces.");
         }
-        if self.action == "scene.turn_on" && !self.entity.starts_with("scene.") {
+        if action == "scene.turn_on" && !self.entity.starts_with("scene.") {
             return Some("scene.turn_on needs a scene entity like scene.movie_night.");
         }
         None
@@ -875,6 +882,15 @@ impl HomeAssistant {
     }
 }
 
+/// A named code point of a font asset, usable in labels as `\N{name}`.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct FontGlyph {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub code: String,
+}
+
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Asset {
     pub id: Id,
@@ -893,10 +909,22 @@ pub struct Asset {
     /// code sets at run time (for example `äöüß` or a whole alphabet).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub keep_chars: String,
+    /// For fonts: named glyph code points (for example `lightbulb` -> `U+F0643`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub glyphs: Vec<FontGlyph>,
 }
 impl Asset {
     pub fn new(id: Id, name: &str, kind: &str, path: &str, format: &str) -> Asset {
-        Asset { id, name: name.into(), kind: kind.into(), path: path.into(), format: format.into(), subset: true, keep_chars: String::new() }
+        Asset {
+            id,
+            name: name.into(),
+            kind: kind.into(),
+            path: path.into(),
+            format: format.into(),
+            subset: true,
+            keep_chars: String::new(),
+            glyphs: Vec::new(),
+        }
     }
 }
 fn default_img_fmt() -> String {
@@ -1046,6 +1074,11 @@ impl Project {
     pub fn style(&self, name: &str) -> Option<&StyleDef> {
         self.styles.iter().find(|s| s.name == name)
     }
+    /// Named glyphs across all font assets (first definition wins; validation reports duplicates).
+    pub fn glyph_map(&self) -> BTreeMap<String, char> {
+        crate::glyphs::glyph_map(&self.assets)
+    }
+
     pub fn asset(&self, name: &str) -> Option<&Asset> {
         self.assets.iter().find(|a| a.name == name)
     }

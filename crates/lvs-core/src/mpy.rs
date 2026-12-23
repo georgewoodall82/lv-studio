@@ -150,8 +150,13 @@ pub fn py_string(s: &str) -> String {
             c if (c as u32) < 0x20 => {
                 let _ = write!(cur, "\\x{:02x}", c as u32);
             }
-            c if (0xE000..=0xF8FF).contains(&(c as u32)) => {
-                let _ = write!(cur, "\\u{:04x}", c as u32);
+            c if crate::codegen::is_pua(c) => {
+                let cp = c as u32;
+                if cp <= 0xFFFF {
+                    let _ = write!(cur, "\\u{:04x}", cp);
+                } else {
+                    let _ = write!(cur, "\\U{:08x}", cp);
+                }
             }
             c => cur.push(c),
         }

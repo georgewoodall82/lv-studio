@@ -1675,54 +1675,57 @@ fn toolbar(ui: &mut Ui, cx: &mut Cx) {
     let avail = ui.available_width();
     let right_w = 190.0;
     let left_w = (avail * 0.34).clamp(230.0, 320.0).min((avail - right_w - 230.0).max(180.0));
-    let mid_w = (avail - left_w - right_w).max(0.0);
-    ui.horizontal_centered(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        // ---- document zone -----------------------------------------------------------------
-        ui.allocate_ui_with_layout(Vec2::new(left_w, 40.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = theme::S2;
-            project_menu_button(ui, cx);
-            if cx.s.dirty {
-                ui.label(RichText::new("●").color(p.accent).size(9.0)).on_hover_text("Unsaved changes");
-            }
-            theme::separator_v(ui);
-            let undo_tip = format!("Undo ({})", theme::shortcut_label(ui.ctx(), Modifiers::COMMAND, "Z"));
-            if theme::icon_button(ui, icons::UNDO_2, &undo_tip, false).clicked() && cx.s.can_undo() {
-                cx.acts.push(Action::Undo);
-            }
-            let redo_tip = format!("Redo ({})", theme::shortcut_label(ui.ctx(), Modifiers::COMMAND | Modifiers::SHIFT, "Z"));
-            if theme::icon_button(ui, icons::REDO_2, &redo_tip, false).clicked() && cx.s.can_redo() {
-                cx.acts.push(Action::Redo);
-            }
-        });
-        // ---- device + app theme zone -------------------------------------------------------
-        ui.allocate_ui_with_layout(Vec2::new(mid_w, 40.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_width(mid_w);
-            ui.add_space(theme::S4);
-            ui.spacing_mut().item_spacing.x = theme::S3;
-            ui.label(theme::caption(ui, "Device"));
-            device_selector(ui, cx);
-            app_theme_button(ui, cx);
-        });
-        // ---- build actions zone ------------------------------------------------------------
-        ui.allocate_ui_with_layout(Vec2::new(right_w, 40.0), Layout::right_to_left(Align::Center), |ui| {
-            ui.set_width(right_w);
-            ui.spacing_mut().item_spacing.x = theme::S3;
-            let export_tip = format!(
-                "Generate the code: C, MicroPython, CircuitPython or ESPHome ({})",
-                theme::shortcut_label(ui.ctx(), Modifiers::COMMAND, "E")
-            );
-            if theme::button(ui, "Export", Some(icons::CODE_XML), theme::Kind::Primary).on_hover_text(export_tip).clicked() {
-                cx.acts.push(Action::ExportCode);
-            }
-            let sim = cx.ui.sim_active;
-            let (label, glyph, kind) = if sim { ("Stop", icons::SQUARE, theme::Kind::Primary) } else { ("Run", icons::PLAY, theme::Kind::Secondary) };
-            let run_tip = if sim { "Stop the interactive simulator (F5)" } else { "Run the interactive simulator (F5)" };
-            if theme::button(ui, label, Some(glyph), kind).on_hover_text(run_tip).clicked() {
-                cx.acts.push(Action::ToggleSim);
-            }
-        });
-    });
+    // Allocate the whole row up front: `allocate_ui_with_layout` only advances by the space its contents
+    // actually use, which would leave the right zone short of the panel edge. The zones get fixed rects.
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail, 40.0), Sense::hover());
+    let left_rect = egui::Rect::from_min_max(rect.min, egui::pos2((rect.left() + left_w).min(rect.right()), rect.bottom()));
+    let mid_left = left_rect.right();
+    let mid_right = (rect.right() - right_w).max(mid_left);
+    let mid_rect = egui::Rect::from_min_max(egui::pos2(mid_left, rect.top()), egui::pos2(mid_right, rect.bottom()));
+    let right_rect = egui::Rect::from_min_max(egui::pos2(mid_right, rect.top()), rect.max);
+
+    // ---- document zone ---------------------------------------------------------------------
+    let mut left = ui.new_child(egui::UiBuilder::new().id_salt("toolbar-left").max_rect(left_rect).layout(Layout::left_to_right(Align::Center)));
+    left.spacing_mut().item_spacing.x = theme::S2;
+    project_menu_button(&mut left, cx);
+    if cx.s.dirty {
+        left.label(RichText::new("●").color(p.accent).size(9.0)).on_hover_text("Unsaved changes");
+    }
+    theme::separator_v(&mut left);
+    let undo_tip = format!("Undo ({})", theme::shortcut_label(left.ctx(), Modifiers::COMMAND, "Z"));
+    if theme::icon_button(&mut left, icons::UNDO_2, &undo_tip, false).clicked() && cx.s.can_undo() {
+        cx.acts.push(Action::Undo);
+    }
+    let redo_tip = format!("Redo ({})", theme::shortcut_label(left.ctx(), Modifiers::COMMAND | Modifiers::SHIFT, "Z"));
+    if theme::icon_button(&mut left, icons::REDO_2, &redo_tip, false).clicked() && cx.s.can_redo() {
+        cx.acts.push(Action::Redo);
+    }
+
+    // ---- device + app theme zone -----------------------------------------------------------
+    let mut middle = ui.new_child(egui::UiBuilder::new().id_salt("toolbar-middle").max_rect(mid_rect).layout(Layout::left_to_right(Align::Center)));
+    middle.spacing_mut().item_spacing.x = theme::S3;
+    middle.add_space(theme::S4);
+    let device_caption = theme::caption(&mut middle, "Device");
+    middle.label(device_caption);
+    device_selector(&mut middle, cx);
+    app_theme_button(&mut middle, cx);
+
+    // ---- build actions zone ----------------------------------------------------------------
+    let mut right = ui.new_child(egui::UiBuilder::new().id_salt("toolbar-right").max_rect(right_rect).layout(Layout::right_to_left(Align::Center)));
+    right.spacing_mut().item_spacing.x = theme::S3;
+    let export_tip = format!(
+        "Generate the code: C, MicroPython, CircuitPython or ESPHome ({})",
+        theme::shortcut_label(right.ctx(), Modifiers::COMMAND, "E")
+    );
+    if theme::button(&mut right, "Export", Some(icons::CODE_XML), theme::Kind::Primary).on_hover_text(export_tip).clicked() {
+        cx.acts.push(Action::ExportCode);
+    }
+    let sim = cx.ui.sim_active;
+    let (label, glyph, kind) = if sim { ("Stop", icons::SQUARE, theme::Kind::Primary) } else { ("Run", icons::PLAY, theme::Kind::Secondary) };
+    let run_tip = if sim { "Stop the interactive simulator (F5)" } else { "Run the interactive simulator (F5)" };
+    if theme::button(&mut right, label, Some(glyph), kind).on_hover_text(run_tip).clicked() {
+        cx.acts.push(Action::ToggleSim);
+    }
 }
 
 fn center_tabs(ui: &mut Ui, cx: &mut Cx) {

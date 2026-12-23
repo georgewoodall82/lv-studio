@@ -22,6 +22,7 @@ struct Ctx<'a> {
     expanded: HashMap<String, Widget>,
     /// Shared style name -> (definition selector -> emitted style identifier without prefix).
     style_blocks: HashMap<String, BTreeMap<String, String>>,
+    glyph_map: BTreeMap<String, char>,
 }
 
 fn s(v: &str) -> Arg {
@@ -123,6 +124,7 @@ pub fn build_program(p: &Project) -> Program {
         handler_counts: HashMap::new(),
         expanded: HashMap::new(),
         style_blocks: HashMap::new(),
+        glyph_map: p.glyph_map(),
     };
     let prefix = cx.prefix.clone();
 
@@ -162,7 +164,17 @@ pub fn build_program(p: &Project) -> Program {
     let subjects: Vec<SubjectDecl> = p
         .variables
         .iter()
-        .map(|v| SubjectDecl { var: format!("{prefix}_var_{}", v.name), name: v.name.clone(), kind: v.kind.clone(), init: v.value.clone() })
+        .map(|v| {
+            let init = if v.kind == "string" {
+                match v.value.as_str() {
+                    Some(s) => serde_json::Value::String(cx.text(s)),
+                    None => v.value.clone(),
+                }
+            } else {
+                v.value.clone()
+            };
+            SubjectDecl { var: format!("{prefix}_var_{}", v.name), name: v.name.clone(), kind: v.kind.clone(), init }
+        })
         .collect();
 
     // ---- shared styles ------------------------------------------------------------------------
@@ -278,6 +290,11 @@ fn selector_ident(sel: &str) -> String {
 impl<'a> Ctx<'a> {
     fn var(&self, name: &str) -> String {
         format!("{}_{}", self.prefix, name)
+    }
+
+    /// Resolve glyph escapes (`\N{name}`, `\UXXXXXXXX`, `\uXXXX`) in a project string.
+    fn text(&self, s: &str) -> String {
+        crate::glyphs::resolve_text(s, &self.glyph_map)
     }
 
     fn font_arg(&mut self, reference: &str) -> Arg {
@@ -476,10 +493,10 @@ impl<'a> Ctx<'a> {
             "list_button" => ("lv_list_add_button", vec![pv, {
                 let icon = pstr(w, "icon");
                 if icon.is_empty() { Arg::Null } else { self.image_arg(&icon) }
-            }, Arg::Str(pstr(w, "text"))]),
-            "list_text" => ("lv_list_add_text", vec![pv, Arg::Str(pstr(w, "text"))]),
+            }, Arg::Str(self.text(&pstr(w, "text")))]),
+            "list_text" => ("lv_list_add_text", vec![pv, Arg::Str(self.text(&pstr(w, "text")))]),
             "tabview" => ("lv_tabview_create", vec![pv]),
-            "tab" => ("lv_tabview_add_tab", vec![pv, Arg::Str(pstr(w, "title"))]),
+            "tab" => ("lv_tabview_add_tab", vec![pv, Arg::Str(self.text(&pstr(w, "title")))]),
             "tileview" => ("lv_tileview_create", vec![pv]),
             "tile" => ("lv_tileview_add_tile", vec![pv, i(pint(w, "col")), i(pint(w, "row")), c(&enum_const("tile_dir", &pstr(w, "dir")))]),
             "msgbox" => ("lv_msgbox_create", vec![pv]),
@@ -687,6 +704,7 @@ impl<'a> Ctx<'a> {
                     // an empty format means "show the variable as is"
                     let kind = self.p.variable(&b.variable).map(|v| v.kind.clone()).unwrap_or_default();
                     let fmt = if b.format.is_empty() { super::ops::default_text_format(&kind).to_string() } else { b.format.clone() };
+                    let fmt = self.text(&fmt);
                     out.push(call("lv_label_bind_text", vec![o(), vref, s(&fmt)]));
                 }
                 ("value", "arc") => out.push(call("lv_arc_bind_value", vec![o(), vref])),
@@ -731,7 +749,7 @@ impl<'a> Ctx<'a> {
         let anim_off = || c("LV_ANIM_OFF");
         match w.kind.as_str() {
             "label" => {
-                out.push(call("lv_label_set_text", vec![o(), Arg::Str(pstr(w, "text"))]));
+                out.push(call("lv_label_set_text", vec![o(), Arg::Str(self.text(&pstr(w, "text")))]));
                 let lm = pstr(w, "long_mode");
                 if lm != "wrap" {
                     out.push(call("lv_label_set_long_mode", vec![o(), c(&enum_const("label_long_mode", &lm))]));
@@ -785,7 +803,7 @@ impl<'a> Ctx<'a> {
                     out.push(call("lv_switch_set_orientation", vec![o(), c(&enum_const("switch_orientation", &ori))]));
                 }
             }
-            "checkbox" => out.push(call("lv_checkbox_set_text", vec![o(), Arg::Str(pstr(w, "text"))])),
+            "checkbox" => out.push(call("lv_checkbox_set_text", vec![o(), Arg::Str(self.text(&pstr(w, "text")))])),
             "slider" => {
                 out.push(call("lv_slider_set_mode", vec![o(), c(&enum_const("slider_mode", &pstr(w, "mode")))]));
                 let ori = pstr(w, "orientation");
@@ -799,9 +817,9 @@ impl<'a> Ctx<'a> {
                 }
             }
             "dropdown" => {
-                out.push(call("lv_dropdown_set_options", vec![o(), Arg::Str(pstr(w, "options"))]));
+                out.push(call("lv_dropdown_set_options", vec![o(), Arg::Str(self.text(&pstr(w, "options")))]));
                 out.push(call("lv_dropdown_set_selected", vec![o(), i(pint(w, "selected"))]));
-                let t = pstr(w, "text");
+                let t = self.text(&pstr(w, "text"));
                 if !t.is_empty() {
                     out.push(call("lv_dropdown_set_text", vec![o(), Arg::Str(t)]));
                 }
@@ -814,18 +832,18 @@ impl<'a> Ctx<'a> {
                 }
             }
             "roller" => {
-                out.push(call("lv_roller_set_options", vec![o(), Arg::Str(pstr(w, "options")), c(&enum_const("roller_mode", &pstr(w, "mode")))]));
+                out.push(call("lv_roller_set_options", vec![o(), Arg::Str(self.text(&pstr(w, "options"))), c(&enum_const("roller_mode", &pstr(w, "mode")))]));
                 if pint(w, "visible_rows") > 0 {
                     out.push(call("lv_roller_set_visible_row_count", vec![o(), i(pint(w, "visible_rows"))]));
                 }
                 out.push(call("lv_roller_set_selected", vec![o(), i(pint(w, "selected")), anim_off()]));
             }
             "textarea" => {
-                let t = pstr(w, "text");
+                let t = self.text(&pstr(w, "text"));
                 if !t.is_empty() {
                     out.push(call("lv_textarea_set_text", vec![o(), Arg::Str(t)]));
                 }
-                let ph = pstr(w, "placeholder");
+                let ph = self.text(&pstr(w, "placeholder"));
                 if !ph.is_empty() {
                     out.push(call("lv_textarea_set_placeholder_text", vec![o(), Arg::Str(ph)]));
                 }
@@ -841,7 +859,7 @@ impl<'a> Ctx<'a> {
                 if ml > 0 {
                     out.push(call("lv_textarea_set_max_length", vec![o(), i(ml)]));
                 }
-                let ac = pstr(w, "accepted_chars");
+                let ac = self.text(&pstr(w, "accepted_chars"));
                 if !ac.is_empty() {
                     out.push(call("lv_textarea_set_accepted_chars", vec![o(), Arg::Str(ac)]));
                 }
@@ -869,7 +887,7 @@ impl<'a> Ctx<'a> {
             }
             "buttonmatrix" => {
                 let mut map: Vec<String> = vec![];
-                let text = pstr(w, "map");
+                let text = self.text(&pstr(w, "map"));
                 let rows: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
                 for (ri, row) in rows.iter().enumerate() {
                     if ri > 0 {
@@ -979,7 +997,7 @@ impl<'a> Ctx<'a> {
                             for (cc, v) in row.iter().enumerate().take(cols as usize) {
                                 if let Some(t) = v.as_str() {
                                     if !t.is_empty() {
-                                        out.push(call("lv_table_set_cell_value", vec![o(), i(r as i64), i(cc as i64), Arg::Str(t.to_string())]));
+                                        out.push(call("lv_table_set_cell_value", vec![o(), i(r as i64), i(cc as i64), Arg::Str(self.text(t))]));
                                     }
                                 }
                             }
@@ -991,7 +1009,7 @@ impl<'a> Ctx<'a> {
                 out.push(call("lv_qrcode_set_size", vec![o(), i(pint(w, "size"))]));
                 out.push(call("lv_qrcode_set_dark_color", vec![o(), Arg::Color(pcolor(w, "dark_color"))]));
                 out.push(call("lv_qrcode_set_light_color", vec![o(), Arg::Color(pcolor(w, "light_color"))]));
-                let data = pstr(w, "data");
+                let data = self.text(&pstr(w, "data"));
                 let len = data.len() as i64;
                 out.push(call("lv_qrcode_update", vec![o(), Arg::Str(data), i(len)]));
             }
@@ -1022,11 +1040,11 @@ impl<'a> Ctx<'a> {
                 }
             }
             "msgbox" => {
-                let t = pstr(w, "title");
+                let t = self.text(&pstr(w, "title"));
                 if !t.is_empty() {
                     out.push(call("lv_msgbox_add_title", vec![o(), Arg::Str(t)]));
                 }
-                let tx = pstr(w, "text");
+                let tx = self.text(&pstr(w, "text"));
                 if !tx.is_empty() {
                     out.push(call("lv_msgbox_add_text", vec![o(), Arg::Str(tx)]));
                 }
@@ -1035,7 +1053,7 @@ impl<'a> Ctx<'a> {
                 }
                 for (bi, b) in pstr(w, "buttons").lines().filter(|l| !l.trim().is_empty()).enumerate() {
                     let bv = format!("{}_btn{}", var, bi + 1);
-                    out.push(Stmt::Call(Call::new("lv_msgbox_add_footer_button", vec![o(), Arg::Str(b.to_string())]).ret(&bv, OBJ)));
+                    out.push(Stmt::Call(Call::new("lv_msgbox_add_footer_button", vec![o(), Arg::Str(self.text(b))]).ret(&bv, OBJ)));
                 }
             }
             _ => {}
@@ -1126,7 +1144,7 @@ impl<'a> Ctx<'a> {
                             return out;
                         }
                     };
-                    out.push(call(f, vec![obj(&v), Arg::Str(sarg("text"))]));
+                    out.push(call(f, vec![obj(&v), Arg::Str(self.text(&sarg("text")))]));
                 }
             }
             "set_value" => {
@@ -1184,7 +1202,7 @@ impl<'a> Ctx<'a> {
             "set_variable" => {
                 let name = sarg("variable");
                 match self.p.variable(&name) {
-                    Some(var) if var.kind == "string" => out.push(call("lv_subject_set_string", vec![Arg::Var(name), Arg::Str(sarg("value"))])),
+                    Some(var) if var.kind == "string" => out.push(call("lv_subject_set_string", vec![Arg::Var(name), Arg::Str(self.text(&sarg("value")))])),
                     Some(_) => out.push(call("lv_subject_set_int", vec![Arg::Var(name), i(sarg("value").trim().parse::<i64>().unwrap_or(0))])),
                     None => self.warnings.push(format!("action uses missing variable `{name}`")),
                 }

@@ -738,3 +738,30 @@ fn home_assistant_action_via_mcp() {
     let w: Value = serde_json::from_str(&text).unwrap();
     assert!(w.get("home_assistant_action").is_none(), "{text}");
 }
+
+
+#[test]
+fn asset_glyphs_via_mcp() {
+    let s = server();
+    let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/Inter.ttf");
+    let (err, text) = call(&s, "add_asset", json!({"path": font.to_string_lossy(), "name": "inter", "glyphs": [{"name": "lstroke", "code": "0x142"}]}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let a = sess.project.asset("inter").unwrap();
+        assert_eq!(a.glyphs, vec![lvs_core::model::FontGlyph { name: "lstroke".into(), code: "U+0142".into() }]);
+    }
+    let (err, text) = call(&s, "set_asset", json!({"name": "inter", "glyphs": [{"name": "lightbulb", "code": "U+F0643"}]}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "get_project", json!({}));
+    assert!(!err, "{text}");
+    let v: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(v["assets"][0]["glyphs"][0]["code"], "U+F0643");
+    for bad in [json!([{"name": "bad name", "code": "U+F0643"}]), json!([{"name": "x", "code": "nope"}]), json!([{"name": "x", "code": "U+F0643"}, {"name": "x", "code": "U+F0644"}])] {
+        let (err, text) = call(&s, "set_asset", json!({"name": "inter", "glyphs": bad}));
+        assert!(err, "{text}");
+    }
+    let (err, text) = call(&s, "set_asset", json!({"name": "inter", "glyphs": null}));
+    assert!(!err, "{text}");
+    assert!(s.session.lock().unwrap().project.asset("inter").unwrap().glyphs.is_empty());
+}

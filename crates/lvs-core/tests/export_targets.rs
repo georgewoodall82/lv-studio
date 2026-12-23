@@ -506,6 +506,48 @@ fn esphome_font_glyphs_are_only_characters_the_font_has() {
 }
 
 #[test]
+fn esphome_icon_font_gets_only_used_glyphs_and_keeps_its_cmap() {
+    // A font with no ASCII (like Material Design Icons) must get only its used/declared glyphs,
+    // not the printable ASCII baseline, and its subset must keep a cmap.
+    use lvs_core::fontsub;
+    let mut p = templates::blank("icon", 200, 100);
+    let dir = scratch("esphome-icon-glyphs");
+    std::fs::create_dir_all(&dir).unwrap();
+    let inter = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/Inter.ttf")).unwrap();
+    let only_l = fontsub::subset_ttf(&inter, &"ł".chars().collect()).unwrap();
+    let icon_font = fontsub::subset_ttf(&only_l.bytes, &"ł".chars().collect()).unwrap();
+    std::fs::write(dir.join("icon.ttf"), &icon_font.bytes).unwrap();
+    let mut font = Asset::new(101, "icons", "font", "icon.ttf", "auto");
+    font.glyphs.push(FontGlyph { name: "lstroke".into(), code: "U+0142".into() });
+    p.assets.push(font);
+    let s = p.screens[0].id;
+    let lb = ops::add_widget(&mut p, s, "label", None).unwrap();
+    ops::set_local_style(p.find_mut(lb).unwrap(), "main", "text_font", Some(serde_json::json!("ttf:icons:20"))).unwrap();
+    p.find_mut(lb).unwrap().props.insert("text".into(), "\\N{lstroke}".into());
+    let (files, warnings) = generate(&with_language(p, "esphome", "9.6"), Some(&dir)).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let ui = text(&files, "ui.yaml");
+    let glyphs_line = ui.lines().find(|l| l.trim_start().starts_with("glyphs:")).unwrap_or_else(|| panic!("no glyphs:\n{ui}"));
+    let glyphs = glyphs_line.split('"').nth(1).unwrap_or_else(|| panic!("no quoted glyph list: {glyphs_line}"));
+    assert_eq!(glyphs, "ł", "icon font must get only its used/declared glyphs: {glyphs_line}");
+    assert!(ui.contains("text: \"ł\""), "named glyph is resolved in YAML: {ui}");
+    let ttf = files.iter().find(|f| f.path == "assets/icons.ttf").unwrap();
+    assert!(fontsub::has_cmap(&ttf.content), "subset font lost its cmap");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
+fn esphome_glyph_escapes_are_yaml_escaped_once() {
+    let mut p = templates::blank("escapes", 200, 100);
+    let s = p.screens[0].id;
+    let lb = ops::add_widget(&mut p, s, "label", None).unwrap();
+    p.find_mut(lb).unwrap().props.insert("text".into(), "\\U000F0643".into());
+    let (files, _) = generate(&with_language(p, "esphome", "9.6"), None).unwrap();
+    let ui = text(&files, "ui.yaml");
+    assert!(ui.contains("text: \"\\U000F0643\""), "supplementary PUA is escaped once in YAML:\n{ui}");
+}
+
+#[test]
 fn esphome_warns_about_widgets_it_does_not_have() {
     let mut p = templates::blank("t", 320, 240);
     let s = p.screens[0].id;
@@ -986,7 +1028,8 @@ fn home_assistant_action_on_a_button_exports_guarded_service_call() {
     assert!(!yaml.contains("on_client_disconnected"), "no link disconnect handler is needed for an action-only project:\n{yaml}");
     let pages = &yaml[yaml.find("pages:").expect("pages section")..];
     assert_eq!(pages.matches("on_click:").count(), 1, "one on_click list:\n{pages}");
-    assert!(pages.contains("api.connected:") && pages.contains("state_subscription_only: true"), "{pages}");
+    assert!(pages.contains("api.connected: {}"), "plain connection guard (no state subscription required):\n{pages}");
+    assert!(!pages.contains("state_subscription_only: true"), "{pages}");
     assert!(pages.contains("action: scene.turn_on") && pages.contains("entity_id: \"scene.movie_night\""), "{pages}");
     assert!(pages.contains("lvgl.label.update:") && pages.contains("text: \"pressed\""), "local click action stays:\n{pages}");
     assert!(pages.contains("event.trigger:") && pages.contains("event_type: tap"), "tap event stays:\n{pages}");
@@ -1008,6 +1051,16 @@ fn home_assistant_action_on_a_button_exports_guarded_service_call() {
     let yaml = text(&files, "ui.yaml");
     assert!(yaml.contains("action: script.turn_on") && yaml.contains("entity_id: \"script.morning\""), "{yaml}");
     assert_eq!(other.find_by_name("go").unwrap().home_assistant_action.as_ref().unwrap().problem(), None);
+
+    // scene.activate is accepted as an alias and written as the real HA action scene.turn_on
+    let alias = ha_action_panel("scene.activate", "scene.movie_night");
+    assert_eq!(alias.find_by_name("go").unwrap().home_assistant_action.as_ref().unwrap().problem(), None);
+    let (files, warnings) = generate(&alias, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let yaml = text(&files, "ui.yaml");
+    assert!(yaml.contains("action: scene.turn_on") && !yaml.contains("scene.activate"), "{yaml}");
+    let bad_alias = ha_action_panel("scene.activate", "light.desk");
+    assert!(generate(&bad_alias, None).is_err(), "scene.activate needs a scene entity");
 
     // invalid action/entity fails generation and validation with the widget name
     for (action, entity) in [("scene", "scene.movie_night"), ("scene.turn_on", "light.desk"), ("scene.turn_on", "not an id")] {

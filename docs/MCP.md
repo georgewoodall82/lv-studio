@@ -157,7 +157,7 @@ Add a widget (and optionally a whole subtree via `children`). Any patch field (x
 | `cell` | object | Child placement in a flex/grid parent: {grow, col, row, col_span, row_span, x_align, y_align} |
 | `locked` | boolean |  |
 | `note` | string |  |
-| `home_assistant_action` | object/null | ESPHome only: call this Home Assistant action on click, e.g. {"action": "scene.turn_on", "entity": "scene.movie_night"}; null removes it. |
+| `home_assistant_action` | object/null | ESPHome only: call this Home Assistant action on click, e.g. {"action": "scene.turn_on", "entity": "scene.movie_night"} (`scene.activate` is accepted as an alias); null removes it. |
 
 #### `update_widget`
 
@@ -181,7 +181,7 @@ Change a widget: position/size/alignment, props, local styles, flags, states, la
 | `cell` | object | Child placement in a flex/grid parent: {grow, col, row, col_span, row_span, x_align, y_align} |
 | `locked` | boolean |  |
 | `note` | string |  |
-| `home_assistant_action` | object/null | ESPHome only: call this Home Assistant action on click, e.g. {"action": "scene.turn_on", "entity": "scene.movie_night"}; null removes it. |
+| `home_assistant_action` | object/null | ESPHome only: call this Home Assistant action on click, e.g. {"action": "scene.turn_on", "entity": "scene.movie_night"} (`scene.activate` is accepted as an alias); null removes it. |
 
 #### `set_style`
 
@@ -377,12 +377,13 @@ Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path
 | `format` | string |  |
 | `subset` | boolean | Fonts: export only the glyphs the UI uses (default true) |
 | `keep_chars` | string | Fonts: extra characters to keep for text your own code sets at run time |
+| `glyphs` | array | Fonts: named glyphs `[{name, code}]` (code e.g. `U+F0643`), used in labels as `\N{name}` |
 
-A font is cut down on export to the characters in the project's text plus printable ASCII (plus `keep_chars`), because LVGL's TinyTTF embeds the whole file otherwise. Set `subset` to false to export it whole.
+A font is cut down on export to the characters in the project's text (plus declared `glyphs`, printable ASCII when the font has it, and `keep_chars`), because LVGL's TinyTTF embeds the whole file otherwise. Set `subset` to false to export it whole. Labels accept `\N{name}`, `\U000F0643` and `\uF643`; unknown names are left literal.
 
 #### `set_asset`
 
-Change an asset's options: an image's pixel `format`, or a font's `subset` and `keep_chars`.
+Change an asset's options: an image's pixel `format`, or a font's `subset`, `keep_chars` and `glyphs` (array of `{name, code}`; null clears).
 
 | argument | | description |
 |---|---|---|
@@ -390,6 +391,7 @@ Change an asset's options: an image's pixel `format`, or a font's `subset` and `
 | `format` | string |  |
 | `subset` | boolean |  |
 | `keep_chars` | string |  |
+| `glyphs` | array |  |
 
 #### `delete_asset`
 
@@ -428,7 +430,7 @@ Configure the LVGL theme.
 
 #### `import_theme`
 
-Import a theme bundle (`.lvtheme`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets (a style or asset is reused only when its name and content/metadata are identical: styles by name, properties and blocks, assets by name, kind, format, `subset`, `keep_chars` and bytes; a conflicting import gets a unique name and references are rewritten). Importing a bundle with new assets into an unsaved project fails with "Save the project first…" because the files have nowhere to be written. Returns a summary such as:
+Import a theme bundle (`.lvtheme`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets (a style or asset is reused only when its name and content/metadata are identical: styles by name, properties and blocks, assets by name, kind, format, `subset`, `keep_chars`, `glyphs` and bytes; a conflicting import gets a unique name and references are rewritten). Importing a bundle with new assets into an unsaved project fails with "Save the project first…" because the files have nowhere to be written. Returns a summary such as:
 
 ```json
 {
@@ -517,7 +519,7 @@ Delete a component definition (instances are detached first).
 
 #### `import_component`
 
-Import a component bundle (`.lvcomp`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Adds the component definition (ready to instantiate, not instantiated) together with the shared styles, variables, animations and assets it uses. Identical items are reused: styles when name, properties and blocks match, variables only when name, kind, value and `home_assistant` all match, animations when name, steps and `on_screen_load` match, and assets when name, kind, format, `subset`, `keep_chars` and bytes match. Colliding names are renamed and references inside the subtree are rewritten. Animations whose steps target a widget inside the component are rejected for now. Importing a bundle with new assets into an unsaved project fails with "Save the project first…". Returns a summary (`component_name`, `widgets`, `styles_added`, `assets_added`, `variables_added`, `animations_added`, rename lists and `warnings`).
+Import a component bundle (`.lvcomp`): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Adds the component definition (ready to instantiate, not instantiated) together with the shared styles, variables, animations and assets it uses. Identical items are reused: styles when name, properties and blocks match, variables only when name, kind, value and `home_assistant` all match, animations when name, steps and `on_screen_load` match, and assets when name, kind, format, `subset`, `keep_chars`, `glyphs` and bytes match. Colliding names are renamed and references inside the subtree are rewritten. Animations whose steps target a widget inside the component are rejected for now. Importing a bundle with new assets into an unsaved project fails with "Save the project first…". Returns a summary (`component_name`, `widgets`, `styles_added`, `assets_added`, `variables_added`, `animations_added`, rename lists and `warnings`).
 
 | argument | | description |
 |---|---|---|
@@ -647,7 +649,7 @@ Select a widget in the editor GUI (and switch to its screen).
 ## Interaction
 * Events: `add_event` with a trigger (`clicked`, `value_changed`, `screen_loaded`...) and an action (`change_screen`, `set_text`, `set_value`, `show`, `hide`, `toggle_visibility`, `add_state`, `set_variable`, `increment_variable`, `play_animation`, `call_function`).
 * Variables bind to widgets (`bind`): label `text` (printf format e.g. `"%d%%"`), `value` of arc/slider/roller/dropdown, `checked` state.
-* For ESPHome exports, set a widget's `home_assistant_action` (`{"action": "scene.turn_on", "entity": "scene.movie_night"}`) to call a Home Assistant action on click, or `null` to clear it.
+* For ESPHome exports, set a widget's `home_assistant_action` (`{"action": "scene.turn_on", "entity": "scene.movie_night"}`) to call a Home Assistant action on click, or `null` to clear it (`scene.activate` is accepted as an alias for `scene.turn_on`).
 * `simulate` clicks widgets in the real runtime and returns a screenshot, which is the best way to test navigation.
 
 ## Good practice

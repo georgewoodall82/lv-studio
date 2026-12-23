@@ -39,6 +39,11 @@ fn banner(file: &str) -> String {
 // Literals
 // ---------------------------------------------------------------------------------------------
 
+pub(crate) fn is_pua(c: char) -> bool {
+    let cp = c as u32;
+    (0xE000..=0xF8FF).contains(&cp) || (0xF0000..=0xFFFFD).contains(&cp) || (0x100000..=0x10FFFD).contains(&cp)
+}
+
 pub fn c_string(s: &str) -> String {
     let mut parts: Vec<String> = vec![];
     let mut cur = String::new();
@@ -60,8 +65,9 @@ pub fn c_string(s: &str) -> String {
             '\n' => cur.push_str("\\n"),
             '\r' => cur.push_str("\\r"),
             '\t' => cur.push_str("\\t"),
-            c if (c as u32) >= 0xE000 && (c as u32) <= 0xF8FF => {
-                // Unknown private use glyph: emit its UTF-8 bytes as octal escapes.
+            c if is_pua(c) => {
+                // Private-use glyph (including supplementary planes such as U+F0643): emit its UTF-8
+                // bytes as octal escapes.
                 let mut buf = [0u8; 4];
                 for b in c.encode_utf8(&mut buf).bytes() {
                     let _ = write!(cur, "\\{:03o}", b);
@@ -554,8 +560,28 @@ pub(crate) fn subset_font_bytes(a: &Asset, bytes: Vec<u8>, prog: &Program, warni
     let mut chars = fontsub::base_chars();
     chars.extend(prog.used_chars());
     chars.extend(a.keep_chars.chars());
+    let mut declared = std::collections::BTreeSet::new();
+    for g in &a.glyphs {
+        if let Ok(c) = crate::glyphs::parse_codepoint(&g.code) {
+            chars.insert(c);
+            declared.insert(c);
+        }
+    }
+    if let Ok(mapped) = fontsub::chars_in_font(&bytes, &declared) {
+        for g in &a.glyphs {
+            if let Ok(c) = crate::glyphs::parse_codepoint(&g.code) {
+                if !mapped.contains(&c) {
+                    warnings.push(format!("font asset `{}`: glyph `{}` ({}) is not in the font", a.name, g.name, crate::glyphs::format_codepoint(c)));
+                }
+            }
+        }
+    }
     match fontsub::subset_ttf(&bytes, &chars) {
-        Ok(s) if s.bytes.len() < bytes.len() => s.bytes,
+        Ok(s) if s.kept > 0 && s.bytes.len() < bytes.len() && fontsub::has_cmap(&s.bytes) => s.bytes,
+        Ok(s) if s.kept == 0 => {
+            warnings.push(format!("font asset `{}`: none of the requested characters are in the font; exporting the whole file", a.name));
+            bytes
+        }
         Ok(_) => bytes,
         Err(e) => {
             warnings.push(format!("font `{}` is exported whole: {e}", a.name));

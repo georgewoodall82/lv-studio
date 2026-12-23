@@ -18,6 +18,12 @@ fn connected() -> Y {
     m(vec![("api.connected", m(vec![("state_subscription_only", Y::P("true".into()))]))])
 }
 
+/// Connected to the API, without requiring a state subscription: button actions work in
+/// projects that have no Home Assistant state links at all.
+fn api_connected() -> Y {
+    m(vec![("api.connected", Y::M(vec![]))])
+}
+
 fn run(id: String) -> Y {
     m(vec![("script.execute", Y::P(id))])
 }
@@ -31,7 +37,7 @@ fn action(action: &str, entity: &str) -> Y {
 
 /// A Home Assistant action that only runs while the ESPHome API is connected.
 pub(super) fn connected_action(service: &str, entity: &str) -> Y {
-    branch(connected(), vec![action(service, entity)], vec![])
+    branch(api_connected(), vec![action(service, entity)], vec![])
 }
 
 impl Gen<'_> {

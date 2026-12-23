@@ -24,6 +24,7 @@ pub struct Issue {
 pub fn validate(p: &Project) -> Vec<Issue> {
     let mut out = vec![];
     let mut push = |level, message: String, widget: Option<Id>| out.push(Issue { level, message, widget });
+    let glyph_map = p.glyph_map();
     if p.screens.is_empty() {
         push(Level::Error, "The project has no screens".into(), None);
     }
@@ -59,6 +60,25 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             if p.export.language == "esphome" {
                 if let Some(problem) = w.home_assistant_action.as_ref().and_then(|h| h.problem()) {
                     push(Level::Error, format!("Home Assistant · {}: {problem}", w.name), Some(w.id));
+                }
+                if w.home_assistant_action.is_some() && w.kind != "button" {
+                    push(Level::Warning, format!("Home Assistant · {}: actions work on Buttons; this {} may not receive clicks", w.name, w.kind), Some(w.id));
+                }
+            }
+            for v in w.props.values() {
+                if let Some(s) = v.as_str() {
+                    for name in crate::glyphs::unknown_names(s, &glyph_map) {
+                        push(Level::Warning, format!("`{}`: unknown glyph `\\N{{{}}}`", w.name, name), Some(w.id));
+                    }
+                }
+            }
+            for e in &w.events {
+                for v in e.args.values() {
+                    if let Some(s) = v.as_str() {
+                        for name in crate::glyphs::unknown_names(s, &glyph_map) {
+                            push(Level::Warning, format!("`{}`: unknown glyph `\\N{{{}}}`", w.name, name), Some(w.id));
+                        }
+                    }
                 }
             }
             if w.kind == "spinner" && w.props.get("arc_length").and_then(|v| v.as_i64()).map(|v| v < 180).unwrap_or(false) {
@@ -186,6 +206,29 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     for a in &p.assets {
         if a.path.is_empty() {
             push(Level::Error, format!("Asset `{}` has no file", a.name), None);
+        }
+        if !a.glyphs.is_empty() && a.kind != "font" {
+            push(Level::Warning, format!("Asset `{}`: glyphs only apply to font assets", a.name), None);
+        }
+    }
+    let mut glyph_names: HashSet<String> = HashSet::new();
+    for a in &p.assets {
+        for g in &a.glyphs {
+            if !crate::glyphs::is_valid_name(&g.name) {
+                push(Level::Error, format!("Asset `{}`: glyph name `{}` must use letters, digits, _ or -", a.name, g.name), None);
+            } else if !glyph_names.insert(g.name.clone()) {
+                push(Level::Error, format!("Asset `{}`: glyph name `{}` is used more than once", a.name, g.name), None);
+            }
+            if let Err(e) = crate::glyphs::parse_codepoint(&g.code) {
+                push(Level::Error, format!("Asset `{}`: glyph `{}`: {e}", a.name, g.name), None);
+            }
+        }
+    }
+    for v in &p.variables {
+        if let Some(s) = v.value.as_str() {
+            for name in crate::glyphs::unknown_names(s, &glyph_map) {
+                push(Level::Warning, format!("Variable `{}`: unknown glyph `\\N{{{}}}`", v.name, name), None);
+            }
         }
     }
     for a in &p.animations {

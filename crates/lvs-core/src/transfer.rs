@@ -84,6 +84,8 @@ pub struct TransferAsset {
     pub subset: bool,
     #[serde(default)]
     pub keep_chars: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub glyphs: Vec<FontGlyph>,
     /// File name the asset should have in the project's `assets/` folder.
     #[serde(default)]
     pub filename: String,
@@ -489,6 +491,7 @@ fn embed_asset(project_dir: Option<&Path>, a: &Asset) -> Result<TransferAsset, S
         format: a.format.clone(),
         subset: a.subset,
         keep_chars: a.keep_chars.clone(),
+        glyphs: a.glyphs.clone(),
         filename,
         data_base64: base64::engine::general_purpose::STANDARD.encode(&bytes),
     })
@@ -505,6 +508,7 @@ struct PreparedAsset {
     format: String,
     subset: bool,
     keep_chars: String,
+    glyphs: Vec<FontGlyph>,
     filename: String,
     bytes: Vec<u8>,
 }
@@ -516,6 +520,7 @@ struct PlannedNewAsset {
     format: String,
     subset: bool,
     keep_chars: String,
+    glyphs: Vec<FontGlyph>,
     filename: String,
     bytes: Vec<u8>,
 }
@@ -525,6 +530,7 @@ impl PlannedNewAsset {
         let mut a = Asset::new(self.id, &self.name, &self.kind, &format!("assets/{}", self.filename), &self.format);
         a.subset = self.subset;
         a.keep_chars = self.keep_chars;
+        a.glyphs = self.glyphs;
         a
     }
 }
@@ -638,6 +644,7 @@ fn prepare_assets(bundle_assets: &[TransferAsset]) -> Result<Vec<PreparedAsset>,
             format,
             subset: ta.subset,
             keep_chars: ta.keep_chars.clone(),
+            glyphs: ta.glyphs.clone(),
             filename,
             bytes,
         });
@@ -667,6 +674,7 @@ fn plan_assets(project: &Project, base_dir: Option<&Path>, assets_in: &[Transfer
                 && ex.format == pa.format
                 && ex.subset == pa.subset
                 && ex.keep_chars == pa.keep_chars
+                && ex.glyphs == pa.glyphs
                 && {
                     let path = assets::resolve_path(base_dir, &ex.path);
                     vfs::read(&path).map(|b| b == pa.bytes).unwrap_or(false)
@@ -693,6 +701,7 @@ fn plan_assets(project: &Project, base_dir: Option<&Path>, assets_in: &[Transfer
                 format: pa.format,
                 subset: pa.subset,
                 keep_chars: pa.keep_chars,
+                glyphs: pa.glyphs,
                 filename,
                 bytes: pa.bytes,
             });
@@ -717,6 +726,7 @@ fn plan_assets(project: &Project, base_dir: Option<&Path>, assets_in: &[Transfer
                 format: pa.format,
                 subset: pa.subset,
                 keep_chars: pa.keep_chars,
+                glyphs: pa.glyphs,
                 filename,
                 bytes: pa.bytes,
             });

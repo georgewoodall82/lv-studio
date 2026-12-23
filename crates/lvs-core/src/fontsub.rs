@@ -32,6 +32,32 @@ pub fn chars_in_font(data: &[u8], chars: &BTreeSet<char>) -> Result<BTreeSet<cha
     Ok(chars.iter().copied().filter(|&c| cmap.map_codepoint(c as u32).map(|g| g != GlyphId::NOTDEF).unwrap_or(false)).collect())
 }
 
+
+/// Whether the font bytes are readable and have a usable cmap table.
+pub fn has_cmap(data: &[u8]) -> bool {
+    chars_in_font(data, &BTreeSet::new()).is_ok()
+}
+
+/// The lowest mapped printable code point in the font (fallback for an empty glyph request).
+pub fn lowest_char_in_font(data: &[u8]) -> Result<Option<char>, String> {
+    if data.starts_with(b"ttcf") {
+        return Err("font collections (.ttc) are not read".into());
+    }
+    let font = FontRef::new(data).map_err(|e| format!("cannot read the font: {e}"))?;
+    let cmap = font.cmap().map_err(|e| format!("the font has no usable cmap table: {e}"))?;
+    let has = |c: u32| cmap.map_codepoint(c).map(|g| g != GlyphId::NOTDEF).unwrap_or(false);
+    for (start, end) in [(0x20u32, 0x7Fu32), (0xA0, 0x3000), (0xE000, 0xF900), (0xF0000, 0xFFFFE), (0x100000, 0x10FFFE)] {
+        for cp in start..end {
+            if has(cp) {
+                if let Some(c) = char::from_u32(cp) {
+                    return Ok(Some(c));
+                }
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// The result of subsetting one font.
 #[derive(Debug)]
 pub struct Subset {

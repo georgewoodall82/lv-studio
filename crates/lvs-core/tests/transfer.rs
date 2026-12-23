@@ -141,6 +141,7 @@ fn theme_import_handles_name_collisions_and_missing_folders() {
         format: "auto".into(),
         subset: true,
         keep_chars: String::new(),
+        glyphs: Vec::new(),
         filename: "logo.png".into(),
         data_base64: base64::engine::general_purpose::STANDARD.encode(b"extra bytes"),
     });
@@ -582,6 +583,7 @@ fn bundles_reject_bad_format_kind_and_malformed_content() {
         format: "auto".into(),
         subset: true,
         keep_chars: String::new(),
+        glyphs: Vec::new(),
         filename: "x.png".into(),
         data_base64: "!!!not base64!!!".into(),
     });
@@ -595,6 +597,7 @@ fn bundles_reject_bad_format_kind_and_malformed_content() {
         format: "auto".into(),
         subset: true,
         keep_chars: String::new(),
+        glyphs: Vec::new(),
         filename: "x.png".into(),
         data_base64: "  ".into(),
     });

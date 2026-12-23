@@ -13,7 +13,7 @@ widget, a property or an action means the same thing everywhere. What differs is
 | Output | `ui.c/h`, one file per screen, helpers, build files | `ui.py`, `ui_helpers.py`, `ui_events.py`, `assets/` | the same files | `ui.yaml` (a package), `device.yaml`, optional `hardware.yaml`, `preview.yaml`, helper headers |
 | Runs on | any LVGL 9 build | [lv_micropython](https://github.com/lvgl/lv_micropython) or [lvgl_micropython](https://github.com/lvgl-micropython/lvgl_micropython) (`import lvgl`) | CircuitPython firmware with the `lvgl` module of [omnipython-lvgl](https://github.com/PyDevices/omnipython-lvgl) | ESPHome's [`lvgl:`](https://esphome.io/components/lvgl/) component |
 | LVGL version | 9.0 – 9.6, your choice | the one your firmware bundles (set it in the export settings; 9.3 for lv_micropython, 9.4 for lvgl_micropython) | 9.6 (what omnipython-lvgl bundles) | 9.6 (what ESPHome bundles) |
-| Custom fonts | TinyTTF, cut down to the used characters | TinyTTF if the firmware binds it, same subsetting | not bound: the default font is used (LVGL `.bin` fonts can be loaded) | ESPHome `font:` with the used characters the font has as `glyphs` |
+| Custom fonts | TinyTTF, cut down to the used characters | TinyTTF if the firmware binds it, same subsetting | not bound: the default font is used (LVGL `.bin` fonts can be loaded) | ESPHome `font:` with only the used/declared glyphs the font has as `glyphs` (icon fonts are not given ASCII) |
 | Images | C arrays or files | raw pixel files (`assets/*.bin`) or files | the same | ESPHome `image:` entries with `platform: file` (`assets/*.png`) |
 | Variables | LVGL subjects | `ui_helpers.Var` objects | the same | `globals` + one refresh `script` per variable |
 | Not exported | | | | chart, scale, calendar, message box (warning in the export) |
@@ -114,6 +114,7 @@ esphome run device.yaml      # after describing your display and touch controlle
   `hardware.yaml`. When there is no hardware description, LV Studio cannot know your wiring and the display and touch
   blocks are commented examples. An existing `device.yaml` is never overwritten: add `hardware: !include hardware.yaml`
   to it yourself when re-exporting an older project for such a board.
+* Custom `font:` entries list only the characters the UI uses plus declared glyphs/`keep_chars`, filtered to the font's cmap; a font that maps printable ASCII (a text font) also keeps printable ASCII, while icon fonts get only their used/declared icons.
 * `preview.yaml` uses ESPHome's `host` platform and an SDL display; the mouse is the touch screen, so you can click through the UI.
   It is also the quickest way to see what ESPHome makes of it, and needs none of the hardware ids.
 
@@ -137,7 +138,7 @@ How things map:
 | shared styles | the base block in `style_definitions:` (applied with `styles:`), extra selector blocks inlined on the widget as nested `pressed:`, `checked:`, `items:` … blocks; a single-block style applied on a non-main part/state is inlined there too |
 | theme (dark, primary and secondary colour) | `theme:` and per widget colours: ESPHome sets the default theme up with its own colours |
 | Button ▸ Interactions ▸ Expose tap to Home Assistant | A template event named `<widget name> tap` and an `event.trigger` action on click. See [toggling a switch from a button](HOME_ASSISTANT.md#toggle-a-switch-from-a-touchscreen-button). |
-| Widget ▸ Interactions ▸ Call Home Assistant action | A guarded `homeassistant.action` (`action` + `entity_id`) in the widget's `on_click` list, only while `api.connected`. See [activating a scene](HOME_ASSISTANT.md#activate-a-scene-from-a-touchscreen-button). |
+| Widget ▸ Interactions ▸ Call Home Assistant action | A guarded `homeassistant.action` (`action` + `entity_id`) in the widget's `on_click` list, only while `api.connected` (plain connection, no state subscription required). `scene.activate` is accepted as an alias for `scene.turn_on`. See [activating a scene](HOME_ASSISTANT.md#activate-a-scene-from-a-touchscreen-button). |
 | events and actions | `on_click:`, `on_press:`, … with ESPHome actions; what has none (animations, toggles) is a C++ lambda using `ui_helpers.h` |
 | variables | `globals:`; changing one runs its `script:`, which updates every bound widget; bound widgets write back through `on_change` |
 

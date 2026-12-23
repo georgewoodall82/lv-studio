@@ -200,13 +200,24 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                                 ui.label(theme::body("Export only the characters used"));
                             });
                             if cx.s.project.assets[idx].subset {
-                                fields::hint_text(ui, "The exported font keeps the characters in your UI's text and printable ASCII, which is far smaller than the whole file. List any other characters your own code will show.");
+                                fields::hint_text(ui, "The exported font keeps the characters in your UI's text (and printable ASCII when the font has it), which is far smaller than the whole file. List any other characters your own code will show.");
                                 fields::row(ui, "Extra characters", |ui| {
                                     ui.add_sized([ui.available_width() - 14.0, theme::H_MD], egui::TextEdit::singleline(&mut cx.s.project.assets[idx].keep_chars).hint_text("e.g. äöüß"));
                                 });
                             } else {
                                 fields::hint_text(ui, "The whole font file is exported (the preview always draws with the whole font).");
                             }
+                            let aid = cx.s.project.assets[idx].id;
+                            let other_glyphs: Vec<FontGlyph> = cx
+                                .s
+                                .project
+                                .assets
+                                .iter()
+                                .enumerate()
+                                .filter(|(j, _)| *j != idx)
+                                .flat_map(|(_, a)| a.glyphs.clone())
+                                .collect();
+                            font_glyphs_editor(ui, aid, &mut cx.s.project.assets[idx].glyphs, &other_glyphs);
                         }
                         ui.horizontal(|ui| {
                             let aid = cx.s.project.assets[idx].id;
@@ -234,6 +245,134 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
             }
         }
     });
+}
+
+fn clear_glyph_drafts(ui: &mut Ui, aid: Id, count: usize) {
+    for i in 0..count {
+        let name_id = fields::sid(&("font-glyph-name", aid, i));
+        let code_id = fields::sid(&("font-glyph-code", aid, i));
+        ui.ctx().data_mut(|d| {
+            d.remove::<String>(name_id);
+            d.remove::<String>(code_id);
+        });
+    }
+}
+
+/// The font asset's named glyphs. Drafts live in egui temp data while a field is being edited
+/// (a local String would be reset every frame); a valid draft commits on Enter or when the
+/// field loses focus, an invalid one stays in the buffer and is shown in red.
+fn font_glyphs_editor(ui: &mut Ui, aid: Id, glyphs: &mut Vec<FontGlyph>, others: &[FontGlyph]) {
+    let p = pal(ui);
+    ui.add_space(4.0);
+    ui.label(theme::heading("Glyphs"));
+    fields::hint_text(ui, "Name a glyph and its code, then use \\N{name} or \\U000F0643 in a label.");
+    let mut remove: Option<usize> = None;
+    let mut add = false;
+    let n = glyphs.len();
+    for gi in 0..n {
+        let cur_name = glyphs[gi].name.clone();
+        let cur_code = glyphs[gi].code.clone();
+        let name_id = fields::sid(&("font-glyph-name", aid, gi));
+        let code_id = fields::sid(&("font-glyph-code", aid, gi));
+        let name_focused = ui.ctx().memory(|m| m.has_focus(name_id));
+        let code_focused = ui.ctx().memory(|m| m.has_focus(code_id));
+        let mut draft_name: String = if name_focused {
+            ui.ctx().data(|d| d.get_temp::<String>(name_id)).unwrap_or_else(|| cur_name.clone())
+        } else {
+            cur_name.clone()
+        };
+        let mut draft_code: String = if code_focused {
+            ui.ctx().data(|d| d.get_temp::<String>(code_id)).unwrap_or_else(|| cur_code.clone())
+        } else {
+            cur_code.clone()
+        };
+        let mut commit_name = false;
+        let mut commit_code: Option<char> = None;
+        let mut remove_this = false;
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            let w = ((ui.available_width() - 80.0) / 2.0).max(50.0);
+            let rn = ui.add_sized(
+                [w, theme::H_MD],
+                egui::TextEdit::singleline(&mut draft_name).id(name_id).hint_text("e.g. lightbulb"),
+            );
+            if rn.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                draft_name = cur_name.clone();
+                rn.surrender_focus();
+            } else {
+                if rn.changed() {
+                    ui.ctx().data_mut(|d| d.insert_temp(name_id, draft_name.clone()));
+                }
+                if rn.lost_focus() && draft_name.trim() != cur_name {
+                    commit_name = true;
+                }
+            }
+            let rc = ui.add_sized(
+                [w, theme::H_MD],
+                egui::TextEdit::singleline(&mut draft_code).id(code_id).hint_text("e.g. U+F0643"),
+            );
+            if rc.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                draft_code = cur_code.clone();
+                rc.surrender_focus();
+            } else {
+                if rc.changed() {
+                    ui.ctx().data_mut(|d| d.insert_temp(code_id, draft_code.clone()));
+                }
+                if rc.lost_focus() && draft_code.trim() != cur_code {
+                    commit_code = lvs_core::glyphs::parse_codepoint(&draft_code).ok();
+                }
+            }
+            if theme::tiny_icon(ui, icons::X, "Remove glyph", p.text_faint).clicked() {
+                remove_this = true;
+            }
+        });
+        let mut problem: Option<String> = None;
+        if draft_name.trim().is_empty() || !lvs_core::glyphs::is_valid_name(draft_name.trim()) {
+            problem = Some("Name: use letters, digits, _ or -".into());
+        } else if others.iter().any(|o| o.name == draft_name.trim())
+            || glyphs.iter().enumerate().any(|(j, g)| j != gi && g.name == draft_name.trim())
+        {
+            problem = Some("Name: used by another glyph".into());
+        }
+        if problem.is_none() {
+            if let Err(e) = lvs_core::glyphs::parse_codepoint(&draft_code) {
+                problem = Some(format!("Code: {e}"));
+            }
+        }
+        if let Some(msg) = &problem {
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                fields::warn_label(ui, msg);
+            });
+        }
+        if remove_this {
+            remove = Some(gi);
+        } else {
+            if commit_name && problem.is_none() {
+                glyphs[gi].name = draft_name.trim().to_string();
+            }
+            if let Some(c) = commit_code {
+                // only commit a valid code; invalid drafts stay in the buffer above
+                if lvs_core::glyphs::parse_codepoint(&draft_code).is_ok() {
+                    glyphs[gi].code = lvs_core::glyphs::format_codepoint(c);
+                }
+            }
+        }
+    }
+    ui.horizontal(|ui| {
+        ui.add_space(8.0);
+        if ui.button(format!("{}  Add glyph", icons::PLUS)).clicked() {
+            add = true;
+        }
+    });
+    if let Some(i) = remove {
+        glyphs.remove(i);
+        clear_glyph_drafts(ui, aid, n + 1);
+    } else if add {
+        let gi = glyphs.len();
+        clear_glyph_drafts(ui, aid, gi + 1);
+        glyphs.push(FontGlyph { name: String::new(), code: String::new() });
+    }
 }
 
 fn use_image(cx: &mut Cx, name: &str) {

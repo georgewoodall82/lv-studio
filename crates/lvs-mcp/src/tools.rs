@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{json, Map, Value};
 
 use lvs_core::model::*;
-use lvs_core::{assets, boards, ops, registry, templates};
+use lvs_core::{assets, boards, glyphs, ops, registry, templates};
 
 pub struct ToolDef {
     pub name: &'static str,
@@ -41,7 +41,7 @@ fn patch_props() -> Value {
         "locked": {"type": "boolean"},
         "note": {"type": "string"},
         "home_assistant_action": {
-            "description": "ESPHome only: call this Home Assistant action on click, e.g. {\"action\": \"scene.turn_on\", \"entity\": \"scene.movie_night\"}; null removes it.",
+            "description": "ESPHome only: call this Home Assistant action on click, e.g. {\"action\": \"scene.turn_on\", \"entity\": \"scene.movie_night\"}; scene.activate is accepted as an alias for scene.turn_on; null removes it.",
             "oneOf": [
                 {"type": "object", "properties": {"action": {"type": "string"}, "entity": {"type": "string"}}, "required": ["action", "entity"]},
                 {"type": "null"}
@@ -107,8 +107,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("unbind", "Remove a binding.", schema(json!({"widget": widget_ref(), "prop": {"type": "string"}}), &["widget", "prop"]), true, false),
         t("create_animation", "Create an animation (a set of property tweens) that can be started by the play_animation action or on screen load.", schema(json!({"name": {"type": "string"}, "on_screen_load": {"type": "string", "description": "Screen name to auto-start on"}, "steps": {"type": "array", "items": {"type": "object", "properties": {"target": {"type": "string"}, "prop": {"type": "string", "enum": ["x", "y", "width", "height", "opacity", "rotation", "scale", "value"]}, "from": {"type": "integer"}, "to": {"type": "integer"}, "duration": {"type": "integer"}, "delay": {"type": "integer"}, "easing": {"type": "string"}, "repeat": {"type": "integer", "description": "0 once, -1 infinite"}, "playback": {"type": "integer", "description": "reverse duration in ms"}}, "required": ["target", "prop", "from", "to"]}}}), &["name", "steps"]), true, false),
         t("delete_animation", "Delete an animation.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
-        t("add_asset", "Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path`, or `data_base64` + `filename`.", schema(json!({"path": {"type": "string"}, "data_base64": {"type": "string"}, "filename": {"type": "string"}, "name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean", "description": "Fonts: export only the glyphs the UI uses (default true)"}, "keep_chars": {"type": "string", "description": "Fonts: extra characters to keep for text your own code sets at run time"}}), &[]), true, false),
-        t("set_asset", "Change an asset's options: an image's pixel `format`, or a font's `subset` (export only the glyphs the UI uses; on by default) and `keep_chars` (extra characters to keep on top of the UI's text and printable ASCII, for text your own code shows at run time).", schema(json!({"name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean"}, "keep_chars": {"type": "string"}}), &["name"]), true, false),
+        t("add_asset", "Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path`, or `data_base64` + `filename`.", schema(json!({"path": {"type": "string"}, "data_base64": {"type": "string"}, "filename": {"type": "string"}, "name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean", "description": "Fonts: export only the glyphs the UI uses (default true)"}, "keep_chars": {"type": "string", "description": "Fonts: extra characters to keep for text your own code sets at run time"}, "glyphs": {"type": "array", "description": "Fonts: named glyphs usable in labels as \\N{name} (e.g. [{\"name\": \"lightbulb\", \"code\": \"U+F0643\"}])", "items": {"type": "object", "properties": {"name": {"type": "string"}, "code": {"type": "string"}}, "required": ["name", "code"]}}}), &[]), true, false),
+        t("set_asset", "Change an asset's options: an image's pixel `format`, or a font's `subset` (export only the glyphs the UI uses; on by default), `keep_chars` (extra characters to keep on top of the UI's text and printable ASCII, for text your own code shows at run time) and `glyphs` (named glyphs, e.g. [{name: \"lightbulb\", code: \"U+F0643\"}] used as \\N{lightbulb}).", schema(json!({"name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean"}, "keep_chars": {"type": "string"}, "glyphs": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "code": {"type": "string"}}, "required": ["name", "code"]}}}), &["name"]), true, false),
         t("delete_asset", "Remove an asset from the project.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("set_display", "Change the display: pass `board` (a catalog board id from list_boards, or \"custom\" for a custom display: clears stale custom hardware and, for catalog boards, applies the preset), `device` (a generic preset name from list_devices; clears board and hardware), or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"board": {"type": "string"}, "device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
         t("set_theme", "Configure the LVGL theme.", schema(json!({"name": {"type": "string"}, "kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
@@ -473,7 +473,10 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             if let Some(c) = opt_str(args, "keep_chars") {
                 a.keep_chars = c.to_string();
             }
-            Ok(json!({"name": name, "format": a.format, "subset": a.subset, "keep_chars": a.keep_chars}))
+            if let Some(v) = args.get("glyphs") {
+                a.glyphs = if v.is_null() { Vec::new() } else { parse_glyphs(v)? };
+            }
+            Ok(json!({"name": name, "format": a.format, "subset": a.subset, "keep_chars": a.keep_chars, "glyphs": a.glyphs}))
         }
         "delete_asset" => {
             let name = str_arg(args, "name")?.to_string();
@@ -659,6 +662,26 @@ fn strip_style_refs(w: &mut Widget, name: &str) {
         strip_style_refs(c, name);
     }
 }
+fn parse_glyphs(v: &Value) -> Result<Vec<FontGlyph>, String> {
+    let arr = v.as_array().ok_or("glyphs must be an array of {name, code}")?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for item in arr {
+        let obj = item.as_object().ok_or("glyphs entries must be objects with name and code")?;
+        let name = obj.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        let code = obj.get("code").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+        if !glyphs::is_valid_name(&name) {
+            return Err(format!("glyph name `{name}` must use letters, digits, _ or -"));
+        }
+        if !seen.insert(name.clone()) {
+            return Err(format!("glyph name `{name}` is used more than once"));
+        }
+        let c = glyphs::parse_codepoint(&code).map_err(|e| format!("glyph `{name}`: {e}"))?;
+        out.push(FontGlyph { name, code: glyphs::format_codepoint(c) });
+    }
+    Ok(out)
+}
+
 fn add_asset(cx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let (source, filename): (PathBuf, String) = if let Some(path) = opt_str(args, "path") {
         let pb = PathBuf::from(path);
@@ -709,6 +732,9 @@ fn add_asset(cx: &mut Ctx, args: &Value) -> Result<Value, String> {
     let mut asset = Asset::new(id, &name, kind, &stored, &format);
     asset.subset = args.get("subset").and_then(|v| v.as_bool()).unwrap_or(true);
     asset.keep_chars = opt_str(args, "keep_chars").unwrap_or("").to_string();
+    if let Some(v) = args.get("glyphs") {
+        asset.glyphs = parse_glyphs(v)?;
+    }
     cx.p.assets.push(asset);
     let mut out = json!({"id": id, "name": name, "kind": kind});
     if kind == "image" {
