@@ -190,7 +190,7 @@ fn printer_pause_resume_and_navigation_work() {
     let pause = rect(&f0, "btn_pause").rect;
     let (cx, cy) = (pause.x + pause.w / 2, pause.y + pause.h / 2);
     let mut last = None;
-    let mut run = |eng: &mut Engine, steps: usize, last: &mut Option<Frame>| {
+    let run = |eng: &mut Engine, steps: usize, last: &mut Option<Frame>| {
         for _ in 0..steps {
             std::thread::sleep(Duration::from_millis(20));
             if let Some(f) = eng.live_step() { *last = Some(f); }

@@ -17,7 +17,7 @@ use crate::preview::{Key as PreviewKey, Preview};
 use crate::settings::{self, Settings};
 use crate::state::*;
 use crate::theme::{self, pal};
-use crate::{bottom, canvas, codeview, dialogs, edit, icons, inspector, library, outline};
+use crate::{bottom, canvas, codeview, dialogs, edit, icons, inspector, library, outline, update};
 
 /// The AI-agent server. The browser build has none (a page cannot listen for connections).
 pub struct Mcp {
@@ -53,6 +53,7 @@ pub struct App {
     mcp: Mcp,
     nonce: u32,
     dark_applied: Option<bool>,
+    update: update::UpdateCheck,
 }
 
 impl App {
@@ -79,7 +80,9 @@ impl App {
         }
         let session = Arc::new(Mutex::new(session));
         let preview = Preview::new(&cc.egui_ctx);
-        let mut app = App { session, ui: UiState::default(), preview, set, mcp: Mcp { #[cfg(not(target_arch = "wasm32"))] server: None, #[cfg(not(target_arch = "wasm32"))] http: None, error: None }, nonce: 0, dark_applied: Some(dark) };
+        let update = update::UpdateCheck::default();
+        update.start(&cc.egui_ctx);
+        let mut app = App { session, ui: UiState::default(), preview, set, mcp: Mcp { #[cfg(not(target_arch = "wasm32"))] server: None, #[cfg(not(target_arch = "wasm32"))] http: None, error: None }, nonce: 0, dark_applied: Some(dark), update };
         if let Some(p) = path {
             app.set.add_recent(&p);
         }
@@ -471,6 +474,7 @@ impl eframe::App for App {
         }
 
         let mut cx = Cx { s: &mut *guard, ui: &mut self.ui, pv: &mut self.preview, set: &mut self.set, acts: &mut acts, now };
+        let update_info = self.update.info();
 
         // keep the current screen valid
         if cx.s.current_screen.map(|c| cx.s.project.screen(c).is_none()).unwrap_or(true) {
@@ -490,7 +494,7 @@ impl eframe::App for App {
             menu_bar(ui, &mut cx);
         });
         egui::Panel::top("toolbar").exact_size(40.0).frame(egui::Frame::NONE.fill(pal(ui).bg_panel).inner_margin(egui::Margin::symmetric(8, 0)).stroke(Stroke::new(1.0, pal(ui).border))).show(ui, |ui| {
-            toolbar(ui, &mut cx);
+            toolbar(ui, &mut cx, update_info.as_ref());
         });
         egui::Panel::bottom("status").exact_size(24.0).frame(egui::Frame::NONE.fill(pal(ui).bg_app).inner_margin(egui::Margin::symmetric(10, 0)).stroke(Stroke::new(1.0, pal(ui).border))).show(ui, |ui| {
             status_bar(ui, &mut cx, &mcp_state);
@@ -1670,10 +1674,12 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
     });
 }
 
-fn toolbar(ui: &mut Ui, cx: &mut Cx) {
+fn toolbar(ui: &mut Ui, cx: &mut Cx, update_info: Option<&update::UpdateInfo>) {
     let p = pal(ui);
     let avail = ui.available_width();
-    let right_w = 190.0;
+    // Reserve room for the update badge only when it is shown: the right actions stay pinned
+    // to the right edge, and nothing shifts while the check is still running.
+    let right_w = if update_info.is_some() { 350.0 } else { 190.0 };
     let left_w = (avail * 0.34).clamp(230.0, 320.0).min((avail - right_w - 230.0).max(180.0));
     // Allocate the whole row up front: `allocate_ui_with_layout` only advances by the space its contents
     // actually use, which would leave the right zone short of the panel edge. The zones get fixed rects.
@@ -1726,6 +1732,55 @@ fn toolbar(ui: &mut Ui, cx: &mut Cx) {
     if theme::button(&mut right, label, Some(glyph), kind).on_hover_text(run_tip).clicked() {
         cx.acts.push(Action::ToggleSim);
     }
+    if let Some(info) = update_info {
+        if update_badge(&mut right, info).clicked() {
+            let url = if info.url.is_empty() { update::RELEASES_URL } else { info.url.as_str() };
+            right.ctx().open_url(egui::OpenUrl::new_tab(url));
+        }
+    }
+}
+
+/// Compact accent pill announcing a newer release; clicking opens the release page.
+fn update_badge(ui: &mut Ui, info: &update::UpdateInfo) -> egui::Response {
+    let p = pal(ui);
+    let label = format!("v{} available", info.version);
+    let font = FontId::new(theme::FS_BODY_SMALL, FontFamily::Name(theme::MEDIUM.into()));
+    let glyph = icons::ARROW_UP;
+    let text_w = ui.painter().layout_no_wrap(label.clone(), font.clone(), p.accent).size().x;
+    let icon_w = 13.0;
+    let gap = theme::S3;
+    let pad_x = theme::S4;
+    let w = text_w + icon_w + gap + pad_x * 2.0;
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, theme::H_MD), Sense::click());
+    let enabled = ui.is_enabled();
+    let hovered = resp.hovered() && enabled;
+    let focused = resp.has_focus();
+    if hovered {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if ui.is_rect_visible(rect) {
+        let (bg, border) = if hovered || focused {
+            (theme::Palette::tint(p.accent, 0.22), theme::Palette::tint(p.accent, 0.85))
+        } else {
+            (p.accent_soft, theme::Palette::tint(p.accent, 0.55))
+        };
+        let radius = egui::CornerRadius::same((theme::H_MD / 2.0) as u8);
+        ui.painter().rect(rect, radius, bg, Stroke::new(1.0, border), egui::StrokeKind::Inside);
+        if focused {
+            ui.painter().rect_stroke(rect.shrink(0.75), radius, Stroke::new(1.5, p.focus), egui::StrokeKind::Inside);
+        }
+        let total = icon_w + gap + text_w;
+        let start = rect.center().x - total / 2.0;
+        ui.painter().text(
+            egui::pos2(start + icon_w / 2.0, rect.center().y),
+            Align2::CENTER_CENTER,
+            glyph,
+            FontId::new(icon_w, FontFamily::Name(theme::ICON_FAMILY.into())),
+            p.accent,
+        );
+        ui.painter().text(egui::pos2(start + icon_w + gap, rect.center().y), Align2::LEFT_CENTER, &label, font, p.accent);
+    }
+    resp.on_hover_text("Open the release on GitHub")
 }
 
 fn center_tabs(ui: &mut Ui, cx: &mut Cx) {

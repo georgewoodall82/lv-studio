@@ -26,6 +26,7 @@ mod preview;
 mod settings;
 mod state;
 mod theme;
+mod update;
 #[cfg(not(target_arch = "wasm32"))]
 mod winconsole;
 #[cfg(target_arch = "wasm32")]

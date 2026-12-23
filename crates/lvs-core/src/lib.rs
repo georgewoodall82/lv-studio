@@ -21,7 +21,9 @@ pub mod template_printer;
 pub mod templates;
 pub mod transfer;
 pub mod validate;
+pub mod version;
 pub mod vfs;
 
 pub use model::*;
 pub use session::Session;
+pub use version::is_newer_version;

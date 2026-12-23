@@ -10,7 +10,7 @@ pub const ICON_FAMILY: &str = "icons";
 pub const SEMIBOLD: &str = "semibold";
 pub const MEDIUM: &str = "medium";
 
-/// Spacing scale: S1 = 2, S2 = 4, S3 = 6, S4 = 8, S5 = 12, S6 = 16, S7 = 20, S8 = 24.
+/// Spacing scale: S1 = 2, S2 = 4, S3 = 6, S4 = 8, S5 = 12, S6 = 16, S7 = 20.
 pub const S1: f32 = 2.0;
 pub const S2: f32 = 4.0;
 pub const S3: f32 = 6.0;
@@ -18,7 +18,6 @@ pub const S4: f32 = 8.0;
 pub const S5: f32 = 12.0;
 pub const S6: f32 = 16.0;
 pub const S7: f32 = 20.0;
-pub const S8: f32 = 24.0;
 
 /// Control heights: dense inline edits, standard inputs/buttons, large primary actions/tabs.
 pub const H_SM: f32 = 22.0;
@@ -89,7 +88,6 @@ pub struct Palette {
     pub ok: Color32,
     pub ok_soft: Color32,
     // Backwards-compatible aliases used by code outside this pass.
-    pub hover: Color32,
     pub accent_text: Color32,
 }
 
@@ -128,7 +126,6 @@ pub const DARK: Palette = Palette {
     warn_soft: Color32::from_rgba_premultiplied(36, 29, 11, 41),
     ok: Color32::from_rgb(0x6c, 0xbf, 0x73),
     ok_soft: Color32::from_rgba_premultiplied(17, 31, 18, 41),
-    hover: Color32::from_rgb(0x2e, 0x30, 0x35),
     accent_text: Color32::from_rgb(0x1a, 0x13, 0x07),
 };
 
@@ -159,7 +156,6 @@ pub const LIGHT: Palette = Palette {
     warn_soft: Color32::from_rgba_premultiplied(27, 20, 2, 41),
     ok: Color32::from_rgb(0x2f, 0x93, 0x3a),
     ok_soft: Color32::from_rgba_premultiplied(8, 24, 9, 41),
-    hover: Color32::from_rgb(0xe0, 0xe2, 0xe5),
     accent_text: Color32::from_rgb(0xff, 0xff, 0xff),
 };
 
@@ -341,11 +337,6 @@ pub fn caption_plain(text: impl Into<String>) -> RichText {
     RichText::new(text.into()).size(FS_CAPTION)
 }
 
-/// Micro 10.5/Medium — badges and dense metadata only.
-pub fn micro(text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).family(FontFamily::Name(MEDIUM.into())).size(FS_MICRO)
-}
-
 // ---------------------------------------------------------------------------------------------
 // Small widgets
 // ---------------------------------------------------------------------------------------------
@@ -364,10 +355,6 @@ pub fn medium(text: impl Into<String>) -> RichText {
 
 pub fn muted(ui: &Ui, text: impl Into<String>) -> RichText {
     RichText::new(text.into()).color(pal(ui).text_dim)
-}
-
-pub fn faint(ui: &Ui, text: impl Into<String>) -> RichText {
-    RichText::new(text.into()).color(pal(ui).text_faint)
 }
 
 fn focus_stroke(ui: &Ui, rect: Rect, radius: f32, focused: bool) {
@@ -915,38 +902,21 @@ pub fn segmented<K: Copy + PartialEq>(ui: &mut Ui, id: impl std::hash::Hash + st
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tone {
     Neutral,
-    Accent,
     Info,
     Ok,
     Warn,
     Danger,
-    Guide,
 }
 
 fn tone_colors(p: Palette, tone: Tone) -> (Color32, Color32, Color32) {
     // (background, border, foreground)
     match tone {
         Tone::Neutral => (p.bg_raised, p.border, p.text_dim),
-        Tone::Accent => (p.accent_soft, Palette::tint(p.accent, 0.55), p.accent),
         Tone::Info => (p.bg_raised, p.border_strong, p.text_dim),
         Tone::Ok => (p.ok_soft, Palette::tint(p.ok, 0.55), p.ok),
         Tone::Warn => (p.warn_soft, Palette::tint(p.warn, 0.55), p.warn),
         Tone::Danger => (p.danger_soft, Palette::tint(p.danger, 0.55), p.danger),
-        Tone::Guide => (Palette::tint(p.guide, 0.14), Palette::tint(p.guide, 0.55), p.guide),
     }
-}
-
-/// Small pill label for statuses and counts.
-pub fn badge(ui: &mut Ui, text: &str, tone: Tone) -> Response {
-    let p = pal(ui);
-    let (bg, border, fg) = tone_colors(p, tone);
-    let font = FontId::new(FS_MICRO, FontFamily::Name(MEDIUM.into()));
-    let galley = ui.painter().layout_no_wrap(text.to_string(), font, fg);
-    let size = Vec2::new(galley.size().x + S3 * 2.0, 18.0);
-    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
-    ui.painter().rect(rect, 9.0, bg, Stroke::new(1.0, border), egui::StrokeKind::Inside);
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, text, FontId::new(FS_MICRO, FontFamily::Name(MEDIUM.into())), fg);
-    resp
 }
 
 /// Keyboard key caps, e.g. `kbd(ui, "Ctrl+S")` draws `Ctrl` `+` `S`.
@@ -1037,7 +1007,6 @@ pub fn banner(ui: &mut Ui, tone: Tone, text: &str) -> Response {
     let glyph = match tone {
         Tone::Ok => crate::icons::CIRCLE_CHECK_BIG,
         Tone::Warn | Tone::Danger => crate::icons::TRIANGLE_ALERT,
-        Tone::Accent => crate::icons::SPARKLES,
         _ => crate::icons::INFO,
     };
     egui::Frame::new()
