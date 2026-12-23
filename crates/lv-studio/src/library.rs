@@ -15,50 +15,20 @@ use crate::state::*;
 use crate::theme::{self, pal};
 
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
-    let p = pal(ui);
-    // tab strip
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        for (tab, glyph, tip) in [
-            (LeftTab::Widgets, icons::SQUARE_STACK, "Widgets"),
-            (LeftTab::Assets, icons::IMAGES, "Assets"),
-            (LeftTab::Styles, icons::PALETTE, "Styles"),
-            (LeftTab::Data, icons::DATABASE, "Data & animation"),
-            (LeftTab::Components, icons::COMPONENT, "Components"),
-        ] {
-            let sel = cx.ui.left_tab == tab;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() / (5 - tab_index(tab)) as f32, 30.0), Sense::click());
-            if sel {
-                ui.painter().rect_filled(rect, 0.0, p.bg_raised);
-                ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(2.0, p.accent));
-            } else if resp.hovered() {
-                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.5));
-            }
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, FontId::new(15.0, FontFamily::Name(theme::ICON_FAMILY.into())), if sel { p.accent } else { p.text_dim });
-            if resp.clicked() {
-                cx.ui.left_tab = tab;
-            }
-            resp.on_hover_text(tip);
-        }
-    });
-    let r = ui.available_rect_before_wrap();
-    ui.painter().line_segment([egui::pos2(r.left(), r.top()), egui::pos2(r.right(), r.top())], Stroke::new(1.0, p.border));
+    let items = [
+        (LeftTab::Widgets, "Widgets", Some(icons::SQUARE_STACK)),
+        (LeftTab::Assets, "Assets", Some(icons::IMAGES)),
+        (LeftTab::Styles, "Styles", Some(icons::PALETTE)),
+        (LeftTab::Data, "Data", Some(icons::DATABASE)),
+        (LeftTab::Components, "Components", Some(icons::COMPONENT)),
+    ];
+    theme::tabs(ui, "left-tabs", &items, &mut cx.ui.left_tab);
     match cx.ui.left_tab {
         LeftTab::Widgets => widgets_tab(ui, cx),
         LeftTab::Assets => assets_tab(ui, cx),
         LeftTab::Styles => styles_tab(ui, cx),
         LeftTab::Data => data_tab(ui, cx),
         LeftTab::Components => components_tab(ui, cx),
-    }
-}
-
-fn tab_index(t: LeftTab) -> usize {
-    match t {
-        LeftTab::Widgets => 0,
-        LeftTab::Assets => 1,
-        LeftTab::Styles => 2,
-        LeftTab::Data => 3,
-        LeftTab::Components => 4,
     }
 }
 
@@ -151,33 +121,36 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
         if ui.button(format!("{}  Import…", icons::DOWNLOAD)).clicked() {
             cx.acts.push(Action::ImportAsset);
         }
-        ui.label(theme::faint(ui, "PNG · JPG · BMP · GIF · WebP · TTF · OTF").size(10.5));
+        let formats = "PNG · JPG · BMP · GIF · WebP · TTF · OTF";
+        ui.add(egui::Label::new(theme::caption(ui, formats)).truncate()).on_hover_text(formats);
     });
     ui.add_space(4.0);
     let list = cx.s.project.assets.clone();
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("assets-scroll").show(ui, |ui| {
         if list.is_empty() {
-            ui.add_space(20.0);
-            ui.vertical_centered(|ui| {
-                ui.label(theme::faint(ui, "No assets yet"));
-                ui.label(theme::faint(ui, "Import images and fonts to use them in widgets").size(11.0));
+            ui.add_space(theme::S7);
+            theme::empty_state(ui, icons::IMAGES, "No assets yet", "Import images and fonts to use them in widgets.", |ui| {
+                if theme::button(ui, "Import image or font…", Some(icons::DOWNLOAD), theme::Kind::Primary).clicked() {
+                    cx.acts.push(Action::ImportAsset);
+                }
             });
+            ui.add_space(theme::S7);
         }
         for a in &list {
             let selected = cx.ui.selected_asset.as_deref() == Some(&a.name);
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::click());
             if selected {
-                ui.painter().rect_filled(rect, 0.0, p.accent.gamma_multiply(0.18));
+                ui.painter().rect_filled(rect, 0.0, p.bg_selected);
             } else if resp.hovered() {
-                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.6));
+                ui.painter().rect_filled(rect, 0.0, theme::Palette::tint(p.bg_hover, 0.6));
             }
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(8.0, 5.0))).layout(egui::Layout::left_to_right(egui::Align::Center)));
             thumb(&mut child, cx, a, 40.0);
             child.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
-                ui.label(theme::medium(&a.name).size(12.5));
+                ui.label(theme::body_small_medium(&a.name));
                 let dim = if a.kind == "image" { assets::image_dimensions(&assets::resolve_path(cx.s.project_dir().as_deref(), &a.path)).map(|(w, h)| format!("{w} × {h}")).unwrap_or_default() } else { "TrueType font".into() };
-                ui.label(theme::faint(ui, format!("{} · {}", dim, a.path.rsplit('/').next().unwrap_or(&a.path))).size(10.5));
+                ui.label(theme::caption(ui, format!("{} · {}", dim, a.path.rsplit('/').next().unwrap_or(&a.path))));
             });
             if resp.clicked() {
                 cx.ui.selected_asset = Some(a.name.clone());
@@ -221,15 +194,18 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                                 }
                             });
                         } else {
-                            ui.label(theme::muted(ui, format!("Use as  ttf:{name}:<size>  in the Text font style.")).size(11.0));
-                            ui.checkbox(&mut cx.s.project.assets[idx].subset, "Export only the characters used");
+                            ui.label(theme::caption(ui, format!("Use as  ttf:{name}:<size>  in the Text font style.")));
+                            ui.horizontal(|ui| {
+                                theme::toggle(ui, &mut cx.s.project.assets[idx].subset);
+                                ui.label(theme::body("Export only the characters used"));
+                            });
                             if cx.s.project.assets[idx].subset {
-                                fields::hint(ui, theme::faint(ui, "The exported font keeps the characters in your UI's text and printable ASCII, which is far smaller than the whole file. List any other characters your own code will show."));
+                                fields::hint_text(ui, "The exported font keeps the characters in your UI's text and printable ASCII, which is far smaller than the whole file. List any other characters your own code will show.");
                                 fields::row(ui, "Extra characters", |ui| {
-                                    ui.add_sized([ui.available_width() - 14.0, 22.0], egui::TextEdit::singleline(&mut cx.s.project.assets[idx].keep_chars).hint_text("e.g. äöüß"));
+                                    ui.add_sized([ui.available_width() - 14.0, theme::H_MD], egui::TextEdit::singleline(&mut cx.s.project.assets[idx].keep_chars).hint_text("e.g. äöüß"));
                                 });
                             } else {
-                                fields::hint(ui, theme::faint(ui, "The whole font file is exported (the preview always draws with the whole font)."));
+                                fields::hint_text(ui, "The whole font file is exported (the preview always draws with the whole font).");
                             }
                         }
                         ui.horizontal(|ui| {
@@ -245,7 +221,7 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                                         Ok(new)
                                     },
                                     |ui, draft, edit_id| {
-                                        ui.add_sized([ui.available_width() - 14.0, 22.0], egui::TextEdit::singleline(draft).id(edit_id))
+                                        ui.add_sized([ui.available_width() - 14.0, theme::H_MD], egui::TextEdit::singleline(draft).id(edit_id))
                                     },
                                 );
                                 if let Some(Err(e)) = res {
@@ -282,49 +258,75 @@ fn use_image(cx: &mut Cx, name: &str) {
 
 // ---------------------------------------------------------------------------------------------
 
+fn create_style(cx: &mut Cx) {
+    let n = cx.s.project.styles.len() + 1;
+    cx.s.label_next_edit("Add style");
+    match ops::add_style(&mut cx.s.project, &format!("style{n}")) {
+        Ok(_) => {
+            let name = cx.s.project.styles.last().map(|s| s.name.clone());
+            cx.ui.inspect_style = name;
+            cx.ui.right_tab = RightTab::Style;
+        }
+        Err(e) => cx.toast_err(e),
+    }
+}
+
 fn styles_tab(ui: &mut Ui, cx: &mut Cx) {
     let p = pal(ui);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        if ui.button(format!("{}  New style", icons::PLUS)).clicked() {
-            let n = (cx.s.project.styles.len() + 1).to_string();
-            cx.s.label_next_edit("Add style");
-            match ops::add_style(&mut cx.s.project, &format!("style{n}")) {
-                Ok(_) => {
-                    let name = cx.s.project.styles.last().map(|s| s.name.clone());
-                    cx.ui.inspect_style = name;
-                    cx.ui.right_tab = RightTab::Style;
-                }
-                Err(e) => cx.toast_err(e),
-            }
+        ui.add_space(theme::S4);
+        if theme::button(ui, "New shared style", Some(icons::PLUS), theme::Kind::Secondary).clicked() {
+            create_style(cx);
         }
     });
-    ui.add_space(4.0);
-    let list = cx.s.project.styles.clone();
+    ui.add_space(theme::S2);
+    ui.horizontal(|ui| {
+        ui.add_space(theme::S4);
+        let w = (ui.available_width() - theme::S4).max(60.0);
+        ui.add_sized([w, theme::H_SM], egui::TextEdit::singleline(&mut cx.ui.styles_filter).hint_text(format!("{}  Search styles", icons::SEARCH)));
+    });
+    ui.add_space(theme::S2);
+    let filter = cx.ui.styles_filter.to_lowercase();
+    let all = cx.s.project.styles.clone();
+    let list: Vec<_> = all
+        .iter()
+        .filter(|s| filter.is_empty() || s.name.to_lowercase().contains(&filter) || s.blocks.keys().any(|k| k.to_lowercase().contains(&filter)))
+        .cloned()
+        .collect();
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("styles-scroll").show(ui, |ui| {
-        if list.is_empty() {
-            ui.add_space(20.0);
-            ui.vertical_centered(|ui| {
-                ui.label(theme::faint(ui, "No shared styles"));
-                ui.label(theme::faint(ui, "Shared styles are reusable looks you can apply to many widgets").size(11.0));
+        if all.is_empty() {
+            ui.add_space(theme::S7);
+            theme::empty_state(ui, icons::PALETTE, "No shared styles", "Shared styles are reusable looks you can apply to many widgets.", |ui| {
+                if theme::button(ui, "New shared style", Some(icons::PLUS), theme::Kind::Primary).clicked() {
+                    create_style(cx);
+                }
             });
+            ui.add_space(theme::S7);
+        } else if list.is_empty() {
+            ui.add_space(theme::S7);
+            theme::empty_state(ui, icons::SEARCH, "No matching styles", "Nothing matches the current search.", |ui| {
+                if theme::button(ui, "Clear search", None, theme::Kind::Secondary).clicked() {
+                    cx.ui.styles_filter.clear();
+                }
+            });
+            ui.add_space(theme::S7);
         }
         for s in &list {
             let selected = cx.ui.inspect_style.as_deref() == Some(&s.name);
             let uses = count_uses(&cx.s.project, &s.name);
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 34.0), Sense::click());
             if selected {
-                ui.painter().rect_filled(rect, 0.0, p.accent.gamma_multiply(0.18));
+                ui.painter().rect_filled(rect, 0.0, p.bg_selected);
             } else if resp.hovered() {
-                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.6));
+                ui.painter().rect_filled(rect, 0.0, theme::Palette::tint(p.bg_hover, 0.6));
             }
             // preview swatch
             let sw = Rect::from_min_size(rect.min + Vec2::new(10.0, 7.0), Vec2::new(30.0, 20.0));
             let bg = s.props.get("bg_color").and_then(|v| v.as_str()).and_then(lvs_core::palette::parse_color).unwrap_or(0x888888);
             let radius = s.props.get("radius").and_then(|v| v.as_i64()).unwrap_or(0).min(10) as f32;
             ui.painter().rect(sw, radius, egui::Color32::from_rgb((bg >> 16) as u8, (bg >> 8) as u8, bg as u8), Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
-            ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &s.name, FontId::new(12.5, FontFamily::Name(theme::MEDIUM.into())), p.text);
+            ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &s.name, FontId::new(theme::FS_BODY_SMALL, FontFamily::Name(theme::MEDIUM.into())), p.text);
             let total_props = s.props.len() + s.blocks.values().map(|p| p.len()).sum::<usize>();
             let detail = if s.blocks.is_empty() {
                 format!("{} propert{} · {} use{}", total_props, if total_props == 1 { "y" } else { "ies" }, uses, if uses == 1 { "" } else { "s" })
@@ -332,7 +334,7 @@ fn styles_tab(ui: &mut Ui, cx: &mut Cx) {
                 let blocks = s.block_selectors().len();
                 format!("{} block{} · {} props · {} use{}", blocks, if blocks == 1 { "" } else { "s" }, total_props, uses, if uses == 1 { "" } else { "s" })
             };
-            ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y + 8.0), Align2::LEFT_CENTER, detail, FontId::proportional(10.5), p.text_faint);
+            ui.painter().text(egui::pos2(rect.left() + 50.0, rect.center().y + 8.0), Align2::LEFT_CENTER, detail, FontId::proportional(theme::FS_CAPTION), p.text_dim);
             if resp.clicked() {
                 cx.ui.inspect_style = Some(s.name.clone());
                 cx.ui.right_tab = RightTab::Style;
@@ -424,11 +426,18 @@ pub fn delete_style(cx: &mut Cx, name: &str) {
 pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
     ui.push_id(("ha", v.id), |ui| {
         let mut enabled = v.home_assistant.is_some();
-        if ui.checkbox(&mut enabled, "Link to Home Assistant").changed() {
+        let changed = ui
+            .horizontal(|ui| {
+                let r = theme::toggle(ui, &mut enabled);
+                ui.label(theme::body("Link to Home Assistant"));
+                r
+            })
+            .inner;
+        if changed.changed() {
             v.home_assistant = enabled.then(HomeAssistant::default);
         }
         let Some(h) = &mut v.home_assistant else { return };
-        let hint = |ui: &mut Ui, s: &str| fields::hint(ui, theme::muted(ui, s).size(11.0));
+        let hint = |ui: &mut Ui, s: &str| fields::hint_text(ui, s);
         hint(ui, "Shared by all widgets using this variable. Enables the ESPHome API. Configure encryption on the panel.");
         ui.label("Entity ID");
         let example = if v.kind == "int" { "input_number.brightness or switch.desk_lamp" } else { "sensor.living_room" };
@@ -447,7 +456,14 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
             });
         }
         if v.kind == "int" && (h.can_write() || h.write) {
-            ui.checkbox(&mut h.write, "Send changes to Home Assistant");
+            let changed = ui
+                .horizontal(|ui| {
+                    let r = theme::toggle(ui, &mut h.write);
+                    ui.label(theme::body("Send changes to Home Assistant"));
+                    r
+                })
+                .inner;
+            let _ = changed;
             if h.write {
                 hint(ui, "Allow the panel to perform actions in Home Assistant. Edits are sent after a short pause.");
                 if h.brightness() {
@@ -477,7 +493,7 @@ fn thermostat_preset(ui: &mut Ui, cx: &mut Cx) {
         return;
     }
     ui.collapsing("Connect thermostat", |ui| {
-        fields::hint(ui, theme::muted(ui, "Read status and send whole-degree setpoint changes. Allow this panel to perform actions in Home Assistant.").size(11.0));
+        fields::hint_text(ui, "Read status and send whole-degree setpoint changes. Allow this panel to perform actions in Home Assistant.");
         let id = ui.id().with("climate");
         let mut entity = ui.data(|d| d.get_temp::<String>(id)).unwrap_or_default();
         ui.add(egui::TextEdit::singleline(&mut entity).hint_text("climate.living_room").desired_width(f32::INFINITY));
@@ -514,7 +530,7 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
             }
             if cx.s.project.variables.is_empty() {
                 ui.add_space(6.0);
-                crate::fields::hint(ui, theme::faint(ui, "Variables hold state (LVGL subjects) that widgets can bind to.").size(11.0));
+                crate::fields::hint_text(ui, "Variables hold state (LVGL subjects) that widgets can bind to.");
             }
             let mut remove: Option<usize> = None;
             let mut rename: Option<(Id, String)> = None;
@@ -543,7 +559,7 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                         ui.label(egui::RichText::new(icons::TRIANGLE_ALERT).color(pal(ui).warn).size(12.0)).on_hover_text(problem.as_str());
                     }
                     // Name + kind + value + delete must fit the narrowest left panel.
-                    let name_w = (ui.available_width() - 150.0).clamp(32.0, 96.0);
+                    let name_w = (ui.available_width() - 186.0).clamp(32.0, 96.0);
                     let edit_id = fields::sid(&id).with("variable-name");
                     let focused = ui.ctx().memory(|m| m.has_focus(edit_id));
                     let v = &mut cx.s.project.variables[i];
@@ -551,7 +567,7 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                     if !focused && *name != v.name {
                         *name = v.name.clone(); // renamed or reset elsewhere
                     }
-                    let r = ui.add_sized([name_w, 22.0], egui::TextEdit::singleline(&mut *name).id(edit_id));
+                    let r = ui.add_sized([name_w, theme::H_MD], egui::TextEdit::singleline(&mut *name).id(edit_id));
                     if ui.input(|i| i.key_pressed(egui::Key::Escape)) && r.has_focus() {
                         *name = v.name.clone();
                         r.surrender_focus();
@@ -627,7 +643,7 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
         if open {
             if cx.s.project.animations.is_empty() {
                 ui.add_space(6.0);
-                crate::fields::hint(ui, theme::faint(ui, "Animations tween widget properties. Start them from an event or when a screen loads.").size(11.0));
+                crate::fields::hint_text(ui, "Animations tween widget properties. Start them from an event or when a screen loads.");
             }
             let names: Vec<String> = cx.s.project.animations.iter().map(|a| a.name.clone()).collect();
             for name in names {
@@ -671,7 +687,7 @@ fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
                 ui.horizontal(|ui| {
                     ui.label(theme::muted(ui, format!("Step {}", si + 1)));
                     if !st.target.is_empty() {
-                        ui.label(theme::faint(ui, format!("· {}", st.target)).size(11.0));
+                        ui.label(theme::caption_plain(format!("· {}", st.target)));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if theme::tiny_icon(ui, icons::X, "Remove step", p.text_faint).clicked() {
@@ -692,12 +708,12 @@ fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
                         ui.spacing_mut().item_spacing.x = 4.0;
                         let w = (ui.available_width() - 4.0 * 2.0 - 12.0) / 2.0;
                         unit_drag(ui, w, &mut st.from, &u);
-                        ui.label(theme::faint(ui, "→"));
+                        ui.label(theme::caption_plain("→"));
                         unit_drag(ui, w, &mut st.to, &u);
                     });
                 });
                 if let Some(t) = shown {
-                    crate::fields::hint(ui, theme::faint(ui, t).size(11.0));
+                    crate::fields::hint_text(ui, t);
                 }
                 fields::row(ui, "Duration", |ui| {
                     let w = (ui.available_width() - 2.0).max(40.0);
@@ -737,7 +753,7 @@ fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
                 }
                 fields::row(ui, "Reverse", |ui| {
                     let mut on = st.playback > 0;
-                    if ui.checkbox(&mut on, "Then play back").changed() {
+                    if theme::toggle(ui, &mut on).changed() {
                         st.playback = if on { st.duration.max(1) } else { 0 };
                     }
                 });
@@ -812,24 +828,49 @@ fn strip_variable_refs(p: &mut Project, name: &str) {
 
 fn components_tab(ui: &mut Ui, cx: &mut Cx) {
     let p = pal(ui);
-    ui.add_space(8.0);
+    ui.add_space(theme::S4);
     ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        if ui.button(format!("{}  Import component…", icons::DOWNLOAD)).on_hover_text("Import a .lvcomp bundle").clicked() {
+        ui.add_space(theme::S4);
+        if theme::button(ui, "Import component…", Some(icons::DOWNLOAD), theme::Kind::Secondary).on_hover_text("Import a .lvcomp bundle").clicked() {
             cx.acts.push(Action::ImportComponent);
         }
     });
-    ui.add_space(2.0);
-    crate::fields::hint(ui, theme::muted(ui, "Components are reusable widget groups. Edits to the definition update every instance.").size(11.0));
-    ui.add_space(4.0);
-    let comps = cx.s.project.components.clone();
+    ui.add_space(theme::S2);
+    ui.horizontal(|ui| {
+        ui.add_space(theme::S4);
+        let w = (ui.available_width() - theme::S4).max(60.0);
+        ui.add_sized([w, theme::H_SM], egui::TextEdit::singleline(&mut cx.ui.components_filter).hint_text(format!("{}  Search components", icons::SEARCH)));
+    });
+    ui.add_space(theme::S2);
+    crate::fields::hint_text(ui, "Components are reusable widget groups. Edits to the definition update every instance.");
+    ui.add_space(theme::S2);
+    let filter = cx.ui.components_filter.to_lowercase();
+    let all = cx.s.project.components.clone();
+    let comps: Vec<_> = all
+        .iter()
+        .filter(|c| filter.is_empty() || c.name.to_lowercase().contains(&filter) || c.root.kind.to_lowercase().contains(&filter))
+        .cloned()
+        .collect();
+    let selected_widget = cx.s.selection.first().copied().filter(|id| cx.s.project.find(*id).map(|w| w.kind != "screen").unwrap_or(false));
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("comp-scroll").show(ui, |ui| {
-        if comps.is_empty() {
-            ui.add_space(16.0);
-            ui.vertical_centered(|ui| {
-                ui.label(theme::faint(ui, "No components yet"));
-                ui.label(theme::faint(ui, "Right-click a widget → Make component").size(11.0));
+        if all.is_empty() {
+            ui.add_space(theme::S7);
+            theme::empty_state(ui, icons::COMPONENT, "No components yet", "Select a widget on the canvas, right-click it and choose Make component.", |ui| {
+                if let Some(id) = selected_widget {
+                    if theme::button(ui, "Make component", Some(icons::COMPONENT), theme::Kind::Primary).clicked() {
+                        cx.acts.push(Action::MakeComponent(id));
+                    }
+                }
             });
+            ui.add_space(theme::S7);
+        } else if comps.is_empty() {
+            ui.add_space(theme::S7);
+            theme::empty_state(ui, icons::SEARCH, "No matching components", "Nothing matches the current search.", |ui| {
+                if theme::button(ui, "Clear search", None, theme::Kind::Secondary).clicked() {
+                    cx.ui.components_filter.clear();
+                }
+            });
+            ui.add_space(theme::S7);
         }
         for c in &comps {
             let uses: usize = cx.s.project.screens.iter().map(|s| {
@@ -843,11 +884,11 @@ fn components_tab(ui: &mut Ui, cx: &mut Cx) {
             }).sum();
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::click_and_drag());
             if resp.hovered() {
-                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.6));
+                ui.painter().rect_filled(rect, 0.0, theme::Palette::tint(p.bg_hover, 0.6));
             }
             ui.painter().text(egui::pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, icons::COMPONENT, FontId::new(16.0, FontFamily::Name(theme::ICON_FAMILY.into())), p.guide);
-            ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &c.name, FontId::new(12.5, FontFamily::Name(theme::MEDIUM.into())), p.text);
-            ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y + 8.0), Align2::LEFT_CENTER, format!("{} · {} instance{}", c.root.kind, uses, if uses == 1 { "" } else { "s" }), FontId::proportional(10.5), p.text_faint);
+            ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &c.name, FontId::new(theme::FS_BODY_SMALL, FontFamily::Name(theme::MEDIUM.into())), p.text);
+            ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y + 8.0), Align2::LEFT_CENTER, format!("{} · {} instance{}", c.root.kind, uses, if uses == 1 { "" } else { "s" }), FontId::proportional(theme::FS_CAPTION), p.text_dim);
             if resp.clicked() {
                 cx.acts.push(Action::AddFromPalette { kind: c.name.clone(), parent: None, at: None });
             }

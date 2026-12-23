@@ -1,6 +1,6 @@
 //! Reusable property editors, driven by the registry's `PropKind`.
 
-use eframe::egui::{self, color_picker::Alpha, Align, Color32, DragValue, Layout, Response, RichText, Sense, Stroke, TextEdit, Ui, Vec2};
+use eframe::egui::{self, color_picker::Alpha, Align, Color32, DragValue, FontFamily, FontId, Layout, Response, RichText, Sense, Stroke, TextEdit, Ui, Vec2};
 use serde_json::{json, Value};
 
 use lvs_core::model::Project;
@@ -18,7 +18,7 @@ pub fn sid(salt: &impl std::hash::Hash) -> egui::Id {
     egui::Id::new(h.finish())
 }
 
-pub const LABEL_W: f32 = 108.0;
+pub const LABEL_W: f32 = theme::LABEL_W;
 
 #[derive(Default, Clone)]
 pub struct Refs {
@@ -49,17 +49,34 @@ impl Refs {
     }
 }
 
-/// Label on the left, editor on the right.
+/// Label on the left, editor on the right (one label column and row height for every form).
 pub fn row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 6.0;
-        ui.allocate_ui_with_layout(Vec2::new(LABEL_W, 22.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.set_min_size(Vec2::new(LABEL_W, 22.0));
-            ui.add(egui::Label::new(theme::muted(ui, label)).truncate());
+        ui.spacing_mut().item_spacing.x = theme::S3;
+        ui.spacing_mut().interact_size.y = theme::H_MD;
+        let p = pal(ui);
+        ui.allocate_ui_with_layout(Vec2::new(LABEL_W, theme::H_MD), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_min_size(Vec2::new(LABEL_W, theme::H_MD));
+            let font = FontId::new(theme::FS_BODY_SMALL, FontFamily::Proportional);
+            let measured = ui.painter().layout_no_wrap(label.to_string(), font, p.text_dim).size().x;
+            let r = ui.add(egui::Label::new(theme::body_small(label).color(p.text_dim)).truncate());
+            if measured > LABEL_W {
+                let _ = r.on_hover_text(label);
+            }
         });
         add(ui)
     })
     .inner
+}
+
+/// A form row with a wrapping caption hint below the editor.
+pub fn row_hint<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R, help: &str) -> R {
+    let r = row(ui, label, add);
+    if !help.is_empty() {
+        let text = theme::caption(ui, help);
+        hint_at(ui, text, LABEL_W + theme::S3);
+    }
+    r
 }
 
 fn fill_width(ui: &Ui) -> f32 {
@@ -69,7 +86,7 @@ fn fill_width(ui: &Ui) -> f32 {
 pub fn int_edit(ui: &mut Ui, v: &mut i64, min: i64, max: i64) -> bool {
     let w = fill_width(ui);
     let mut val = *v;
-    let r = ui.add_sized([w, 22.0], DragValue::new(&mut val).range(min..=max).speed(if max - min > 1000 { 1.0 } else { 0.5 }));
+    let r = ui.add_sized([w, theme::H_MD], DragValue::new(&mut val).range(min..=max).speed(if max - min > 1000 { 1.0 } else { 0.5 }));
     if r.changed() {
         *v = val;
         true
@@ -80,7 +97,7 @@ pub fn int_edit(ui: &mut Ui, v: &mut i64, min: i64, max: i64) -> bool {
 
 pub fn float_edit(ui: &mut Ui, v: &mut f64, min: f64, max: f64) -> bool {
     let w = fill_width(ui);
-    ui.add_sized([w, 22.0], DragValue::new(v).range(min..=max).speed(0.5).max_decimals(2)).changed()
+    ui.add_sized([w, theme::H_MD], DragValue::new(v).range(min..=max).speed(0.5).max_decimals(2)).changed()
 }
 
 pub fn enum_combo(ui: &mut Ui, id: impl std::hash::Hash, enum_name: &str, value: &mut String) -> bool {
@@ -143,7 +160,7 @@ pub fn text_edit(ui: &mut Ui, v: &mut String, multiline: bool) -> bool {
     let r = if multiline {
         ui.add_sized([w, 54.0], TextEdit::multiline(&mut shown).desired_rows(3).font(egui::TextStyle::Body))
     } else {
-        ui.add_sized([w, 22.0], TextEdit::singleline(&mut shown))
+        ui.add_sized([w, theme::H_MD], TextEdit::singleline(&mut shown))
     };
     if r.changed() {
         *v = palette::tokens_to_symbols(&shown);
@@ -225,7 +242,7 @@ fn hex_edit_response(ui: &Ui, r: &Response, buf: &mut String, hex: &mut String, 
     }
 }
 
-/// Colour swatch with a live editable hex field and a Material palette / picker popup.
+/// Color swatch with a live editable hex field and a Material palette / picker popup.
 pub fn color_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, hex: &mut String) -> bool {
     let p = pal(ui);
     let mut changed = false;
@@ -496,15 +513,28 @@ fn json_edit(ui: &mut Ui, salt: impl std::hash::Hash + Copy, value: &mut Value) 
     changed
 }
 
+/// A caption-styled wrapping hint (text_dim, 11.5).
+pub fn hint_text(ui: &mut Ui, text: impl Into<String>) {
+    let t = theme::caption(ui, text);
+    hint(ui, t);
+}
+
 /// An indented, wrapping explanation line. (A label inside `ui.horizontal` never wraps, so long hint
 /// texts overflow and get clipped by the panel.)
 pub fn hint(ui: &mut Ui, text: RichText) {
-    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 0 }).show(ui, |ui| {
+    hint_at(ui, text, theme::S4);
+}
+
+fn hint_at(ui: &mut Ui, text: RichText, left: f32) {
+    egui::Frame::NONE.inner_margin(egui::Margin { left: left.round().clamp(0.0, 127.0) as i8, right: theme::S4 as i8, top: 0, bottom: 0 }).show(ui, |ui| {
         ui.add(egui::Label::new(text).wrap());
     });
 }
 
 pub fn warn_label(ui: &mut Ui, s: &str) -> Response {
     let p = pal(ui);
-    ui.label(RichText::new(format!("{}  {}", icons::TRIANGLE_ALERT, s)).color(p.warn).size(12.0))
+    ui.add(
+        egui::Label::new(RichText::new(format!("{}  {}", icons::TRIANGLE_ALERT, s)).color(p.warn).size(theme::FS_BODY_SMALL))
+            .wrap(),
+    )
 }

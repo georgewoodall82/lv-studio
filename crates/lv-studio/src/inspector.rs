@@ -33,55 +33,68 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let p = pal(ui);
 
     // ---- header -----------------------------------------------------------------------------
+    let multi = cx.s.selection.len() > 1;
     egui::Frame::NONE.fill(p.bg_panel).inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 6 }).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.label(theme::icon_text(if w.component.is_some() { icons::COMPONENT } else { kind_icon(&w.kind) }, 17.0).color(p.accent));
-            let res = fields::rename_edit(
-                ui,
-                ("inspector-widget-name", id),
-                &w.name,
-                |name| {
-                    ops::rename_widget(&mut cx.s.project, id, name)?;
-                    let now = cx.s.project.find(id).map(|w| w.name.clone()).ok_or("the widget disappeared")?;
-                    cx.s.label_next_edit("Rename");
-                    Ok(now)
-                },
-                |ui, draft, edit_id| {
-                    ui.add(
-                        egui::TextEdit::singleline(draft)
-                            .id(edit_id)
-                            .font(egui::FontId::new(14.0, FontFamily::Name(theme::SEMIBOLD.into())))
-                            .desired_width(ui.available_width() - 4.0)
-                            .frame(egui::Frame::NONE),
-                    )
-                },
-            );
-            if let Some(Err(e)) = res {
-                cx.toast_err(e);
+            if multi {
+                ui.label(theme::title(format!("{} widgets selected", cx.s.selection.len())));
+            } else {
+                let res = fields::rename_edit(
+                    ui,
+                    ("inspector-widget-name", id),
+                    &w.name,
+                    |name| {
+                        ops::rename_widget(&mut cx.s.project, id, name)?;
+                        let now = cx.s.project.find(id).map(|w| w.name.clone()).ok_or("the widget disappeared")?;
+                        cx.s.label_next_edit("Rename");
+                        Ok(now)
+                    },
+                    |ui, draft, edit_id| {
+                        ui.add(
+                            egui::TextEdit::singleline(draft)
+                                .id(edit_id)
+                                .font(egui::FontId::new(theme::FS_TITLE, FontFamily::Name(theme::SEMIBOLD.into())))
+                                .desired_width(ui.available_width() - 4.0)
+                                .frame(egui::Frame::NONE),
+                        )
+                    },
+                );
+                if let Some(Err(e)) = res {
+                    cx.toast_err(e);
+                }
             }
         });
         ui.horizontal_wrapped(|ui| {
             let def = registry::widget_def(&w.kind);
-            ui.label(theme::faint(ui, format!("{} · id {}", def.map(|d| d.label).unwrap_or("?"), w.id)).size(11.0));
-            if cx.s.selection.len() > 1 {
-                ui.label(theme::muted(ui, format!("+{} more selected", cx.s.selection.len() - 1)).size(11.0));
+            let kind_label = def.map(|d| d.label).unwrap_or("?");
+            if multi {
+                ui.label(theme::caption(ui, format!("Properties below edit {}", w.name)));
+            } else {
+                let parent = cx.s.project.parent_of(id).and_then(|p| cx.s.project.find(p)).map(|p| p.name.clone());
+                let text = match parent {
+                    Some(parent) => format!("{kind_label} · {parent}"),
+                    None => kind_label.to_string(),
+                };
+                ui.label(theme::caption(ui, text));
             }
         });
     });
 
-    if cx.s.selection.len() > 1 {
+    if multi {
         ui.horizontal(|ui| {
-            ui.add_space(8.0);
+            ui.add_space(theme::S4);
+            ui.label(theme::caption(ui, "Align"));
             ui.spacing_mut().item_spacing.x = 1.0;
             for (op, glyph, tip) in [
-                (edit::AlignOp::Left, icons::ALIGN_LEFT, "Align left edges"),
-                (edit::AlignOp::CenterH, icons::ALIGN_CENTER, "Center horizontally"),
-                (edit::AlignOp::Right, icons::ALIGN_RIGHT, "Align right edges"),
-                (edit::AlignOp::Top, icons::ARROW_UP, "Align tops"),
-                (edit::AlignOp::CenterV, icons::ELLIPSIS, "Center vertically"),
-                (edit::AlignOp::Bottom, icons::ARROW_DOWN, "Align bottoms"),
-                (edit::AlignOp::DistributeH, icons::COLUMNS_3, "Distribute horizontally"),
-                (edit::AlignOp::DistributeV, icons::ROWS_3, "Distribute vertically"),
+                (edit::AlignOp::Left, icons::ALIGN_START_HORIZONTAL, "Align left edges"),
+                (edit::AlignOp::CenterH, icons::ALIGN_CENTER_HORIZONTAL, "Center horizontally"),
+                (edit::AlignOp::Right, icons::ALIGN_END_HORIZONTAL, "Align right edges"),
+                (edit::AlignOp::Top, icons::ALIGN_START_VERTICAL, "Align tops"),
+                (edit::AlignOp::CenterV, icons::ALIGN_CENTER_VERTICAL, "Center vertically"),
+                (edit::AlignOp::Bottom, icons::ALIGN_END_VERTICAL, "Align bottoms"),
+                (edit::AlignOp::DistributeH, icons::ALIGN_HORIZONTAL_DISTRIBUTE, "Distribute horizontally"),
+                (edit::AlignOp::DistributeV, icons::ALIGN_VERTICAL_DISTRIBUTE, "Distribute vertically"),
             ] {
                 if theme::icon_button(ui, glyph, tip, false).clicked() {
                     edit::align_selection(cx, op);
@@ -91,28 +104,23 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     }
 
     // ---- tabs -------------------------------------------------------------------------------
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = 0.0;
-        let n = if w.kind == "screen" { 3 } else { 3 };
-        for (tab, label) in [(RightTab::Design, "Design"), (RightTab::Style, "Style"), (RightTab::Events, "Interactions")] {
-            let sel = cx.ui.right_tab == tab;
-            let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() / (n - (tab as usize)) as f32, 28.0), Sense::click());
-            if sel {
-                ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(2.0, p.accent));
-            } else if resp.hovered() {
-                ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.5));
-            }
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, FontId::new(12.5, FontFamily::Name(if sel { theme::SEMIBOLD } else { theme::MEDIUM }.into())), if sel { p.text } else { p.text_dim });
-            if resp.clicked() {
-                cx.ui.right_tab = tab;
-            }
-        }
-    });
-    let r = ui.available_rect_before_wrap();
-    ui.painter().line_segment([egui::pos2(r.left(), r.top()), egui::pos2(r.right(), r.top())], Stroke::new(1.0, p.border));
+    let tabs: [(RightTab, &str, Option<&str>); 3] = [
+        (RightTab::Design, "Properties", None),
+        (RightTab::Style, "Appearance", None),
+        (RightTab::Events, "Interactions", None),
+    ];
+    theme::tabs(ui, "inspector-tabs", &tabs, &mut cx.ui.right_tab);
 
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt(("inspector", cx.ui.right_tab as u8)).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
+        let intro = match cx.ui.right_tab {
+            RightTab::Design => "Position, size and this widget's own properties.",
+            RightTab::Style => "Colors, borders, spacing and text styling. Hover a property to see what it does.",
+            RightTab::Events => "What happens when the widget is clicked, changed or scrolled.",
+        };
+        egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 8, bottom: 4 }).show(ui, |ui| {
+            ui.add(egui::Label::new(theme::caption(ui, intro)).wrap());
+        });
         match cx.ui.right_tab {
             RightTab::Design => design_tab(ui, cx, id, &refs),
             RightTab::Style => style_tab(ui, cx, id, &refs),
@@ -124,14 +132,9 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 
 fn empty_state(ui: &mut Ui, cx: &mut Cx) {
     ui.add_space(60.0);
-    ui.vertical_centered(|ui| {
-        ui.label(theme::icon_text(icons::MOUSE_POINTER, 26.0).color(pal(ui).text_faint));
-        ui.add_space(6.0);
-        ui.label(theme::muted(ui, "Nothing selected"));
-        ui.label(theme::faint(ui, "Click a widget on the canvas or in the hierarchy").size(11.5));
+    theme::empty_state(ui, icons::MOUSE_POINTER, "Nothing selected", "Click a widget on the canvas or in the hierarchy", |ui| {
         if let Some(cs) = cx.s.current_screen {
-            ui.add_space(8.0);
-            if ui.button("Select screen").clicked() {
+            if theme::button(ui, "Select screen", None, theme::Kind::Secondary).clicked() {
                 cx.s.select(cs);
             }
         }
@@ -168,7 +171,7 @@ fn dim_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, d: &mut Dim, content_l
                 }
             }
             Dim::Content => {
-                ui.add_sized([num_w, 22.0], egui::Label::new(theme::faint(ui, content_label)));
+                ui.add_sized([num_w, 22.0], egui::Label::new(theme::caption(ui, content_label)));
             }
         }
         egui::ComboBox::from_id_salt(fields::sid(&id)).width(combo_w).truncate().selected_text(["px", "%", content_label][mode]).show_ui(ui, |ui| {
@@ -219,9 +222,198 @@ fn align_picker(ui: &mut Ui, align: &mut String) -> bool {
     changed
 }
 
+// ---------------------------------------------------------------------------------------------
+// Essentials / quick style (shared by Appearance and Properties)
+// ---------------------------------------------------------------------------------------------
+
+const ESS_ROW_H: f32 = 32.0;
+
+/// Human spelling of a style selector for the UI (`main:pressed` -> `Main · Pressed`).
+fn friendly_selector(sel: &str) -> String {
+    let (part, states) = ops::parse_selector(sel);
+    let part_label = registry::PARTS.iter().find(|(k, _)| *k == part).map(|(_, l)| *l).unwrap_or(part.as_str());
+    if states.is_empty() {
+        return part_label.to_string();
+    }
+    let def = registry::enum_def("state");
+    let names: Vec<&str> = states
+        .iter()
+        .map(|s| def.and_then(|d| d.items.iter().find(|(v, _)| *v == s.as_str()).map(|(_, l)| *l)).unwrap_or(s.as_str()))
+        .collect();
+    format!("{part_label} · {}", names.join(" + "))
+}
+
+/// Values a widget inherits from shared styles for one selector (in reference order, last wins).
+fn inherited_blocks(cx: &Cx, w: &Widget, selector: &str) -> Vec<(String, Props)> {
+    w.style_refs
+        .iter()
+        .flat_map(|r| {
+            cx.s.project
+                .style(&r.style)
+                .map(|sd| {
+                    sd.resolved_blocks(&r.selector)
+                        .into_iter()
+                        .filter(|b| b.selector == selector)
+                        .map(|b| (r.style.clone(), b.props.clone()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+fn style_i64(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64))
+}
+
+/// Label column used by the Essentials rows: the field label plus a grey/italic placeholder
+/// ("Default" or "Inherited") when the value is not set locally.
+fn essentials_label_col(ui: &mut Ui, label: &str, status: Option<(&str, String)>, p: theme::Palette) {
+    ui.allocate_ui_with_layout(Vec2::new(fields::LABEL_W, ESS_ROW_H), Layout::top_down(Align::Min), |ui| {
+        ui.set_min_size(Vec2::new(fields::LABEL_W, ESS_ROW_H));
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let r = ui.add(egui::Label::new(theme::body_small(label)).truncate());
+        let _ = r.on_hover_text(label);
+        if let Some((text, tip)) = status {
+            let r = ui.add(
+                egui::Label::new(egui::RichText::new(text).color(p.text_faint).italics().size(theme::FS_CAPTION)).truncate(),
+            );
+            let _ = r.on_hover_text(tip);
+        }
+    });
+}
+
+fn essentials_color_row(ui: &mut Ui, id: Id, surface: &'static str, label: &str, key: &str, props: &mut Props, inherited: &[(String, Props)]) {
+    let p = pal(ui);
+    let local = props.get(key).and_then(|v| v.as_str()).map(str::to_string);
+    let set = props.contains_key(key);
+    let inh = inherited.iter().rev().find_map(|(n, sp)| sp.get(key).map(|v| (n.clone(), v.clone())));
+    let default_hex = registry::style_prop(key)
+        .map(|d| d.default_value())
+        .and_then(|v| v.as_str().map(str::to_string))
+        .unwrap_or_else(|| "#000000".into());
+    let mut hex = local
+        .or_else(|| inh.as_ref().and_then(|(_, v)| v.as_str().map(str::to_string)))
+        .unwrap_or(default_hex);
+    let status = if set {
+        None
+    } else if let Some((sname, _)) = &inh {
+        Some(("Inherited", format!("Inherited from shared style “{sname}” — edit to override")))
+    } else {
+        Some(("Default", "Not set on this widget — edit to set it".to_string()))
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::S2;
+        essentials_label_col(ui, label, status, p);
+        let editor_w = (ui.available_width() - theme::TINY_ICON_HIT - theme::S2).max(56.0);
+        let changed = ui
+            .allocate_ui_with_layout(Vec2::new(editor_w, ESS_ROW_H), Layout::left_to_right(Align::Center), |ui| {
+                fields::color_edit(ui, (surface, id, key), &mut hex)
+            })
+            .inner;
+        if changed {
+            props.insert(key.to_string(), json!(hex.clone()));
+        }
+        if set {
+            let tip = match &inh {
+                Some((sname, _)) => format!("Reset to the value from shared style “{sname}”"),
+                None => "Reset to default".to_string(),
+            };
+            if theme::tiny_icon(ui, icons::X, &tip, p.text_faint).clicked() {
+                props.remove(key);
+            }
+        } else {
+            ui.add_space(theme::TINY_ICON_HIT);
+        }
+    });
+}
+
+fn essentials_int_row(ui: &mut Ui, label: &str, keys: &[&str], min: i64, max: i64, props: &mut Props, inherited: &[(String, Props)]) {
+    let p = pal(ui);
+    let set = keys.iter().any(|k| props.contains_key(*k));
+    let local = keys.iter().find_map(|k| props.get(*k).and_then(style_i64));
+    let inh = inherited
+        .iter()
+        .rev()
+        .find_map(|(n, sp)| keys.iter().find_map(|k| sp.get(*k).and_then(style_i64).map(|v| (n.clone(), v))));
+    let default_val = registry::style_prop(keys[0]).map(|d| d.default_value()).and_then(|v| style_i64(&v)).unwrap_or(0);
+    let mut n = local.or_else(|| inh.as_ref().map(|(_, v)| *v)).unwrap_or(default_val);
+    let status = if set {
+        None
+    } else if let Some((sname, _)) = &inh {
+        Some(("Inherited", format!("Inherited from shared style “{sname}” — edit to override")))
+    } else {
+        Some(("Default", "Not set on this widget — edit to set it".to_string()))
+    };
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = theme::S2;
+        essentials_label_col(ui, label, status, p);
+        let editor_w = (ui.available_width() - theme::TINY_ICON_HIT - theme::S2).max(56.0);
+        let changed = ui
+            .allocate_ui_with_layout(Vec2::new(editor_w, ESS_ROW_H), Layout::left_to_right(Align::Center), |ui| {
+                if !set {
+                    ui.visuals_mut().widgets.inactive.fg_stroke.color = p.text_faint;
+                }
+                let w = (ui.available_width() - 4.0).max(40.0);
+                ui.add_sized([w, theme::H_SM], egui::DragValue::new(&mut n).range(min..=max)).changed()
+            })
+            .inner;
+        if changed {
+            for k in keys {
+                props.insert((*k).to_string(), json!(n));
+            }
+        }
+        if set {
+            let tip = match &inh {
+                Some((sname, _)) => format!("Reset to the value from shared style “{sname}”"),
+                None => "Reset to default".to_string(),
+            };
+            if theme::tiny_icon(ui, icons::X, &tip, p.text_faint).clicked() {
+                for k in keys {
+                    props.remove(*k);
+                }
+            }
+        } else {
+            ui.add_space(theme::TINY_ICON_HIT);
+        }
+    });
+}
+
+/// The "Essentials" card: always-visible background, text, radius and padding editors writing to
+/// this widget's local `main` style block.
+fn essentials_card(ui: &mut Ui, id: Id, surface: &'static str, w: &mut Widget, inherited: &[(String, Props)]) {
+    let p = pal(ui);
+    egui::Frame::new()
+        .fill(p.bg_raised)
+        .stroke(Stroke::new(1.0, p.border))
+        .corner_radius(theme::R_MD)
+        .inner_margin(egui::Margin::same(theme::S4 as i8))
+        .show(ui, |ui| {
+            ui.set_min_width(ui.available_width());
+            ui.vertical(|ui| {
+                ui.label(theme::heading("Essentials"));
+                ui.add_space(2.0);
+                let mut props = w.styles.get("main").cloned().unwrap_or_default();
+                let before = props.clone();
+                essentials_color_row(ui, id, surface, "Background color", "bg_color", &mut props, inherited);
+                essentials_color_row(ui, id, surface, "Text color", "text_color", &mut props, inherited);
+                essentials_int_row(ui, "Corner radius", &["radius"], 0, 32767, &mut props, inherited);
+                essentials_int_row(ui, "Padding", &["pad_left", "pad_right", "pad_top", "pad_bottom"], -2000, 2000, &mut props, inherited);
+                if props != before {
+                    if props.is_empty() {
+                        w.styles.remove("main");
+                    } else {
+                        w.styles.insert("main".into(), props);
+                    }
+                }
+            });
+        });
+}
+
 fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     let Some(mut w) = cx.s.project.find(id).cloned() else { return };
     let orig = w.clone();
+    let inherited_main = inherited_blocks(cx, &w, "main");
     let def = registry::widget_def(&w.kind);
     let parent_layout = cx.s.project.parent_of(id).and_then(|p| cx.s.project.find(p)).map(|p| p.layout.clone());
     let parent_managed = parent_layout.as_ref().map(|l| l.kind != "none").unwrap_or(false);
@@ -231,9 +423,9 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
 
     if let Some(comp) = &w.component {
         let p = pal(ui);
-        egui::Frame::NONE.fill(p.guide.gamma_multiply(0.12)).stroke(Stroke::new(1.0, p.guide.gamma_multiply(0.5))).corner_radius(4).inner_margin(egui::Margin::same(8)).show(ui, |ui| {
+        egui::Frame::NONE.fill(theme::Palette::tint(p.guide, 0.12)).stroke(Stroke::new(1.0, theme::Palette::tint(p.guide, 0.5))).corner_radius(theme::R_MD).inner_margin(egui::Margin::same(theme::S4 as i8)).show(ui, |ui| {
             ui.label(RichText_(format!("{}  Instance of component “{}”", icons::COMPONENT, comp)).color(p.guide));
-            ui.label(theme::muted(ui, "Edit the component definition to change every instance.").size(11.0));
+            ui.add(egui::Label::new(theme::caption(ui, "Edit the component definition to change every instance.")).wrap());
             if ui.button("Detach from component").clicked() {
                 cx.s.label_next_edit("Detach component");
                 if let Err(e) = ops::detach_component(&mut cx.s.project, id) {
@@ -241,7 +433,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                 }
             }
         });
-        ui.add_space(4.0);
+        ui.add_space(theme::S2);
     }
 
     // ---- geometry ---------------------------------------------------------------------------
@@ -249,28 +441,28 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         if theme::section_header(ui, "sec-geom", "Position & size", true, |_| {}) {
             ui.add_space(2.0);
             ui.horizontal(|ui| {
-                ui.add_space(10.0);
+                ui.add_space(theme::S4);
                 ui.vertical(|ui| {
                     if parent_managed {
                         let kind = parent_layout.as_ref().map(|l| l.kind.clone()).unwrap_or_default();
-                        ui.label(theme::faint(ui, format!("Position is controlled by the parent's {kind} layout")).size(11.0));
+                        ui.add(egui::Label::new(theme::caption(ui, format!("Position is controlled by the parent's {kind} layout"))).wrap());
                     } else {
                         ui.horizontal(|ui| {
                             ui.vertical(|ui| {
-                                ui.label(theme::muted(ui, "Align").size(11.0));
+                                ui.label(theme::caption(ui, "Align"));
                                 anchor_clicked = align_picker(ui, &mut w.align);
                             });
-                            ui.add_space(6.0);
+                            ui.add_space(theme::S3);
                             ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 3.0;
-                                ui.label(theme::muted(ui, "Offset").size(11.0));
+                                ui.spacing_mut().item_spacing.y = theme::S1 + 1.0;
+                                ui.label(theme::caption(ui, "Offset"));
                                 ui.horizontal(|ui| {
-                                    ui.label(theme::faint(ui, "X").size(11.0));
-                                    ui.add_sized([ui.available_width() - 14.0, 22.0], egui::DragValue::new(&mut w.x).range(-8192..=8192));
+                                    ui.label(theme::caption(ui, "X"));
+                                    ui.add_sized([ui.available_width() - 14.0, theme::H_MD], egui::DragValue::new(&mut w.x).range(-8192..=8192));
                                 });
                                 ui.horizontal(|ui| {
-                                    ui.label(theme::faint(ui, "Y").size(11.0));
-                                    ui.add_sized([ui.available_width() - 14.0, 22.0], egui::DragValue::new(&mut w.y).range(-8192..=8192));
+                                    ui.label(theme::caption(ui, "Y"));
+                                    ui.add_sized([ui.available_width() - 14.0, theme::H_MD], egui::DragValue::new(&mut w.y).range(-8192..=8192));
                                 });
                             });
                         });
@@ -296,7 +488,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             if theme::section_header(ui, &format!("sec-props-{}", def.kind), &title, true, |_| {}) {
                 ui.add_space(2.0);
                 ui.horizontal(|ui| {
-                    ui.add_space(10.0);
+                    ui.add_space(theme::S4);
                     ui.vertical(|ui| {
                         for pd in &def.props {
                             if !registry::prop_visible(&w.kind, pd.key, &w.props) {
@@ -309,12 +501,9 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                                 continue;
                             }
                             // widgets referenced by name: hide the widget itself
-                            let changed = fields::row(ui, pd.label, |ui| fields::edit_kind(ui, (id, pd.key), &pd.kind, &mut val, refs));
+                            let changed = fields::row_hint(ui, pd.label, |ui| fields::edit_kind(ui, (id, pd.key), &pd.kind, &mut val, refs), pd.help);
                             if changed {
                                 w.props.insert(pd.key.to_string(), val);
-                            }
-                            if !pd.help.is_empty() {
-                                ui.label(theme::faint(ui, pd.help).size(10.5));
                             }
                         }
                     });
@@ -328,7 +517,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     if let Some(kinds) = def.and_then(|d| d.child_kinds) {
         if theme::section_header(ui, "sec-children", "Contents", true, |_| {}) {
             ui.horizontal_wrapped(|ui| {
-                ui.add_space(10.0);
+                ui.add_space(theme::S4);
                 for k in kinds {
                     let label = registry::widget_def(k).map(|d| d.label).unwrap_or(k);
                     if ui.button(format!("{}  Add {}", icons::PLUS, label.to_lowercase())).clicked() {
@@ -345,7 +534,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         if theme::section_header(ui, "sec-layout", "Layout", true, |_| {}) {
             ui.add_space(2.0);
             ui.horizontal(|ui| {
-                ui.add_space(10.0);
+                ui.add_space(theme::S4);
                 ui.vertical(|ui| {
                     layout_editor(ui, cx, id, &mut w);
                     if w.kind == "container" {
@@ -367,16 +556,20 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         if pl.kind == "flex" || pl.kind == "grid" {
             if theme::section_header(ui, "sec-cell", if pl.kind == "flex" { "Flex item" } else { "Grid cell" }, true, |_| {}) {
                 ui.horizontal(|ui| {
-                    ui.add_space(10.0);
+                    ui.add_space(theme::S4);
                     ui.vertical(|ui| {
                         if pl.kind == "flex" {
-                            fields::row(ui, "Grow", |ui| {
-                                let mut g = w.cell.grow as i64;
-                                if fields::int_edit(ui, &mut g, 0, 255) {
-                                    w.cell.grow = g as u8;
-                                }
-                            });
-                            ui.label(theme::faint(ui, "0 = natural size, 1+ = share free space").size(10.5));
+                            fields::row_hint(
+                                ui,
+                                "Grow",
+                                |ui| {
+                                    let mut g = w.cell.grow as i64;
+                                    if fields::int_edit(ui, &mut g, 0, 255) {
+                                        w.cell.grow = g as u8;
+                                    }
+                                },
+                                "0 = natural size, 1+ = share free space",
+                            );
                         } else {
                             let c = &mut w.cell;
                             let (mut col, mut row_, mut cs, mut rs) = (c.col as i64, c.row as i64, c.col_span as i64, c.row_span as i64);
@@ -415,9 +608,9 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         if theme::section_header(ui, "sec-flags", "Behavior", false, |_| {}) {
             ui.add_space(2.0);
             ui.horizontal(|ui| {
-                ui.add_space(10.0);
+                ui.add_space(theme::S4);
                 ui.vertical(|ui| {
-                    ui.label(theme::muted(ui, "Initial state").size(11.0));
+                    ui.label(theme::caption(ui, "Initial state"));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
                         let states: Vec<&str> = def.map(|d| d.states.to_vec()).unwrap_or_default();
@@ -434,7 +627,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         }
                     });
                     ui.add_space(4.0);
-                    ui.label(theme::muted(ui, "Flags").size(11.0));
+                    ui.label(theme::caption(ui, "Flags"));
                     if let Some(fd) = registry::enum_def("flag") {
                         for (flag, label) in fd.items {
                             let default_on = flag_default(&w.kind, flag);
@@ -449,7 +642,12 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                                     }
                                 }
                                 let modified = w.flags.contains_key(*flag);
-                                ui.label(if modified { theme::medium(*label).size(12.0) } else { theme::muted(ui, *label).size(12.0) });
+                                ui.label(if modified { theme::body_small_medium(*label) } else { theme::body_small(*label).color(pal(ui).text_dim) });
+                                if modified {
+                                    if theme::tiny_icon(ui, icons::X, "Modified from default — click to reset", pal(ui).text_faint).clicked() {
+                                        w.flags.remove(*flag);
+                                    }
+                                }
                             });
                         }
                     }
@@ -457,6 +655,15 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             });
             ui.add_space(4.0);
         }
+    }
+
+    // ---- quick style ------------------------------------------------------------------------
+    if theme::section_header(ui, "sec-quick-style", "Quick style", true, |_| {}) {
+        ui.add_space(2.0);
+        egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 4 }).show(ui, |ui| {
+            essentials_card(ui, id, "quick-style", &mut w, &inherited_main);
+        });
+        ui.add_space(4.0);
     }
 
     // Changing the anchor: snap the widget to that anchor of its parent (offset 0,0).
@@ -490,7 +697,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
 
 #[allow(non_snake_case)]
 fn RichText_(s: String) -> egui::RichText {
-    egui::RichText::new(s).size(12.0)
+    egui::RichText::new(s).size(theme::FS_BODY_SMALL)
 }
 
 pub fn flag_default(kind: &str, flag: &str) -> bool {
@@ -506,19 +713,16 @@ pub fn flag_default(kind: &str, flag: &str) -> bool {
 
 fn layout_editor(ui: &mut Ui, cx: &mut Cx, id: Id, w: &mut Widget) {
     let l = &mut w.layout;
-    let mut kind = l.kind.clone();
-    ui.horizontal(|ui| {
-        for (k, label) in [("none", "None"), ("flex", "Flex"), ("grid", "Grid")] {
-            if theme::chip(ui, label, kind == k).clicked() {
-                kind = k.to_string();
+    const KINDS: [&str; 3] = ["none", "flex", "grid"];
+    let mut idx = KINDS.iter().position(|k| *k == l.kind).unwrap_or(0);
+    if theme::segmented(ui, ("layout-kind", id), &[(0usize, "None"), (1, "Flex"), (2, "Grid")], &mut idx) {
+        let kind = KINDS[idx].to_string();
+        if kind != l.kind {
+            l.kind = kind.clone();
+            if kind == "grid" && l.cols.is_empty() {
+                l.cols = vec!["1fr".into(), "1fr".into()];
+                l.rows = vec!["content".into(), "content".into()];
             }
-        }
-    });
-    if kind != l.kind {
-        l.kind = kind.clone();
-        if kind == "grid" && l.cols.is_empty() {
-            l.cols = vec!["1fr".into(), "1fr".into()];
-            l.rows = vec!["content".into(), "content".into()];
         }
     }
     match l.kind.as_str() {
@@ -544,13 +748,13 @@ fn layout_editor(ui: &mut Ui, cx: &mut Cx, id: Id, w: &mut Widget) {
                     l.rows = parse(&rows);
                 }
             });
-            ui.label(theme::faint(ui, "Tracks: pixels (100), fractions (1fr, 2fr) or content").size(10.5));
+            fields::hint_text(ui, "Tracks: pixels (100), fractions (1fr, 2fr) or content");
             fields::row(ui, "Grid align X", |ui| fields::enum_combo(ui, ("gax", id), "grid_align", &mut l.grid_col_align));
             fields::row(ui, "Grid align Y", |ui| fields::enum_combo(ui, ("gay", id), "grid_align", &mut l.grid_row_align));
             gap_fields(ui, cx, id, w);
         }
         _ => {
-            ui.label(theme::faint(ui, "Children are placed by their own position").size(11.0));
+            fields::hint_text(ui, "Children are placed by their own position");
         }
     }
 }
@@ -638,8 +842,8 @@ fn json_prop_editor(ui: &mut Ui, kind: &str, pd: &registry::PropDef, val: &mut V
             let mut remove = None;
             for (i, (x, y)) in pts.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
-                    ui.label(theme::faint(ui, format!("{}", i + 1)).size(11.0));
-                    let w = (ui.available_width() - 40.0) / 2.0;
+                    ui.label(theme::caption(ui, format!("{}", i + 1)));
+                    let w = ((ui.available_width() - 50.0) / 2.0).max(24.0);
                     changed |= ui.add_sized([w, 22.0], egui::DragValue::new(x).prefix("x ")).changed();
                     changed |= ui.add_sized([w, 22.0], egui::DragValue::new(y).prefix("y ")).changed();
                     if theme::tiny_icon(ui, icons::X, "Remove point", pal(ui).text_faint).clicked() {
@@ -691,7 +895,7 @@ fn style_selector_chips(
     counts: &BTreeMap<String, usize>,
     state_label: &str,
 ) {
-    ui.label(theme::muted(ui, "Part").size(11.0));
+    ui.label(theme::caption(ui, "Part"));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
         for p in parts {
@@ -703,7 +907,7 @@ fn style_selector_chips(
         }
     });
     ui.add_space(2.0);
-    ui.add(egui::Label::new(theme::muted(ui, state_label).size(11.0)).wrap());
+    ui.add(egui::Label::new(theme::caption(ui, state_label)).wrap());
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
         let default_sel = part.clone();
@@ -736,8 +940,8 @@ fn style_block_rows(ui: &mut Ui, blocks: &[(String, usize)], current: &str, empt
     if blocks.is_empty() {
         ui.add_space(2.0);
         ui.horizontal(|ui| {
-            ui.add_space(10.0);
-            ui.label(theme::faint(ui, empty_label).size(11.0));
+            ui.add_space(theme::S4);
+            ui.label(theme::caption(ui, empty_label));
         });
         return (None, None);
     }
@@ -747,12 +951,12 @@ fn style_block_rows(ui: &mut Ui, blocks: &[(String, usize)], current: &str, empt
     ui.vertical(|ui| {
         for (sel, count) in blocks {
             ui.horizontal(|ui| {
-                ui.add_space(10.0);
+                ui.add_space(theme::S4);
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let selected = sel == current;
-                let label = format!("{}  ·  {} prop{}", sel, count, if *count == 1 { "" } else { "s" });
-                let text = if selected { theme::medium(label).size(11.5) } else { theme::muted(ui, label).size(11.5) };
-                if ui.add(egui::Label::new(text).sense(Sense::click())).clicked() {
+                let label = format!("{}  ·  {} prop{}", friendly_selector(sel), count, if *count == 1 { "" } else { "s" });
+                let text = if selected { theme::body_small_medium(label) } else { theme::body_small(label).color(p.text_dim) };
+                if ui.add(egui::Label::new(text).sense(Sense::click())).on_hover_text(format!("Selector: {sel}")).clicked() {
                     select = Some(sel.clone());
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -792,42 +996,16 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             (!local.is_empty()).then_some((r.style.clone(), local))
         })
         .collect();
+    let inherited_main = inherited_blocks(cx, &w, "main");
 
-    // selector -------------------------------------------------------------------------------
-    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 6, bottom: 2 }).show(ui, |ui| {
-        style_selector_chips(
-            ui,
-            &parts,
-            &mut cx.ui.style_part,
-            &mut cx.ui.style_states,
-            &counts,
-            "State (combine with +; default is the base look)",
-        );
+    // ---- essentials card ---------------------------------------------------------------------
+    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 4 }).show(ui, |ui| {
+        essentials_card(ui, id, "appearance", &mut w, &inherited_main);
     });
-    let mut selector = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
-    ui.add_space(2.0);
 
-    // existing local blocks --------------------------------------------------------------------
-    if !w.styles.is_empty() {
-        let mut keys: Vec<String> = w.styles.keys().cloned().collect();
-        keys.sort_by_key(|s| (s.contains(':'), s.clone()));
-        let blocks: Vec<(String, usize)> = keys.iter().map(|k| (k.clone(), w.styles[k].len())).collect();
-        let mut remove_local = None;
-        egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 2, bottom: 2 }).show(ui, |ui| {
-            ui.label(theme::muted(ui, "Local blocks").size(11.0));
-            let (select, remove) = style_block_rows(ui, &blocks, &selector, "");
-            if let Some(sel) = select {
-                let (part, states) = ops::parse_selector(&sel);
-                cx.ui.style_part = part;
-                cx.ui.style_states = states;
-                selector = sel;
-            }
-            remove_local = remove;
-        });
-        if let Some(sel) = remove_local {
-            w.styles.remove(&sel);
-        }
-    }
+    let selector = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
+
+    // ---- shared-style override warnings ------------------------------------------------------
     let mut use_shared: Option<Vec<String>> = None;
     if !override_warnings.is_empty() {
         egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 4 }).show(ui, |ui| {
@@ -845,7 +1023,54 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         ops::clear_style_overrides(&mut w, &sels);
     }
 
-    // shared styles ---------------------------------------------------------------------------
+    // ---- local properties --------------------------------------------------------------------
+    let mut props = w.styles.get(&selector).cloned().unwrap_or_default();
+    let before = props.clone();
+    ui.horizontal(|ui| {
+        ui.add_space(theme::S4);
+        let title = if selector == "main" {
+            "Style properties".to_string()
+        } else {
+            format!("Style properties · {}", friendly_selector(&selector))
+        };
+        ui.label(theme::heading(title));
+        if !props.is_empty() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.small_button("Reset").on_hover_text("Remove all local properties for this part/state").clicked() {
+                    props.clear();
+                }
+                ui.add_space(8.0);
+            });
+        }
+    });
+    if props.is_empty() {
+        let hint = if selector == "main" {
+            "No local overrides yet — use Essentials above or click a property below to add it.".to_string()
+        } else {
+            format!("No local overrides for {} yet — click a property below to add it.", friendly_selector(&selector))
+        };
+        fields::hint_text(ui, hint);
+    }
+    // shared styles applied to this very selector: their values are what the local ones override
+    let inherited = inherited_blocks(cx, &w, &selector);
+    style_props_editor(ui, (id, selector.clone()), &mut props, refs, &w.kind, Some(&cx.ui.style_part.clone()), &inherited);
+    if props != before {
+        if props.is_empty() {
+            w.styles.remove(&selector);
+        } else {
+            w.styles.insert(selector.clone(), props);
+        }
+    }
+
+    // Flush the local edits before shared-style actions read/update the project.
+    if w != orig {
+        if let Some(m) = cx.s.project.find_mut(id) {
+            *m = w.clone();
+        }
+    }
+    let mut baseline = w.clone();
+
+    // ---- shared styles -----------------------------------------------------------------------
     let mut add_ref = false;
     let open = theme::section_header(ui, "sec-shared", "Shared styles", true, |ui| {
         if theme::icon_button(ui, icons::PLUS, "Create a shared style from this widget's local style", false).clicked() {
@@ -859,6 +1084,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                 if let Some(latest) = cx.s.project.find(id) {
                     w = latest.clone();
                 }
+                baseline = w.clone();
                 cx.ui.toast_style(&name);
             }
             Err(e) => cx.toast_err(e),
@@ -867,7 +1093,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     let mut apply_shared: Option<String> = None;
     if open {
         ui.horizontal(|ui| {
-            ui.add_space(10.0);
+            ui.add_space(theme::S4);
             ui.vertical(|ui| {
                 let mut remove = None;
                 for (i, r) in w.style_refs.iter().enumerate() {
@@ -877,7 +1103,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         if ui.add(egui::Label::new(if exists { theme::medium(label) } else { egui::RichText::new(label).color(p.danger) }).sense(Sense::click())).on_hover_text("Edit this shared style").clicked() {
                             cx.ui.inspect_style = Some(r.style.clone());
                         }
-                        ui.label(theme::faint(ui, &r.selector).size(11.0));
+                        ui.label(theme::caption(ui, friendly_selector(&r.selector)));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if theme::tiny_icon(ui, icons::X, "Remove", p.text_faint).clicked() {
                                 remove = Some(i);
@@ -890,7 +1116,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                 }
                 let available: Vec<String> = refs.styles.iter().filter(|s| !w.style_refs.iter().any(|r| &r.style == *s && r.selector == selector)).cloned().collect();
                 if !available.is_empty() {
-                    ui.menu_button(format!("{}  Apply style to {}", icons::PLUS, selector), |ui| {
+                    ui.menu_button(format!("{}  Apply style to {}", icons::PLUS, friendly_selector(&selector)), |ui| {
                         for s in &available {
                             if ui.button(s).clicked() {
                                 apply_shared = Some(s.clone());
@@ -899,11 +1125,17 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         }
                     });
                 } else if refs.styles.is_empty() {
-                    ui.label(theme::faint(ui, "Create shared styles in the Styles tab").size(11.0));
+                    ui.label(theme::caption(ui, "Create shared styles in the Styles tab"));
                 }
             });
         });
         ui.add_space(4.0);
+    }
+    if w != baseline {
+        if let Some(m) = cx.s.project.find_mut(id) {
+            *m = w.clone();
+        }
+        baseline = w.clone();
     }
     if let Some(style) = apply_shared {
         match ops::apply_style(&mut cx.s.project, id, &style, &selector) {
@@ -926,55 +1158,45 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         }
     }
 
-    // local properties --------------------------------------------------------------------------
-    let mut props = w.styles.get(&selector).cloned().unwrap_or_default();
-    let before = props.clone();
-    ui.horizontal(|ui| {
-        ui.add_space(10.0);
-        ui.label(theme::semibold(format!("Local style · {}", selector)).size(11.5));
-        if !props.is_empty() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Reset").on_hover_text("Remove all local properties for this selector").clicked() {
-                    props.clear();
+    // ---- advanced: parts & states ------------------------------------------------------------
+    let advanced_default = w.styles.keys().any(|k| k != "main")
+        || w.style_refs.iter().any(|r| r.selector != "main")
+        || cx.ui.style_part != "main"
+        || !cx.ui.style_states.is_empty();
+    let advanced_open = theme::section_header(ui, &format!("sec-style-advanced-{id}"), "Advanced: parts & states", advanced_default, |_| {});
+    if advanced_open {
+        egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 2, bottom: 2 }).show(ui, |ui| {
+            ui.add(egui::Label::new(theme::heading("State & part")).wrap());
+            style_selector_chips(
+                ui,
+                &parts,
+                &mut cx.ui.style_part,
+                &mut cx.ui.style_states,
+                &counts,
+                "State",
+            );
+            fields::hint_text(ui, "Pick a part or state to style it separately. Combine states to target e.g. pressed + checked; Default is the base look.");
+            if !w.styles.is_empty() {
+                let mut keys: Vec<String> = w.styles.keys().cloned().collect();
+                keys.sort_by_key(|s| (s.contains(':'), s.clone()));
+                let blocks: Vec<(String, usize)> = keys.iter().map(|k| (k.clone(), w.styles[k].len())).collect();
+                ui.add_space(4.0);
+                ui.label(theme::caption(ui, "Style blocks on this widget"));
+                let (select, remove) = style_block_rows(ui, &blocks, &selector, "");
+                if let Some(sel) = select {
+                    let (part, states) = ops::parse_selector(&sel);
+                    cx.ui.style_part = part;
+                    cx.ui.style_states = states;
                 }
-                ui.add_space(8.0);
-            });
-        }
-    });
-    if props.is_empty() {
-        let hint = if selector == "main" {
-            "No local properties for `main` yet — this is the base look; click a property to add it.".to_string()
-        } else {
-            format!("No local properties for `{selector}` yet — click a property to add it.")
-        };
-        fields::hint(ui, theme::muted(ui, hint).size(11.0));
+                if let Some(sel) = remove {
+                    w.styles.remove(&sel);
+                }
+            }
+        });
+        ui.add_space(4.0);
     }
-    // shared styles applied to this very selector: their values are what the local ones override
-    let inherited: Vec<(String, Props)> = w
-        .style_refs
-        .iter()
-        .flat_map(|r| {
-            cx.s.project
-                .style(&r.style)
-                .map(|sd| {
-                    sd.resolved_blocks(&r.selector)
-                        .into_iter()
-                        .filter(|b| b.selector == selector)
-                        .map(|b| (r.style.clone(), b.props.clone()))
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default()
-        })
-        .collect();
-    style_props_editor(ui, (id, selector.clone()), &mut props, refs, &w.kind, Some(&cx.ui.style_part.clone()), &inherited);
-    if props != before {
-        if props.is_empty() {
-            w.styles.remove(&selector);
-        } else {
-            w.styles.insert(selector.clone(), props);
-        }
-    }
-    if w != orig {
+
+    if w != baseline {
         if let Some(m) = cx.s.project.find_mut(id) {
             *m = w;
         }
@@ -1039,21 +1261,22 @@ pub fn style_props_editor(ui: &mut Ui, salt: impl std::hash::Hash, props: &mut P
         }
         ui.add_space(2.0);
         for d in defs {
-            ui.horizontal(|ui| {
-                ui.add_space(10.0);
+            let row = ui.horizontal(|ui| {
+                ui.add_space(theme::S4);
                 let set = props.contains_key(d.key);
+                let row_h = theme::TINY_ICON_HIT;
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.allocate_ui_with_layout(Vec2::new(fields::LABEL_W - 4.0, 22.0), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_min_size(Vec2::new(fields::LABEL_W - 4.0, 22.0));
-                    let text = if set { theme::medium(d.label).size(12.5) } else { theme::muted(ui, d.label).size(12.5) };
-                    ui.add(egui::Label::new(text).truncate());
+                ui.allocate_ui_with_layout(Vec2::new(fields::LABEL_W - 4.0, row_h), Layout::left_to_right(Align::Center), |ui| {
+                    ui.set_min_size(Vec2::new(fields::LABEL_W - 4.0, row_h));
+                    let text = if set { theme::body_small_medium(d.label) } else { theme::body_small(d.label).color(p.text_dim) };
+                    ui.add(egui::Label::new(text).truncate()).on_hover_text(d.label);
                 });
                 let shared = inherited.iter().rev().find_map(|(n, sp)| sp.get(d.key).map(|v| (n.as_str(), v)));
                 if set {
                     let mut v = props.get(d.key).cloned().unwrap_or(Value::Null);
-                    let w_edit = ui.available_width() - 22.0 - if shared.is_some() { 20.0 } else { 0.0 };
+                    let w_edit = ui.available_width() - (theme::TINY_ICON_HIT + 4.0) - if shared.is_some() { theme::TINY_ICON_HIT + 4.0 } else { 0.0 };
                     let changed = ui
-                        .allocate_ui_with_layout(Vec2::new(w_edit, 22.0), Layout::left_to_right(Align::Center), |ui| {
+                        .allocate_ui_with_layout(Vec2::new(w_edit, row_h), Layout::left_to_right(Align::Center), |ui| {
                             // radius gets a quick "circle" button
                             fields::edit_kind(ui, (salt, d.key), &d.kind, &mut v, refs)
                         })
@@ -1071,25 +1294,26 @@ pub fn style_props_editor(ui: &mut Ui, salt: impl std::hash::Hash, props: &mut P
                         props.remove(d.key);
                     }
                 } else {
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - 22.0, 22.0), Sense::click());
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - (theme::TINY_ICON_HIT + 4.0), row_h), Sense::click());
                     if resp.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
                         ui.painter().rect(rect, 3.0, p.bg_raised, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
                     }
                     if let Some((sname, sval)) = shared {
                         // not set locally, but a shared style provides it
-                        let g = ui.painter().layout_no_wrap(format!("{}: {}", sname, value_hint(sval)), FontId::proportional(11.5), p.guide);
+                        let g = ui.painter().layout_no_wrap(format!("{}: {}", sname, value_hint(sval)), FontId::proportional(theme::FS_CAPTION), p.guide);
                         let pos = rect.left_center() + Vec2::new(6.0, -g.size().y / 2.0);
                         let clip = egui::Rect::from_min_max(rect.min, egui::pos2((rect.right() - 38.0).max(rect.left()), rect.bottom()));
                         ui.painter().with_clip_rect(clip).galley(pos, g, p.guide);
                     } else {
-                        ui.painter().text(rect.left_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, "—", FontId::proportional(12.0), p.text_faint);
+                        ui.painter().text(rect.left_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, "—", FontId::proportional(theme::FS_BODY_SMALL), p.text_faint);
                     }
                     let set_color = if resp.hovered() { p.text } else { p.text_faint };
                     ui.painter().text(
                         rect.right_center() - Vec2::new(6.0, 0.0),
                         Align2::RIGHT_CENTER,
                         "+ Set",
-                        FontId::proportional(11.0),
+                        FontId::proportional(theme::FS_CAPTION),
                         set_color,
                     );
                     if resp.clicked() {
@@ -1097,6 +1321,10 @@ pub fn style_props_editor(ui: &mut Ui, salt: impl std::hash::Hash, props: &mut P
                     }
                 }
             });
+            let rect = row.response.rect;
+            if ui.is_rect_visible(rect) && ui.rect_contains_pointer(rect) {
+                ui.painter().rect_filled(rect, theme::R_SM, theme::Palette::tint(p.bg_hover, 0.35));
+            }
         }
         ui.add_space(4.0);
     }
@@ -1152,11 +1380,8 @@ fn shared_style_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
                 }
             });
         });
-        ui.label(theme::faint(ui, "Shared style · changes apply to every widget that uses it").size(11.0));
-        fields::hint(
-            ui,
-            theme::muted(ui, "A shared style can style several part/state blocks — default is the base, other states are applied with it wherever the style is used.").size(11.0),
-        );
+        ui.label(theme::caption(ui, "Shared style · changes apply to every widget that uses it"));
+        fields::hint_text(ui, "A shared style can style several part/state blocks — default is the base, other states are applied with it wherever the style is used.");
         if !cx.s.selection.is_empty() {
             if ui
                 .button(format!("{}  Apply to selection", icons::PLUS))
@@ -1174,16 +1399,17 @@ fn shared_style_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
     let mut remove_block = None;
     egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 2 }).show(ui, |ui| {
         let counts: BTreeMap<String, usize> = style.block_selectors().into_iter().filter_map(|sel| style.block(&sel).map(|p| (sel, p.len()))).collect();
+        ui.add(egui::Label::new(theme::heading("State & part")).wrap());
         style_selector_chips(
             ui,
             &all_parts,
             &mut cx.ui.shared_style_part,
             &mut cx.ui.shared_style_states,
             &counts,
-            "State (combine with +; default is the base block)",
+            "State",
         );
         ui.add_space(2.0);
-        ui.label(theme::muted(ui, "Blocks").size(11.0));
+        ui.label(theme::caption(ui, "Style blocks"));
         let blocks: Vec<(String, usize)> = style
             .block_selectors()
             .into_iter()
@@ -1208,8 +1434,8 @@ fn shared_style_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
     let before = props.clone();
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("shared-style-scroll").show(ui, |ui| {
         ui.horizontal(|ui| {
-            ui.add_space(10.0);
-            ui.label(theme::semibold(format!("Block · {}", shared_selector)).size(11.5));
+            ui.add_space(theme::S4);
+            ui.label(theme::heading(format!("Style properties · {}", friendly_selector(&shared_selector))));
             if !props.is_empty() {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if ui.small_button("Reset").on_hover_text("Remove all properties in this block").clicked() {
@@ -1223,9 +1449,9 @@ fn shared_style_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
             let hint = if shared_selector == "main" {
                 "No properties in the base block yet — click a property to add it.".to_string()
             } else {
-                format!("No properties in `{shared_selector}` yet — click a property to add it.")
+                format!("No properties in {} yet — click a property to add it.", friendly_selector(&shared_selector))
             };
-            fields::hint(ui, theme::muted(ui, hint).size(11.0));
+            fields::hint_text(ui, hint);
         }
         style_props_editor(ui, ("shared", name.to_string(), shared_selector.clone()), &mut props, refs, "", None, &[]);
         ui.add_space(40.0);
@@ -1259,14 +1485,14 @@ fn c_snippet(ui: &mut Ui, name: &str) -> bool {
     let p = pal(ui);
     let valid = lvs_core::ops::is_c_ident(name);
     if !valid {
-        ui.label(theme::faint(ui, "Enter a C function name to see the code to add.").size(10.5));
+        ui.label(theme::caption(ui, "Enter a C function name to see the code to add."));
         return false;
     }
     let code = format!("void {name}(lv_event_t * e)\n{{\n    /* Add your code here */\n}}\n");
     let mut copied = false;
     ui.add_space(2.0);
     ui.horizontal(|ui| {
-        ui.label(theme::muted(ui, "Add to ui_events.c, or any C/C++ file").size(10.5));
+        ui.label(theme::caption(ui, "Add to ui_events.c, or any C/C++ file"));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             if theme::tiny_icon(ui, icons::COPY, "Copy code", p.text_dim).clicked() {
                 ui.ctx().copy_text(code.clone());
@@ -1276,15 +1502,23 @@ fn c_snippet(ui: &mut Ui, name: &str) -> bool {
     });
     egui::Frame::NONE.fill(p.bg_input).stroke(Stroke::new(1.0, p.border)).corner_radius(3).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        ui.add(egui::Label::new(egui::RichText::new(code.trim_end()).monospace().size(11.0).color(p.text)).selectable(true));
+        ui.add(egui::Label::new(egui::RichText::new(code.trim_end()).monospace().size(theme::FS_CAPTION).color(p.text)).selectable(true));
     });
-    ui.label(theme::faint(ui, "In your own file, #include \"ui_events.h\" (the prototype is declared there; works from C++ too) and turn off Event stubs in Project settings. Existing ui_events.c is never overwritten.").size(10.0));
+    let tip = theme::caption(ui, "In your own file, #include \"ui_events.h\" (the prototype is declared there; works from C++ too) and turn off Event stubs in Project settings. Existing ui_events.c is never overwritten.");
+    ui.add(egui::Label::new(tip).wrap());
     copied
 }
 
 fn home_assistant_action_editor(ui: &mut Ui, id: Id, w: &mut Widget) {
     let mut enabled = w.home_assistant_action.is_some();
-    if ui.checkbox(&mut enabled, "Call Home Assistant action").changed() {
+    let r = ui
+        .horizontal(|ui| {
+            let r = theme::toggle(ui, &mut enabled);
+            ui.label(theme::body("Call Home Assistant action"));
+            r
+        })
+        .inner;
+    if r.changed() {
         if enabled {
             w.home_assistant_action = Some(HomeAssistantAction { action: "scene.turn_on".into(), entity: String::new() });
         } else {
@@ -1310,7 +1544,7 @@ fn home_assistant_action_editor(ui: &mut Ui, id: Id, w: &mut Widget) {
     if !entity_focused && entity != ha.entity {
         entity = ha.entity.clone();
     }
-    ui.label(theme::muted(ui, "Action").size(11.5));
+    ui.label(theme::caption(ui, "Action"));
     let r = ui.add(
         egui::TextEdit::singleline(&mut action)
             .id(action_id)
@@ -1320,7 +1554,7 @@ fn home_assistant_action_editor(ui: &mut Ui, id: Id, w: &mut Widget) {
     if r.changed() {
         ha.action = action.clone();
     }
-    ui.label(theme::muted(ui, "Entity ID").size(11.5));
+    ui.label(theme::caption(ui, "Entity ID"));
     let r = ui.add(
         egui::TextEdit::singleline(&mut entity)
             .id(entity_id)
@@ -1337,10 +1571,7 @@ fn home_assistant_action_editor(ui: &mut Ui, id: Id, w: &mut Widget) {
     if let Some(problem) = ha.problem() {
         fields::warn_label(ui, problem);
     }
-    crate::fields::hint(
-        ui,
-        theme::muted(ui, "Only runs while the panel is connected to Home Assistant. Allow the device to perform Home Assistant actions in the ESPHome integration.").size(11.0),
-    );
+    crate::fields::hint_text(ui, "Only runs while the panel is connected to Home Assistant. Allow the device to perform Home Assistant actions in the ESPHome integration.");
 }
 
 fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
@@ -1351,9 +1582,12 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
 
     let mut add = false;
     if w.kind == "button" && cx.s.project.export.language == "esphome" {
-        ui.checkbox(&mut w.esphome_tap, "Expose tap to Home Assistant");
+        ui.horizontal(|ui| {
+            theme::toggle(ui, &mut w.esphome_tap);
+            ui.label(theme::body("Expose tap to Home Assistant"));
+        });
         if w.esphome_tap {
-            crate::fields::hint(ui, theme::muted(ui, format!("ESPHome event: {} tap", w.name)).size(11.0));
+            crate::fields::hint_text(ui, format!("ESPHome event: {} tap", w.name));
         }
     }
     if w.kind != "screen" && cx.s.project.export.language == "esphome" {
@@ -1376,7 +1610,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     }
     if open {
         if w.events.is_empty() {
-            crate::fields::hint(ui, theme::faint(ui, "No events. Add one to react to taps, value changes or screen loads.").size(11.0));
+            crate::fields::hint_text(ui, "No events. Add one to react to taps, value changes or screen loads.");
         }
         let mut remove = None;
         let mut copied = false;
@@ -1391,7 +1625,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         ui.label(theme::icon_text(icons::ZAP, 13.0).color(p.accent));
                         ui.allocate_ui_with_layout(Vec2::new(34.0, 22.0), Layout::left_to_right(Align::Center), |ui| {
                             ui.set_min_size(Vec2::new(34.0, 22.0));
-                            ui.label(theme::muted(ui, "When").size(11.5));
+                            ui.label(theme::caption(ui, "When"));
                         });
                         ui.scope(|ui| {
                             ui.set_max_width((ui.available_width() - 28.0).max(60.0));
@@ -1405,7 +1639,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         ui.label(theme::icon_text(icons::ARROW_RIGHT, 13.0).color(p.text_faint));
                         ui.allocate_ui_with_layout(Vec2::new(34.0, 22.0), Layout::left_to_right(Align::Center), |ui| {
                             ui.set_min_size(Vec2::new(34.0, 22.0));
-                            ui.label(theme::muted(ui, "Do").size(11.5));
+                            ui.label(theme::caption(ui, "Do"));
                         });
                         let cur = ev.action.clone();
                         let label = registry::action_def(&cur).map(|a| a.label).unwrap_or("?");
@@ -1526,11 +1760,11 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         Err(e) => cx.toast_err(e),
                     }
                 }
-                fields::hint(ui, theme::faint(ui, "To reuse a variable, click the link icon above.").size(11.0));
+                fields::hint_text(ui, "To reuse a variable, click the link icon above.");
             }
         }
         if w.bindings.is_empty() {
-            crate::fields::hint(ui, theme::faint(ui, "Keep a property in sync with a variable, e.g. a label that always shows the current temperature.").size(11.0));
+            crate::fields::hint_text(ui, "Keep a property in sync with a variable, e.g. a label that always shows the current temperature.");
         }
         let mut remove = None;
         let vars: std::collections::HashMap<String, (String, serde_json::Value)> =
@@ -1545,7 +1779,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                     ui.horizontal(|ui| {
                         ui.allocate_ui_with_layout(Vec2::new(34.0, 22.0), Layout::left_to_right(Align::Center), |ui| {
                             ui.set_min_size(Vec2::new(34.0, 22.0));
-                            ui.label(theme::muted(ui, "Bind").size(11.5));
+                            ui.label(theme::caption(ui, "Bind"));
                         });
                         ui.scope(|ui| {
                             ui.set_max_width((ui.available_width() - 28.0).max(60.0));
@@ -1570,7 +1804,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         b.format = ops::template_to_format(&tpl, &vkind);
                     }
                     let kind_label = if vkind == "string" { "Text variable" } else { "Number variable" };
-                    ui.label(theme::faint(ui, format!("{kind_label}, starts as {}", ops::preview_template("{value}", &vval))).size(10.5));
+                    ui.label(theme::caption(ui, format!("{kind_label}, starts as {}", ops::preview_template("{value}", &vval))));
                     if esphome {
                         if let Some(v) = cx.s.project.variables.iter_mut().find(|v| v.name == b.variable) {
                             ui.push_id(i, |ui| crate::library::home_assistant_editor(ui, v));
@@ -1580,7 +1814,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         "text" => {
                             let mut tpl = if b.format.is_empty() { "{value}".to_string() } else { ops::format_to_template(&b.format) };
                             fields::row(ui, "Text", |ui| {
-                                let r = ui.add_sized([ui.available_width() - 4.0, 22.0], egui::TextEdit::singleline(&mut tpl).hint_text("Temperature: {value}°C"));
+                                let r = ui.add_sized([ui.available_width() - 4.0, theme::H_MD], egui::TextEdit::singleline(&mut tpl).hint_text("Temperature: {value}°C"));
                                 if r.changed() {
                                     b.format = ops::template_to_format(&tpl, &vkind);
                                 }
@@ -1590,10 +1824,10 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                                     tpl.push_str("{value}");
                                     b.format = ops::template_to_format(&tpl, &vkind);
                                 }
-                                ui.label(theme::faint(ui, "{value} = the variable").size(10.5));
+                                ui.label(theme::caption_plain("{value} = the variable"));
                             });
                             if tpl.contains("{value}") || tpl.contains('%') {
-                                ui.label(theme::muted(ui, format!("Shows: {}", ops::preview_template(&tpl, &vval))).size(11.0));
+                                ui.label(theme::caption(ui, format!("Shows: {}", ops::preview_template(&tpl, &vval))));
                             } else {
                                 fields::warn_label(ui, "Add {value} somewhere, otherwise the text never changes");
                             }
@@ -1633,7 +1867,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             theme::section_header(ui, "sec-anims", "Animated by", true, |_| {});
             for a in anims {
                 ui.horizontal(|ui| {
-                    ui.add_space(10.0);
+                    ui.add_space(theme::S4);
                     ui.label(format!("{}  {}", icons::FILM, a));
                 });
             }

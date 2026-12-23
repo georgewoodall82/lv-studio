@@ -171,6 +171,7 @@ impl App {
         }
         if var("LVS_CMDK").is_some() {
             self.ui.cmd_open = true;
+            self.ui.cmd_focus = true;
         }
     }
 
@@ -237,6 +238,8 @@ pub fn create_project(cx: &mut Cx, form: &NewProjectForm) {
     cx.ui.fit_pending = true;
     cx.ui.collapsed.clear();
     cx.ui.view_pages.clear();
+    cx.ui.last_export = None;
+    cx.ui.export_warnings.clear();
     if let Some(f) = cx.s.project.screens.first().map(|s| s.id) {
         cx.s.select(f);
     }
@@ -316,6 +319,18 @@ pub fn create_starter(cx: &mut Cx, form: &StarterForm) {
     }
 }
 
+/// Open a folder in the system file manager (desktop only).
+#[cfg(not(target_arch = "wasm32"))]
+pub fn open_folder(dir: &std::path::Path) {
+    #[cfg(target_os = "macos")]
+    let cmd = "open";
+    #[cfg(target_os = "windows")]
+    let cmd = "explorer";
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    let cmd = "xdg-open";
+    let _ = std::process::Command::new(cmd).arg(dir).spawn();
+}
+
 /// For every selected widget that sits inside a tab or tile of a tab view / tile view, remember
 /// that page so the preview scrolls to it. Selecting the view itself goes back to its start page.
 fn track_pages(s: &Session, ui: &mut UiState) {
@@ -355,6 +370,34 @@ pub fn run_pending(cx: &mut Cx, p: Pending) {
     match p {
         Pending::Open(path) => open_path(cx, &path),
         Pending::Quit => cx.acts.push(Action::Quit),
+        Pending::NewProject(mut form) => {
+            if form.confirmed {
+                create_project(cx, &form);
+            } else {
+                form.confirmed = true;
+                cx.ui.dialog = Some(Dialog::NewProject(*form));
+            }
+        }
+        Pending::OpenExample(i) => open_example(cx, i),
+    }
+}
+
+fn open_example(cx: &mut Cx, i: usize) {
+    match templates::example(i) {
+        Ok(proj) => {
+            // opened untitled so Save asks for a location and never touches the bundled file
+            cx.s.replace_project(proj, None);
+            cx.ui.fit_pending = true;
+            cx.ui.collapsed.clear();
+            cx.ui.view_pages.clear();
+            cx.ui.thumbs.clear();
+            cx.ui.last_export = None;
+            cx.ui.export_warnings.clear();
+            if let Some(f) = cx.s.project.screens.first().map(|s| s.id) {
+                cx.s.select(f);
+            }
+        }
+        Err(e) => cx.toast_err(e),
     }
 }
 
@@ -369,6 +412,8 @@ fn open_path(cx: &mut Cx, path: &std::path::Path) {
             cx.ui.view_pages.clear();
     cx.ui.view_pages.clear();
             cx.ui.thumbs.clear();
+            cx.ui.last_export = None;
+            cx.ui.export_warnings.clear();
             if let Some(f) = cx.s.project.screens.first().map(|s| s.id) {
                 cx.s.select(f);
             }
@@ -431,6 +476,11 @@ impl eframe::App for App {
         if cx.s.current_screen.map(|c| cx.s.project.screen(c).is_none()).unwrap_or(true) {
             cx.s.current_screen = cx.s.project.screens.first().map(|s| s.id);
         }
+        // validate every revision so the status bar is truthful even when the bottom dock is closed
+        let rev = cx.s.revision;
+        if cx.ui.problems.0 != rev {
+            cx.ui.problems = (rev, lvs_core::validate::validate(&cx.s.project));
+        }
 
         shortcuts(&ctx, &mut cx);
 
@@ -475,7 +525,7 @@ impl eframe::App for App {
         if cx.ui.cmd_open {
             command_palette(&ctx, &mut cx);
         }
-        dialogs::show(&ctx, &mut cx);
+        dialogs::show(&ctx, &mut cx, &mcp_state);
         toasts(&ctx, &mut cx);
 
         // ---- change tracking + preview --------------------------------------------------------
@@ -592,7 +642,7 @@ impl eframe::App for App {
             self.set.save();
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
-        if self.preview.pending || self.ui.toasts.iter().any(|t| now - t.born < 4.0) || now - self.ui.ai_pulse < 2.0 {
+        if self.preview.pending || self.ui.toasts.iter().any(|t| now - t.born < 5.0) || now - self.ui.ai_pulse < 2.0 {
             ctx.request_repaint_after(std::time::Duration::from_millis(60));
         }
     }
@@ -606,8 +656,8 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
     match a {
         Action::NewProject => {
             let form = NewProjectForm { name: "My UI".into(), ..Default::default() };
-            if cx.s.dirty {
-                cx.ui.dialog = Some(Dialog::NewProject(form));
+            if cx.s.dirty && cx.ui.after_save.is_none() {
+                cx.ui.dialog = Some(Dialog::ConfirmDiscard(Box::new(Pending::NewProject(Box::new(form)))));
             } else {
                 cx.ui.dialog = Some(Dialog::NewProject(form));
             }
@@ -656,22 +706,13 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 Err(e) => cx.toast_err(e.to_string()),
             }
         }
-        Action::OpenExample(i) => match templates::example(i) {
-            Ok(proj) => {
-                // opened untitled so Save asks for a location and never touches the bundled file
-                cx.s.replace_project(proj, None);
-                cx.ui.fit_pending = true;
-                cx.ui.collapsed.clear();
-                cx.ui.view_pages.clear();
-            cx.ui.view_pages.clear();
-    cx.ui.view_pages.clear();
-                cx.ui.thumbs.clear();
-                if let Some(f) = cx.s.project.screens.first().map(|s| s.id) {
-                    cx.s.select(f);
-                }
+        Action::OpenExample(i) => {
+            if cx.s.dirty && cx.ui.after_save.is_none() {
+                cx.ui.dialog = Some(Dialog::ConfirmDiscard(Box::new(Pending::OpenExample(i))));
+            } else {
+                open_example(cx, i);
             }
-            Err(e) => cx.toast_err(e),
-        },
+        }
         Action::OpenPath(path) => {
             if cx.s.dirty && cx.ui.after_save.is_none() {
                 cx.ui.dialog = Some(Dialog::ConfirmDiscard(Box::new(Pending::Open(path))));
@@ -743,6 +784,8 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                         for w in &warnings {
                             cx.ui.console.push(format!("export · warning: {w}"));
                         }
+                        cx.ui.last_export = Some(ExportSummary { files: written.len(), dir: Some(dir.clone()), warnings: warnings.clone() });
+                        cx.ui.export_warnings = warnings.clone();
                         cx.toast(format!("Exported {} files to {}", written.len(), dir.display()));
                     }
                     Err(e) => cx.toast_err(e),
@@ -823,6 +866,7 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
         Action::NewScreen => edit::add_screen(cx),
         Action::CommandPalette => {
             cx.ui.cmd_open = true;
+            cx.ui.cmd_focus = true;
             cx.ui.cmd_query.clear();
             cx.ui.cmd_index = 0;
         }
@@ -936,6 +980,8 @@ fn web_export(cx: &mut Cx) {
                     for w in &warnings {
                         cx.ui.console.push(format!("export · warning: {w}"));
                     }
+                    cx.ui.last_export = Some(ExportSummary { files: list.len(), dir: None, warnings: warnings.clone() });
+                    cx.ui.export_warnings = warnings.clone();
                     cx.toast(format!("Downloaded {name} ({} files)", list.len()));
                 }
                 Err(e) => cx.toast_err(e),
@@ -1161,6 +1207,87 @@ fn toggle_sim(cx: &mut Cx) {
 // Shortcuts
 // ---------------------------------------------------------------------------------------------
 
+const SC_NONE: Modifiers = Modifiers::NONE;
+const SC_CMD: Modifiers = Modifiers::COMMAND;
+const SC_SHIFT: Modifiers = Modifiers::SHIFT;
+const SC_CMD_SHIFT: Modifiers = Modifiers { alt: false, ctrl: false, shift: true, mac_cmd: false, command: true };
+
+/// Category headings of the keyboard shortcuts dialog.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ShortcutGroup {
+    Projects,
+    Editing,
+    Canvas,
+    Panels,
+}
+
+impl ShortcutGroup {
+    pub const ALL: [ShortcutGroup; 4] = [ShortcutGroup::Projects, ShortcutGroup::Editing, ShortcutGroup::Canvas, ShortcutGroup::Panels];
+    pub fn title(self) -> &'static str {
+        match self {
+            ShortcutGroup::Projects => "Projects & Files",
+            ShortcutGroup::Editing => "Editing",
+            ShortcutGroup::Canvas => "Canvas & Selection",
+            ShortcutGroup::Panels => "Panels & View",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub struct ShortcutChord {
+    pub modifiers: Modifiers,
+    pub key: &'static str,
+}
+
+/// One row of the shared shortcut table: the dialog lists it and menus show the same keys.
+pub struct ShortcutDef {
+    pub id: &'static str,
+    pub group: ShortcutGroup,
+    pub chords: &'static [ShortcutChord],
+    pub label: &'static str,
+}
+
+/// The single, platform-aware list of shortcuts (display labels are built by `theme::shortcut_label`,
+/// ⌘ on macOS and Ctrl elsewhere). Only list shortcuts that `shortcuts()` actually handles.
+pub static SHORTCUTS: &[ShortcutDef] = &[
+    ShortcutDef { id: "new_project", group: ShortcutGroup::Projects, chords: &[ShortcutChord { modifiers: SC_CMD, key: "N" }], label: "New project" },
+    ShortcutDef { id: "open_project", group: ShortcutGroup::Projects, chords: &[ShortcutChord { modifiers: SC_CMD, key: "O" }], label: "Open project" },
+    ShortcutDef { id: "save", group: ShortcutGroup::Projects, chords: &[ShortcutChord { modifiers: SC_CMD, key: "S" }], label: "Save" },
+    ShortcutDef { id: "save_as", group: ShortcutGroup::Projects, chords: &[ShortcutChord { modifiers: SC_CMD_SHIFT, key: "S" }], label: "Save as" },
+    ShortcutDef { id: "export_code", group: ShortcutGroup::Projects, chords: &[ShortcutChord { modifiers: SC_CMD, key: "E" }], label: "Export code" },
+    ShortcutDef { id: "undo", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_CMD, key: "Z" }], label: "Undo" },
+    ShortcutDef { id: "redo", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_CMD_SHIFT, key: "Z" }, ShortcutChord { modifiers: SC_CMD, key: "Y" }], label: "Redo" },
+    ShortcutDef { id: "cut", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_CMD, key: "X" }], label: "Cut" },
+    ShortcutDef { id: "copy", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_CMD, key: "C" }], label: "Copy" },
+    ShortcutDef { id: "paste", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_CMD, key: "V" }], label: "Paste" },
+    ShortcutDef { id: "duplicate", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_CMD, key: "D" }], label: "Duplicate selection" },
+    ShortcutDef { id: "delete", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_NONE, key: "Delete" }, ShortcutChord { modifiers: SC_NONE, key: "Backspace" }], label: "Delete selection" },
+    ShortcutDef { id: "select_all", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_CMD, key: "A" }], label: "Select all widgets on the screen" },
+    ShortcutDef { id: "rename", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_NONE, key: "F2" }], label: "Rename the selected widget" },
+    ShortcutDef { id: "nudge", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_NONE, key: "Arrow keys" }, ShortcutChord { modifiers: SC_SHIFT, key: "Arrow keys" }], label: "Nudge selection (Shift = 10 px)" },
+    ShortcutDef { id: "inline_edit", group: ShortcutGroup::Editing, chords: &[ShortcutChord { modifiers: SC_NONE, key: "Double-click" }], label: "Edit a widget's text on the canvas" },
+    ShortcutDef { id: "align_shift", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_SHIFT, key: "Click" }], label: "Align picker: keep the widget where it is on screen" },
+    ShortcutDef { id: "run_sim", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_NONE, key: "F5" }], label: "Run / stop the simulator" },
+    ShortcutDef { id: "zoom_in", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_CMD, key: "=" }, ShortcutChord { modifiers: SC_CMD, key: "+" }], label: "Zoom in" },
+    ShortcutDef { id: "zoom_out", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_CMD, key: "-" }], label: "Zoom out" },
+    ShortcutDef { id: "zoom_fit", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_CMD, key: "0" }], label: "Zoom to fit" },
+    ShortcutDef { id: "zoom_100", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_CMD, key: "1" }], label: "Actual size (100 %)" },
+    ShortcutDef { id: "zoom_scroll", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_CMD, key: "Scroll" }], label: "Zoom with the mouse wheel" },
+    ShortcutDef { id: "pan", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_NONE, key: "Space" }, ShortcutChord { modifiers: SC_NONE, key: "Middle drag" }], label: "Pan the canvas: hold Space + drag, or middle-drag" },
+    ShortcutDef { id: "escape", group: ShortcutGroup::Canvas, chords: &[ShortcutChord { modifiers: SC_NONE, key: "Esc" }], label: "Stop the simulator, cancel inline edits, deselect" },
+    ShortcutDef { id: "command_palette", group: ShortcutGroup::Panels, chords: &[ShortcutChord { modifiers: SC_CMD, key: "K" }], label: "Command palette: search actions, widgets and screens" },
+    ShortcutDef { id: "shortcuts", group: ShortcutGroup::Panels, chords: &[ShortcutChord { modifiers: SC_CMD, key: "/" }], label: "Show this keyboard shortcut list" },
+];
+
+pub fn shortcut_chords(id: &str) -> Option<&'static [ShortcutChord]> {
+    SHORTCUTS.iter().find(|s| s.id == id).map(|s| s.chords)
+}
+
+/// The first chord of a shortcut, for menu labels.
+pub fn shortcut_pair(id: &str) -> Option<(Modifiers, &'static str)> {
+    shortcut_chords(id).and_then(|c| c.first()).map(|c| (c.modifiers, c.key))
+}
+
 fn shortcuts(ctx: &egui::Context, cx: &mut Cx) {
     let consume = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_shortcut(&KeyboardShortcut::new(m, k)));
     let cmd = Modifiers::COMMAND;
@@ -1207,6 +1334,9 @@ fn shortcuts(ctx: &egui::Context, cx: &mut Cx) {
     }
     if consume(cmd, Key::Z) {
         cx.acts.push(Action::Undo);
+    }
+    if consume(cmd, Key::Slash) {
+        cx.acts.push(Action::ShowShortcuts);
     }
     if cx.ui.sim_active {
         if consume(Modifiers::NONE, Key::Escape) {
@@ -1269,6 +1399,134 @@ fn panel_title(ui: &mut Ui, title: &str, glyph: &str) {
     ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, p.border));
 }
 
+fn file_menu_contents(ui: &mut Ui, cx: &mut Cx) {
+    if theme::menu_item(ui, Some(icons::FILE_PLUS), "New project…", shortcut_pair("new_project"), true).clicked() {
+        cx.acts.push(Action::NewProject);
+        ui.close();
+    }
+    if theme::menu_item(ui, Some(icons::FOLDER_OPEN), "Open…", shortcut_pair("open_project"), true).clicked() {
+        cx.acts.push(Action::OpenDialog);
+        ui.close();
+    }
+    ui.menu_button(format!("{}  Open example", icons::PLAY), |ui| {
+        for (i, (title, desc, _)) in templates::EXAMPLES.iter().enumerate() {
+            if theme::menu_item(ui, Some(icons::APP_WINDOW), title, None, true).on_hover_text(*desc).clicked() {
+                cx.acts.push(Action::OpenExample(i));
+                ui.close();
+            }
+        }
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    ui.menu_button(format!("{}  Open recent", icons::FOLDER), |ui| {
+        if cx.set.recent.is_empty() {
+            ui.label(theme::caption(ui, "No recent projects"));
+        }
+        for r in cx.set.recent.clone() {
+            let label = std::path::Path::new(&r).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or(r.clone());
+            if theme::menu_item(ui, Some(icons::FILE_CODE), &label, None, true).on_hover_text(&r).clicked() {
+                cx.acts.push(Action::OpenPath(PathBuf::from(&r)));
+                ui.close();
+            }
+        }
+    });
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(rec) = settings::recovery_path().filter(|p| p.exists()) {
+        if theme::menu_item(ui, Some(icons::REFRESH_CW), "Recover last session", None, true).clicked() {
+            cx.acts.push(Action::OpenPath(rec));
+            ui.close();
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    if let Some(json) = crate::web::local_get(settings::RECOVERY_KEY) {
+        if theme::menu_item(ui, Some(icons::REFRESH_CW), "Recover last session", None, true)
+            .on_hover_text("The project as it was at the last automatic snapshot (without images and fonts)")
+            .clicked()
+        {
+            cx.acts.push(Action::OpenBytes("recovered.lvstudio".into(), json.into_bytes()));
+            ui.close();
+        }
+    }
+    ui.separator();
+    if theme::menu_item(ui, Some(icons::SAVE), "Save", shortcut_pair("save"), true).clicked() {
+        cx.acts.push(Action::Save);
+        ui.close();
+    }
+    if theme::menu_item(ui, Some(icons::SAVE), "Save as…", shortcut_pair("save_as"), true).clicked() {
+        cx.acts.push(Action::SaveAs);
+        ui.close();
+    }
+    ui.separator();
+    if theme::menu_item(ui, Some(icons::CODE_XML), "Export code…", shortcut_pair("export_code"), true).clicked() {
+        cx.acts.push(Action::ExportCode);
+        ui.close();
+    }
+    if theme::menu_item(ui, Some(icons::IMAGE), "Export screen as PNG…", None, true).clicked() {
+        cx.acts.push(Action::ExportScreenPng);
+        ui.close();
+    }
+    if theme::menu_item(ui, Some(icons::FOLDER_PLUS), "Create starter project…", None, true)
+        .on_hover_text("An ESP-IDF, Arduino, MicroPython or CircuitPython starter project")
+        .clicked()
+    {
+        cx.acts.push(Action::StarterProject);
+        ui.close();
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        ui.separator();
+        if theme::menu_item(ui, Some(icons::POWER), "Quit", None, true).clicked() {
+            cx.acts.push(Action::Quit);
+            ui.close();
+        }
+    }
+}
+
+fn project_menu_button(ui: &mut Ui, cx: &mut Cx) {
+    let name = cx.s.project.name.clone();
+    let shown = if name.chars().count() > 20 { format!("{}…", name.chars().take(19).collect::<String>()) } else { name.clone() };
+    let resp = ui.menu_button(theme::body_medium(shown), |ui| {
+        file_menu_contents(ui, cx);
+    }).response;
+    let _ = resp.on_hover_text(format!("{name}\nProject menu: new, open, save, export"));
+}
+
+fn device_selector(ui: &mut Ui, cx: &mut Cx) {
+    let cur = cx.s.project.display.device.clone();
+    let mut chosen = None;
+    egui::ComboBox::from_id_salt("device")
+        .width(176.0)
+        .truncate()
+        .selected_text(format!("{}  {}", icons::MONITOR, cur))
+        .show_ui(ui, |ui| {
+            for (i, d) in templates::DEVICES.iter().enumerate() {
+                if ui.selectable_label(cur == d.name, d.name).clicked() {
+                    chosen = Some(i);
+                }
+            }
+            ui.separator();
+            if ui.button("Custom resolution…").clicked() {
+                cx.acts.push(Action::ShowSettings(SettingsTab::Display));
+                ui.close();
+            }
+        });
+    if let Some(i) = chosen {
+        templates::apply_device(&mut cx.s.project, &templates::DEVICES[i]);
+        cx.ui.fit_pending = true;
+    }
+}
+
+fn app_theme_button(ui: &mut Ui, cx: &mut Cx) {
+    let dark = cx.s.project.theme.dark;
+    let label = if dark { "App theme: Dark" } else { "App theme: Light" };
+    let glyph = if dark { icons::MOON } else { icons::SUN };
+    if theme::button(ui, label, Some(glyph), theme::Kind::Secondary)
+        .on_hover_text("The LVGL app theme used by the project (click to switch dark/light)")
+        .clicked()
+    {
+        cx.s.project.theme.dark = !dark;
+    }
+}
+
 fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
     egui::MenuBar::new().ui(ui, |ui| {
         ui.spacing_mut().button_padding = Vec2::new(8.0, 3.0);
@@ -1276,180 +1534,135 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
         ui.label(theme::semibold("LV").size(13.0).color(pal(ui).accent));
         ui.label(theme::semibold("Studio").size(13.0));
         ui.add_space(10.0);
-        ui.menu_button("File", |ui| {
-            if ui.button(format!("{}  New project…          Ctrl+N", icons::FILE_PLUS)).clicked() {
-                cx.acts.push(Action::NewProject);
-                ui.close();
-            }
-            if ui.button(format!("{}  Open…                   Ctrl+O", icons::FOLDER_OPEN)).clicked() {
-                cx.acts.push(Action::OpenDialog);
-                ui.close();
-            }
-            ui.menu_button("Open example", |ui| {
-                for (i, (title, desc, _)) in templates::EXAMPLES.iter().enumerate() {
-                    if ui.button(*title).on_hover_text(*desc).clicked() {
-                        cx.acts.push(Action::OpenExample(i));
-                        ui.close();
-                    }
-                }
-            });
-            #[cfg(not(target_arch = "wasm32"))]
-            ui.menu_button("Open recent", |ui| {
-                if cx.set.recent.is_empty() {
-                    ui.label(theme::faint(ui, "No recent projects"));
-                }
-                for r in cx.set.recent.clone() {
-                    let label = std::path::Path::new(&r).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or(r.clone());
-                    if ui.button(label).on_hover_text(&r).clicked() {
-                        cx.acts.push(Action::OpenPath(PathBuf::from(&r)));
-                        ui.close();
-                    }
-                }
-            });
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(rec) = settings::recovery_path().filter(|p| p.exists()) {
-                if ui.button("Recover last session").clicked() {
-                    cx.acts.push(Action::OpenPath(rec));
-                    ui.close();
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            if let Some(json) = crate::web::local_get(settings::RECOVERY_KEY) {
-                if ui.button("Recover last session").on_hover_text("The project as it was at the last automatic snapshot (without images and fonts)").clicked() {
-                    cx.acts.push(Action::OpenBytes("recovered.lvstudio".into(), json.into_bytes()));
-                    ui.close();
-                }
-            }
-            ui.separator();
-            if ui.button(format!("{}  Save                    Ctrl+S", icons::SAVE)).clicked() {
-                cx.acts.push(Action::Save);
-                ui.close();
-            }
-            if ui.button("Save as…            Ctrl+Shift+S").clicked() {
-                cx.acts.push(Action::SaveAs);
-                ui.close();
-            }
-            ui.separator();
-            if ui.button(format!("{}  Export code…           Ctrl+E", icons::CODE_XML)).clicked() {
-                cx.acts.push(Action::ExportCode);
-                ui.close();
-            }
-            if ui.button(format!("{}  Export screen as PNG…", icons::IMAGE)).clicked() {
-                cx.acts.push(Action::ExportScreenPng);
-                ui.close();
-            }
-            if ui.button(format!("{}  Create starter project…", icons::FOLDER_PLUS)).on_hover_text("An ESP-IDF or Arduino project with the display and touch working").clicked() {
-                cx.acts.push(Action::StarterProject);
-                ui.close();
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                ui.separator();
-                if ui.button("Quit").clicked() {
-                    cx.acts.push(Action::Quit);
-                    ui.close();
-                }
-            }
-        });
+        ui.menu_button("File", |ui| file_menu_contents(ui, cx));
         ui.menu_button("Edit", |ui| {
-            if ui.add_enabled(cx.s.can_undo(), egui::Button::new(format!("{}  Undo        Ctrl+Z", icons::UNDO_2))).clicked() {
+            if theme::menu_item(ui, Some(icons::UNDO_2), "Undo", shortcut_pair("undo"), cx.s.can_undo()).clicked() {
                 cx.acts.push(Action::Undo);
                 ui.close();
             }
-            if ui.add_enabled(cx.s.can_redo(), egui::Button::new(format!("{}  Redo        Ctrl+Shift+Z", icons::REDO_2))).clicked() {
+            if theme::menu_item(ui, Some(icons::REDO_2), "Redo", shortcut_pair("redo"), cx.s.can_redo()).clicked() {
                 cx.acts.push(Action::Redo);
                 ui.close();
             }
             ui.separator();
-            for (label, act) in [("Cut          Ctrl+X", Action::Cut), ("Copy         Ctrl+C", Action::Copy), ("Paste        Ctrl+V", Action::Paste), ("Duplicate   Ctrl+D", Action::Duplicate), ("Delete        Del", Action::Delete), ("Select all   Ctrl+A", Action::SelectAll)] {
-                if ui.button(label).clicked() {
-                    cx.acts.push(act);
-                    ui.close();
-                }
+            if theme::menu_item(ui, Some(icons::SCISSORS), "Cut", shortcut_pair("cut"), true).clicked() {
+                cx.acts.push(Action::Cut);
+                ui.close();
+            }
+            if theme::menu_item(ui, Some(icons::COPY), "Copy", shortcut_pair("copy"), true).clicked() {
+                cx.acts.push(Action::Copy);
+                ui.close();
+            }
+            if theme::menu_item(ui, Some(icons::CLIPBOARD_PASTE), "Paste", shortcut_pair("paste"), true).clicked() {
+                cx.acts.push(Action::Paste);
+                ui.close();
+            }
+            if theme::menu_item(ui, Some(icons::COPY), "Duplicate", shortcut_pair("duplicate"), true).clicked() {
+                cx.acts.push(Action::Duplicate);
+                ui.close();
+            }
+            if theme::menu_item(ui, Some(icons::TRASH_2), "Delete", shortcut_pair("delete"), true).clicked() {
+                cx.acts.push(Action::Delete);
+                ui.close();
+            }
+            if theme::menu_item(ui, Some(icons::FOCUS), "Select all", shortcut_pair("select_all"), true).clicked() {
+                cx.acts.push(Action::SelectAll);
+                ui.close();
             }
             ui.separator();
-            if ui.button("Bring to front").clicked() {
+            if theme::menu_item(ui, Some(icons::BRING_TO_FRONT), "Bring to front", None, true).clicked() {
                 cx.acts.push(Action::BringFront);
                 ui.close();
             }
-            if ui.button("Send to back").clicked() {
+            if theme::menu_item(ui, Some(icons::SEND_TO_BACK), "Send to back", None, true).clicked() {
                 cx.acts.push(Action::SendBack);
                 ui.close();
             }
         });
         ui.menu_button("View", |ui| {
-            if ui.button("Zoom in         Ctrl +").clicked() {
+            if theme::menu_item(ui, Some(icons::ZOOM_IN), "Zoom in", shortcut_pair("zoom_in"), true).clicked() {
                 cx.acts.push(Action::ZoomIn);
             }
-            if ui.button("Zoom out        Ctrl -").clicked() {
+            if theme::menu_item(ui, Some(icons::ZOOM_OUT), "Zoom out", shortcut_pair("zoom_out"), true).clicked() {
                 cx.acts.push(Action::ZoomOut);
             }
-            if ui.button("Fit to window   Ctrl 0").clicked() {
+            if theme::menu_item(ui, Some(icons::SCAN), "Fit to window", shortcut_pair("zoom_fit"), true).clicked() {
                 cx.acts.push(Action::ZoomFit);
                 ui.close();
             }
-            if ui.button("Actual size     Ctrl 1").clicked() {
+            if theme::menu_item(ui, Some(icons::MAXIMIZE), "Actual size", shortcut_pair("zoom_100"), true).clicked() {
                 cx.acts.push(Action::Zoom100);
                 ui.close();
             }
             ui.separator();
-            ui.checkbox(&mut cx.set.show_rulers, "Rulers");
-            ui.checkbox(&mut cx.set.show_grid, "Grid");
-            ui.checkbox(&mut cx.set.show_bounds, "Widget bounds");
-            ui.checkbox(&mut cx.set.bottom_open, "Console / problems");
+            for (label, v) in [
+                ("Rulers", &mut cx.set.show_rulers),
+                ("Grid", &mut cx.set.show_grid),
+                ("Widget bounds", &mut cx.set.show_bounds),
+                ("Console / problems", &mut cx.set.bottom_open),
+            ] {
+                ui.horizontal(|ui| {
+                    ui.set_min_width(theme::MENU_W);
+                    theme::toggle(ui, v);
+                    ui.label(theme::body(label));
+                });
+            }
             ui.separator();
-            if ui.button(if ui.visuals().dark_mode { "Switch to light interface" } else { "Switch to dark interface" }).clicked() {
+            let dark = ui.visuals().dark_mode;
+            let label = if dark { "Editor appearance: Dark" } else { "Editor appearance: Light" };
+            let glyph = if dark { icons::MOON } else { icons::SUN };
+            if theme::menu_item(ui, Some(glyph), label, None, true).clicked() {
                 cx.acts.push(Action::ToggleTheme);
                 ui.close();
             }
-            if cx.set.dark_ui.is_some() && ui.button("Use system interface theme").clicked() {
+            if cx.set.dark_ui.is_some() && theme::menu_item(ui, Some(icons::MONITOR), "Use system appearance", None, true).clicked() {
                 cx.set.dark_ui = None;
                 cx.set.save();
                 ui.close();
             }
         });
         ui.menu_button("Project", |ui| {
-            if ui.button(format!("{}  Display & device…", icons::MONITOR)).clicked() {
+            if theme::menu_item(ui, Some(icons::MONITOR), "Display & device…", None, true).clicked() {
                 cx.acts.push(Action::ShowSettings(SettingsTab::Display));
                 ui.close();
             }
-            if ui.button(format!("{}  Hardware…", icons::CPU)).clicked() {
+            if theme::menu_item(ui, Some(icons::CPU), "Hardware…", None, true).clicked() {
                 cx.acts.push(Action::ShowSettings(SettingsTab::Hardware));
                 ui.close();
             }
-            if ui.button(format!("{}  LVGL theme…", icons::PALETTE)).clicked() {
+            if theme::menu_item(ui, Some(icons::PALETTE), "App theme (LVGL)…", None, true).clicked() {
                 cx.acts.push(Action::ShowSettings(SettingsTab::Theme));
                 ui.close();
             }
-            if ui.button(format!("{}  Export settings…", icons::CODE_XML)).clicked() {
+            if theme::menu_item(ui, Some(icons::CODE_XML), "Export settings…", None, true).clicked() {
                 cx.acts.push(Action::ShowSettings(SettingsTab::Export));
                 ui.close();
             }
             ui.separator();
-            if ui.button(format!("{}  New screen", icons::PLUS)).clicked() {
+            if theme::menu_item(ui, Some(icons::PLUS), "New screen", None, true).clicked() {
                 cx.acts.push(Action::NewScreen);
                 ui.close();
             }
-            if ui.button(format!("{}  Check for problems", icons::CIRCLE_CHECK_BIG)).clicked() {
+            if theme::menu_item(ui, Some(icons::CIRCLE_CHECK_BIG), "Check for problems", None, true).clicked() {
                 cx.acts.push(Action::Validate);
                 ui.close();
             }
         });
         ui.menu_button("Help", |ui| {
-            if ui.button(format!("{}  AI agents (MCP)…", icons::BOT)).clicked() {
+            if theme::menu_item(ui, Some(icons::BOT), "AI assistant (MCP)…", None, true).clicked() {
                 cx.acts.push(Action::ShowMcp);
                 ui.close();
             }
-            if ui.button(format!("{}  Command palette     Ctrl+K", icons::COMMAND)).clicked() {
+            if theme::menu_item(ui, Some(icons::COMMAND), "Command palette", shortcut_pair("command_palette"), true).clicked() {
                 cx.acts.push(Action::CommandPalette);
                 ui.close();
             }
-            if ui.button("Keyboard shortcuts").clicked() {
+            if theme::menu_item(ui, Some(icons::KEYBOARD), "Keyboard shortcuts", shortcut_pair("shortcuts"), true).clicked() {
                 cx.acts.push(Action::ShowShortcuts);
                 ui.close();
             }
             ui.separator();
-            if ui.button("About LV Studio").clicked() {
+            if theme::menu_item(ui, Some(icons::INFO), "About LV Studio", None, true).clicked() {
                 cx.acts.push(Action::ShowAbout);
                 ui.close();
             }
@@ -1459,85 +1672,55 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
 
 fn toolbar(ui: &mut Ui, cx: &mut Cx) {
     let p = pal(ui);
+    let avail = ui.available_width();
+    let right_w = 190.0;
+    let left_w = (avail * 0.34).clamp(230.0, 320.0).min((avail - right_w - 230.0).max(180.0));
+    let mid_w = (avail - left_w - right_w).max(0.0);
     ui.horizontal_centered(|ui| {
-        ui.spacing_mut().item_spacing.x = 3.0;
-        // project name
-        ui.label(theme::semibold(&cx.s.project.name).size(13.0));
-        if cx.s.dirty {
-            ui.label(RichText::new("●").color(p.accent).size(9.0)).on_hover_text("Unsaved changes");
-        }
-        theme::separator_v(ui);
-        if theme::icon_button(ui, icons::UNDO_2, "Undo (Ctrl+Z)", false).clicked() && cx.s.can_undo() {
-            cx.acts.push(Action::Undo);
-        }
-        if theme::icon_button(ui, icons::REDO_2, "Redo (Ctrl+Shift+Z)", false).clicked() && cx.s.can_redo() {
-            cx.acts.push(Action::Redo);
-        }
-        theme::separator_v(ui);
-        if theme::icon_button(ui, icons::ZOOM_OUT, "Zoom out", false).clicked() {
-            cx.acts.push(Action::ZoomOut);
-        }
-        if ui.add(egui::Button::new(RichText::new(format!("{:.0}%", cx.ui.zoom * 100.0)).monospace().size(12.0)).min_size(Vec2::new(52.0, 22.0)).frame(false)).on_hover_text("Click to fit to window").clicked() {
-            cx.acts.push(Action::ZoomFit);
-        }
-        if theme::icon_button(ui, icons::ZOOM_IN, "Zoom in", false).clicked() {
-            cx.acts.push(Action::ZoomIn);
-        }
-        if theme::icon_button(ui, icons::SCAN, "Fit to window (Ctrl+0)", false).clicked() {
-            cx.acts.push(Action::ZoomFit);
-        }
-        theme::separator_v(ui);
-        if theme::icon_button(ui, icons::RULER, "Rulers", cx.set.show_rulers).clicked() {
-            cx.set.show_rulers = !cx.set.show_rulers;
-        }
-        if theme::icon_button(ui, icons::GRID_3X3, "Grid", cx.set.show_grid).clicked() {
-            cx.set.show_grid = !cx.set.show_grid;
-        }
-        if theme::icon_button(ui, icons::SQUARE_DASHED, "Show widget bounds", cx.set.show_bounds).clicked() {
-            cx.set.show_bounds = !cx.set.show_bounds;
-        }
-        ui.label(theme::faint(ui, "Snap").size(11.5));
-        egui::ComboBox::from_id_salt("snap").width(48.0).selected_text(if cx.set.snap <= 1 { "off".to_string() } else { format!("{} px", cx.set.snap) }).show_ui(ui, |ui| {
-            for s in [1u32, 2, 4, 5, 8, 10, 16] {
-                ui.selectable_value(&mut cx.set.snap, s, if s == 1 { "off".to_string() } else { format!("{s} px") });
+        ui.spacing_mut().item_spacing.x = 0.0;
+        // ---- document zone -----------------------------------------------------------------
+        ui.allocate_ui_with_layout(Vec2::new(left_w, 40.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.add_space(theme::S4);
+            ui.spacing_mut().item_spacing.x = theme::S2;
+            project_menu_button(ui, cx);
+            if cx.s.dirty {
+                ui.label(RichText::new("●").color(p.accent).size(9.0)).on_hover_text("Unsaved changes");
+            }
+            theme::separator_v(ui);
+            let undo_tip = format!("Undo ({})", theme::shortcut_label(ui.ctx(), Modifiers::COMMAND, "Z"));
+            if theme::icon_button(ui, icons::UNDO_2, &undo_tip, false).clicked() && cx.s.can_undo() {
+                cx.acts.push(Action::Undo);
+            }
+            let redo_tip = format!("Redo ({})", theme::shortcut_label(ui.ctx(), Modifiers::COMMAND | Modifiers::SHIFT, "Z"));
+            if theme::icon_button(ui, icons::REDO_2, &redo_tip, false).clicked() && cx.s.can_redo() {
+                cx.acts.push(Action::Redo);
             }
         });
-
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            if theme::text_button(ui, &format!("{}  Export", icons::CODE_XML), true).on_hover_text("Generate the code: C, MicroPython, CircuitPython or ESPHome (Ctrl+E)").clicked() {
+        // ---- device + app theme zone -------------------------------------------------------
+        ui.allocate_ui_with_layout(Vec2::new(mid_w, 40.0), Layout::left_to_right(Align::Center), |ui| {
+            ui.set_width(mid_w);
+            ui.add_space(theme::S4);
+            ui.spacing_mut().item_spacing.x = theme::S3;
+            ui.label(theme::caption(ui, "Device"));
+            device_selector(ui, cx);
+            app_theme_button(ui, cx);
+        });
+        // ---- build actions zone ------------------------------------------------------------
+        ui.allocate_ui_with_layout(Vec2::new(right_w, 40.0), Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = theme::S3;
+            ui.add_space(theme::S4);
+            let export_tip = format!(
+                "Generate the code: C, MicroPython, CircuitPython or ESPHome ({})",
+                theme::shortcut_label(ui.ctx(), Modifiers::COMMAND, "E")
+            );
+            if theme::button(ui, "Export", Some(icons::CODE_XML), theme::Kind::Primary).on_hover_text(export_tip).clicked() {
                 cx.acts.push(Action::ExportCode);
             }
             let sim = cx.ui.sim_active;
-            let label = if sim { format!("{}  Stop", icons::SQUARE) } else { format!("{}  Run", icons::PLAY) };
-            let btn = egui::Button::new(RichText::new(label).color(if sim { p.accent_text } else { p.text })).fill(if sim { p.accent } else { p.bg_raised }).stroke(Stroke::new(1.0, if sim { p.accent } else { p.border_strong }));
-            if ui.add(btn).on_hover_text("Run the interactive simulator (F5)").clicked() {
+            let (label, glyph, kind) = if sim { ("Stop", icons::SQUARE, theme::Kind::Primary) } else { ("Run", icons::PLAY, theme::Kind::Secondary) };
+            let run_tip = if sim { "Stop the interactive simulator (F5)" } else { "Run the interactive simulator (F5)" };
+            if theme::button(ui, label, Some(glyph), kind).on_hover_text(run_tip).clicked() {
                 cx.acts.push(Action::ToggleSim);
-            }
-            theme::separator_v(ui);
-            // device selector
-            let cur = cx.s.project.display.device.clone();
-            let mut chosen = None;
-            egui::ComboBox::from_id_salt("device").width(215.0).selected_text(format!("{}  {}", icons::MONITOR, cur)).show_ui(ui, |ui| {
-                for (i, d) in templates::DEVICES.iter().enumerate() {
-                    if ui.selectable_label(cur == d.name, d.name).clicked() {
-                        chosen = Some(i);
-                    }
-                }
-                ui.separator();
-                if ui.button("Custom resolution…").clicked() {
-                    cx.acts.push(Action::ShowSettings(SettingsTab::Display));
-                    ui.close();
-                }
-            });
-            if let Some(i) = chosen {
-                templates::apply_device(&mut cx.s.project, &templates::DEVICES[i]);
-                cx.ui.fit_pending = true;
-            }
-            // dark / light preview of LVGL theme
-            let dark = cx.s.project.theme.dark;
-            if theme::icon_button(ui, if dark { icons::LIGHTBULB } else { icons::LIGHTBULB }, if dark { "LVGL theme: dark (click for light)" } else { "LVGL theme: light (click for dark)" }, dark).clicked() {
-                cx.s.project.theme.dark = !dark;
             }
         });
     });
@@ -1548,29 +1731,38 @@ fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
     ui.painter().rect_filled(rect, 0.0, p.bg_panel);
     ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, p.border));
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(8.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
-    child.spacing_mut().item_spacing.x = 4.0;
-    // Design / Code switch
-    for (tab, label, glyph) in [(CenterTab::Design, "Design", icons::FRAME), (CenterTab::Code, "Code", icons::CODE_XML)] {
-        let on = cx.ui.center_tab == tab;
-        let r = child.add(egui::Button::new(RichText::new(format!("{glyph}  {label}")).color(if on { p.text } else { p.text_dim })).fill(if on { p.bg_raised } else { egui::Color32::TRANSPARENT }).stroke(Stroke::new(1.0, if on { p.border_strong } else { egui::Color32::TRANSPARENT })));
-        if r.clicked() {
-            cx.ui.center_tab = tab;
-        }
-    }
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(theme::S4, 0.0))).layout(Layout::left_to_right(Align::Center)));
+    child.spacing_mut().item_spacing.x = theme::S2;
+    // Design / Code switch (compact segmented control)
+    child.allocate_ui_with_layout(Vec2::new(150.0, theme::H_LG), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_width(150.0);
+        theme::segmented(ui, "center-mode", &[(CenterTab::Design, "Design"), (CenterTab::Code, "Code")], &mut cx.ui.center_tab);
+    });
     theme::separator_v(&mut child);
     if cx.ui.center_tab == CenterTab::Design {
         // screen tabs
         let screens: Vec<(u32, String)> = cx.s.project.screens.iter().map(|s| (s.id, s.name.clone())).collect();
         for (id, name) in screens {
             let on = cx.s.current_screen == Some(id);
-            let (r, resp) = child.allocate_exact_size(Vec2::new(child.painter().layout_no_wrap(name.clone(), FontId::proportional(12.5), p.text).size().x + 22.0, 24.0), Sense::click());
+            let (r, resp) = child.allocate_exact_size(
+                Vec2::new(child.painter().layout_no_wrap(name.clone(), FontId::proportional(theme::FS_BODY_SMALL), p.text).size().x + 22.0, theme::H_SM + 2.0),
+                Sense::click(),
+            );
             if on {
-                child.painter().rect(r, 4.0, p.accent.gamma_multiply(0.18), Stroke::new(1.0, p.accent.gamma_multiply(0.7)), egui::StrokeKind::Inside);
+                child.painter().rect(r, theme::R_MD, p.bg_selected, Stroke::new(1.0, theme::Palette::tint(p.accent, 0.7)), egui::StrokeKind::Inside);
             } else if resp.hovered() {
-                child.painter().rect_filled(r, 4.0, p.hover);
+                child.painter().rect_filled(r, theme::R_MD, p.bg_hover);
             }
-            child.painter().text(r.center(), Align2::CENTER_CENTER, &name, if on { FontId::new(12.5, FontFamily::Name(theme::MEDIUM.into())) } else { FontId::proportional(12.5) }, if on { p.text } else { p.text_dim });
+            if resp.hovered() {
+                child.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            child.painter().text(
+                r.center(),
+                Align2::CENTER_CENTER,
+                &name,
+                if on { FontId::new(theme::FS_BODY_SMALL, FontFamily::Name(theme::SEMIBOLD.into())) } else { FontId::proportional(theme::FS_BODY_SMALL) },
+                if on { p.text } else { p.text_dim },
+            );
             if resp.clicked() && !on {
                 if cx.ui.sim_active {
                     cx.acts.push(Action::ToggleSim);
@@ -1598,15 +1790,6 @@ fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
             cx.acts.push(Action::NewScreen);
         }
     }
-    child.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        if cx.ui.center_tab == CenterTab::Design {
-            if cx.pv.pending {
-                ui.label(theme::faint(ui, "rendering…").size(11.0));
-            } else {
-                ui.label(theme::faint(ui, format!("LVGL · {:.1} ms", cx.pv.last_ms)).size(11.0));
-            }
-        }
-    });
 }
 
 /// A clickable item in the status bar: highlights on hover and shows the hand cursor.
@@ -1624,44 +1807,55 @@ fn status_bar(ui: &mut Ui, cx: &mut Cx, mcp: &(Option<u16>, Option<String>)) {
     ui.horizontal_centered(|ui| {
         ui.spacing_mut().item_spacing.x = 14.0;
         let d = &cx.s.project.display;
-        ui.label(theme::muted(ui, format!("{} × {}{}", d.width, d.height, if d.round { " round" } else { "" })).size(11.5));
+        ui.label(theme::caption(ui, format!("{} × {}{}", d.width, d.height, if d.round { " round" } else { "" })));
         let n = cx.s.project.total_widgets();
-        ui.label(theme::faint(ui, format!("{} widget{} · {} screen{}", n, if n == 1 { "" } else { "s" }, cx.s.project.screens.len(), if cx.s.project.screens.len() == 1 { "" } else { "s" })).size(11.5));
+        ui.label(theme::caption(ui, format!("{} widget{} · {} screen{}", n, if n == 1 { "" } else { "s" }, cx.s.project.screens.len(), if cx.s.project.screens.len() == 1 { "" } else { "s" })));
         if let Some(id) = cx.s.selection.first().copied() {
             if let Some(w) = cx.s.project.find(id) {
                 let extra = if cx.s.selection.len() > 1 { format!(" +{}", cx.s.selection.len() - 1) } else { String::new() };
-                ui.label(theme::muted(ui, format!("{} ({}){}", w.name, w.kind, extra)).size(11.5));
+                ui.label(theme::caption(ui, format!("{} ({}){}", w.name, w.kind, extra)));
             }
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 14.0;
-            // MCP pill (desktop only: a browser tab cannot run the agent server)
+            // AI assistant pill (desktop only: a browser tab cannot run the agent server)
             if !cfg!(target_arch = "wasm32") {
-                let (txt, col) = match mcp {
-                    (Some(port), _) => (format!("MCP :{port}"), p.ok),
-                    (None, Some(_)) => ("MCP error".to_string(), p.danger),
-                    _ => ("MCP off".to_string(), p.text_faint),
-                };
                 let active = cx.now - cx.ui.ai_pulse < 2.0;
-                let r = status_button(ui, RichText::new(format!("{}  {}", if active { "◉" } else { "●" }, txt)).color(if active { p.accent } else { col }).size(11.5));
-                if r.on_hover_text(match mcp {
-                    (Some(_), _) => "An AI agent can connect to this open project. Click for setup.".to_string(),
-                    (None, Some(e)) => e.clone(),
-                    _ => "MCP server is off. Click to enable.".to_string(),
-                }).clicked() {
+                let (col, tip) = match mcp {
+                    (Some(port), _) if active => (p.accent, format!("AI assistant is editing this project (live on 127.0.0.1:{port}). Click for setup.")),
+                    (Some(port), _) => (p.text_dim, format!("AI assistant can connect on 127.0.0.1:{port}. Click for setup.")),
+                    (None, Some(e)) => (p.warn, format!("AI assistant server: {e}. Click for setup.")),
+                    _ => (p.text_dim, "AI assistant is off. Click to enable.".to_string()),
+                };
+                let r = status_button(ui, RichText::new(format!("{}  AI assistant", icons::SPARKLES)).color(col).size(theme::FS_CAPTION));
+                if r.on_hover_text(tip).clicked() {
                     cx.acts.push(Action::ShowMcp);
                 }
                 if active {
-                    ui.label(RichText::new("AI is editing…").color(p.accent).size(11.5));
+                    ui.label(RichText::new("AI is editing…").color(p.accent).size(theme::FS_CAPTION));
                 }
             }
-            // problems
-            let (errors, warns) = (cx.ui.problems.1.iter().filter(|i| i.level == lvs_core::validate::Level::Error).count(), cx.ui.problems.1.iter().filter(|i| i.level == lvs_core::validate::Level::Warning).count());
+            // last export
+            if let Some(exp) = cx.ui.last_export.clone() {
+                let txt = format!("{}  Exported {} file{}", icons::CIRCLE_CHECK_BIG, exp.files, if exp.files == 1 { "" } else { "s" });
+                let tip = match &exp.dir {
+                    Some(d) => format!("Exported to {}. Click to view the generated code.", d.display()),
+                    None => "Downloaded as a zip archive. Click to view the generated code.".to_string(),
+                };
+                if status_button(ui, RichText::new(txt).color(p.ok).size(theme::FS_CAPTION)).on_hover_text(tip).clicked() {
+                    cx.ui.center_tab = CenterTab::Code;
+                }
+            }
+            // problems (validation issues plus warnings from the last export)
+            let (errors, warns) = (
+                cx.ui.problems.1.iter().filter(|i| i.level == lvs_core::validate::Level::Error).count(),
+                cx.ui.problems.1.iter().filter(|i| i.level == lvs_core::validate::Level::Warning).count() + cx.ui.export_warnings.len(),
+            );
             let (glyph, col, txt) = if errors > 0 { (icons::TRIANGLE_ALERT, p.danger, format!("{errors} error{}", if errors == 1 { "" } else { "s" })) } else if warns > 0 { (icons::TRIANGLE_ALERT, p.warn, format!("{warns} warning{}", if warns == 1 { "" } else { "s" })) } else { (icons::CIRCLE_CHECK_BIG, p.ok, "No problems".to_string()) };
-            if status_button(ui, RichText::new(format!("{glyph}  {txt}")).color(col).size(11.5)).on_hover_text("Check the project for problems").clicked() {
+            if status_button(ui, RichText::new(format!("{glyph}  {txt}")).color(col).size(theme::FS_CAPTION)).on_hover_text("Check the project for problems").clicked() {
                 cx.acts.push(Action::Validate);
             }
-            if status_button(ui, theme::muted(ui, format!("{}  Console", icons::TERMINAL)).size(11.5)).on_hover_text("Show or hide the console and problems panel").clicked() {
+            if status_button(ui, theme::muted(ui, format!("{}  Console", icons::TERMINAL)).size(theme::FS_CAPTION)).on_hover_text("Show or hide the console and problems panel").clicked() {
                 cx.acts.push(Action::ToggleBottom);
             }
         });
@@ -1674,17 +1868,42 @@ fn status_bar(ui: &mut Ui, cx: &mut Cx, mcp: &(Option<u16>, Option<String>)) {
 
 fn toasts(ctx: &egui::Context, cx: &mut Cx) {
     let now = cx.now;
-    cx.ui.toasts.retain(|t| now - t.born < 4.2);
+    let life = 5.0;
+    cx.ui.toasts.retain(|t| now - t.born < life);
     let p = palette_of(ctx);
     let screen = ctx.content_rect();
+    let mut dismiss: Option<usize> = None;
+    let count = cx.ui.toasts.len();
     for (i, t) in cx.ui.toasts.iter().rev().take(4).enumerate() {
+        let idx = count.saturating_sub(1 + i);
         let age = (now - t.born) as f32;
-        let alpha = if age > 3.6 { ((4.2 - age) / 0.6).clamp(0.0, 1.0) } else { (age / 0.15).clamp(0.0, 1.0) };
+        let alpha = if age > life as f32 - 0.6 { ((life as f32 - age) / 0.6).clamp(0.0, 1.0) } else { (age / 0.15).clamp(0.0, 1.0) };
         egui::Area::new(egui::Id::new(("toast", t.born.to_bits(), i))).order(egui::Order::Tooltip).fixed_pos(egui::pos2(screen.center().x, screen.bottom() - 54.0 - i as f32 * 40.0)).pivot(Align2::CENTER_BOTTOM).show(ctx, |ui| {
-            egui::Frame::NONE.fill(if t.error { p.danger.gamma_multiply(0.95 * alpha) } else { p.bg_raised.gamma_multiply(alpha) }).stroke(Stroke::new(1.0, if t.error { p.danger } else { p.border_strong }.gamma_multiply(alpha))).corner_radius(5).inner_margin(egui::Margin::symmetric(12, 7)).show(ui, |ui| {
-                ui.label(RichText::new(&t.text).color(if t.error { egui::Color32::WHITE } else { p.text }.gamma_multiply(alpha)).size(12.5));
-            });
+            egui::Frame::NONE
+                .fill(if t.error { theme::Palette::tint(p.danger, 0.95 * alpha) } else { theme::Palette::tint(p.bg_overlay, alpha) })
+                .stroke(Stroke::new(1.0, theme::Palette::tint(if t.error { p.danger } else { p.border_strong }, alpha)))
+                .corner_radius(theme::R_MD)
+                .inner_margin(egui::Margin::symmetric(theme::S5 as i8, 7))
+                .show(ui, |ui| {
+                    ui.set_max_width(460.0);
+                    let r = ui.add(
+                        egui::Label::new(
+                            RichText::new(&t.text)
+                                .color(theme::Palette::tint(if t.error { egui::Color32::from_rgb(0xff, 0xff, 0xff) } else { p.text }, alpha))
+                                .size(theme::FS_BODY),
+                        )
+                        .sense(Sense::click()),
+                    );
+                    if r.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Click to dismiss").clicked() {
+                        dismiss = Some(idx);
+                    }
+                });
         });
+    }
+    if let Some(idx) = dismiss {
+        if idx < cx.ui.toasts.len() {
+            cx.ui.toasts.remove(idx);
+        }
     }
 }
 
@@ -1707,30 +1926,34 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
     let p = palette_of(ctx);
     let mut cmds: Vec<Cmd> = vec![];
     let a = |label: &str, hint: &str, act: Action| Cmd { label: label.into(), hint: hint.into(), act: CmdAct::Act(act) };
+    let cmd = Modifiers::COMMAND;
+    let cmd_shift = Modifiers::COMMAND | Modifiers::SHIFT;
+    let sc = |m: Modifiers, k: &str| theme::shortcut_label(ctx, m, k);
     cmds.extend([
-        a("Save project", "Ctrl+S", Action::Save),
-        a("Open project…", "Ctrl+O", Action::OpenDialog),
-        a("New project…", "Ctrl+N", Action::NewProject),
+        a("Save project", &sc(cmd, "S"), Action::Save),
+        a("Save project as…", &sc(cmd_shift, "S"), Action::SaveAs),
+        a("Open project…", &sc(cmd, "O"), Action::OpenDialog),
+        a("New project…", &sc(cmd, "N"), Action::NewProject),
         a("Open example: Forge X1 3D printer", "", Action::OpenExample(0)),
         a("Open example: Thermostat", "", Action::OpenExample(1)),
         a("Open example: Widget gallery", "", Action::OpenExample(2)),
-        a("Export code…", "Ctrl+E", Action::ExportCode),
+        a("Export code…", &sc(cmd, "E"), Action::ExportCode),
         a("Export screen as PNG…", "", Action::ExportScreenPng),
-        a("Create starter project (ESP-IDF / Arduino)…", "", Action::StarterProject),
+        a("Starter project…", "", Action::StarterProject),
         a("Run simulator", "F5", Action::ToggleSim),
-        a("Undo", "Ctrl+Z", Action::Undo),
-        a("Redo", "Ctrl+Shift+Z", Action::Redo),
-        a("Duplicate selection", "Ctrl+D", Action::Duplicate),
+        a("Undo", &sc(cmd, "Z"), Action::Undo),
+        a("Redo", &sc(cmd_shift, "Z"), Action::Redo),
+        a("Duplicate selection", &sc(cmd, "D"), Action::Duplicate),
         a("Delete selection", "Del", Action::Delete),
-        a("Zoom to fit", "Ctrl+0", Action::ZoomFit),
-        a("Actual size", "Ctrl+1", Action::Zoom100),
+        a("Zoom to fit", &sc(cmd, "0"), Action::ZoomFit),
+        a("Actual size", &sc(cmd, "1"), Action::Zoom100),
         a("New screen", "", Action::NewScreen),
         a("Project display settings", "", Action::ShowSettings(SettingsTab::Display)),
         a("Project hardware settings", "", Action::ShowSettings(SettingsTab::Hardware)),
-        a("LVGL theme settings", "", Action::ShowSettings(SettingsTab::Theme)),
+        a("App theme (LVGL) settings", "", Action::ShowSettings(SettingsTab::Theme)),
         a("Export settings", "", Action::ShowSettings(SettingsTab::Export)),
-        a("AI agents (MCP) setup", "", Action::ShowMcp),
-        a("Toggle interface theme", "", Action::ToggleTheme),
+        a("AI assistant (MCP) setup", "", Action::ShowMcp),
+        a("Toggle editor appearance", "", Action::ToggleTheme),
         a("Toggle console", "", Action::ToggleBottom),
         a("Check for problems", "", Action::Validate),
         a("Import asset…", "", Action::ImportAsset),
@@ -1756,7 +1979,7 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
         });
     }
     let q = cx.ui.cmd_query.to_lowercase();
-    let mut filtered: Vec<&Cmd> = cmds.iter().filter(|c| q.is_empty() || q.split_whitespace().all(|w| c.label.to_lowercase().contains(w))).take(12).collect();
+    let filtered: Vec<&Cmd> = cmds.iter().filter(|c| q.is_empty() || q.split_whitespace().all(|w| c.label.to_lowercase().contains(w))).take(12).collect();
     if cx.ui.cmd_index >= filtered.len() {
         cx.ui.cmd_index = filtered.len().saturating_sub(1);
     }
@@ -1764,30 +1987,54 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
     let screen = ctx.content_rect();
     dialogs::backdrop(ctx);
     egui::Area::new(egui::Id::new("cmdk")).order(egui::Order::Foreground).fixed_pos(egui::pos2(screen.center().x, screen.top() + 90.0)).pivot(Align2::CENTER_TOP).show(ctx, |ui| {
-        egui::Frame::NONE.fill(p.bg_panel).stroke(Stroke::new(1.0, p.border_strong)).corner_radius(8).shadow(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: egui::Color32::from_black_alpha(140) }).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
+        egui::Frame::NONE.fill(p.bg_panel).stroke(Stroke::new(1.0, p.border_strong)).corner_radius(theme::R_LG).shadow(egui::epaint::Shadow { offset: [0, 10], blur: 30, spread: 0, color: egui::Color32::from_black_alpha(140) }).inner_margin(egui::Margin::same(theme::S3 as i8)).show(ui, |ui| {
             ui.set_width(520.0);
-            let r = ui.add_sized([508.0, 30.0], egui::TextEdit::singleline(&mut cx.ui.cmd_query).hint_text("Type a command, widget or screen…").font(FontId::proportional(14.0)).margin(Vec2::new(8.0, 6.0)));
-            r.request_focus();
+            let r = ui.add_sized([508.0, 30.0], egui::TextEdit::singleline(&mut cx.ui.cmd_query).hint_text("Type a command, widget or screen…").font(FontId::proportional(theme::FS_TITLE)).margin(Vec2::new(8.0, 6.0)));
+            if cx.ui.cmd_focus {
+                r.request_focus();
+                cx.ui.cmd_focus = false;
+            }
             if r.changed() {
                 cx.ui.cmd_index = 0;
             }
-            ui.add_space(4.0);
+            ui.add_space(theme::S2);
             for (i, c) in filtered.iter().enumerate() {
                 let (rect, resp) = ui.allocate_exact_size(Vec2::new(508.0, 26.0), Sense::click());
-                if i == cx.ui.cmd_index {
-                    ui.painter().rect_filled(rect, 4.0, p.accent.gamma_multiply(0.2));
-                } else if resp.hovered() {
-                    ui.painter().rect_filled(rect, 4.0, p.hover);
+                if resp.hovered() {
+                    cx.ui.cmd_index = i;
                 }
-                ui.painter().text(rect.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, &c.label, FontId::proportional(13.0), p.text);
-                ui.painter().text(rect.right_center() - Vec2::new(10.0, 0.0), Align2::RIGHT_CENTER, &c.hint, FontId::proportional(11.5), p.text_faint);
+                if i == cx.ui.cmd_index {
+                    ui.painter().rect_filled(rect, theme::R_MD, theme::Palette::tint(p.accent, 0.2));
+                } else if resp.hovered() {
+                    ui.painter().rect_filled(rect, theme::R_MD, p.bg_hover);
+                }
+                if resp.hovered() {
+                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                }
+                ui.painter().text(rect.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, &c.label, FontId::proportional(theme::FS_BODY), p.text);
+                ui.painter().text(rect.right_center() - Vec2::new(10.0, 0.0), Align2::RIGHT_CENTER, &c.hint, FontId::proportional(theme::FS_CAPTION), p.text_faint);
                 if resp.clicked() {
                     run = Some(i);
                 }
             }
             if filtered.is_empty() {
-                ui.label(theme::faint(ui, "  No matches"));
+                ui.add_space(theme::S3);
+                let hint = if cx.ui.cmd_query.trim().is_empty() {
+                    "Type to search actions, widgets and screens — try “save”, “export”, “button” or a screen name."
+                } else {
+                    "No matches — try a different word, like “save”, “export” or “button”."
+                };
+                ui.add(egui::Label::new(theme::body_small(hint).color(p.text_dim)).wrap());
+                ui.add_space(theme::S3);
             }
+            ui.add_space(theme::S2);
+            ui.separator();
+            ui.horizontal(|ui| {
+                ui.label(theme::caption(ui, "↑↓ navigate · Enter run · Esc close"));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.label(theme::caption(ui, format!("{} result{}", filtered.len(), if filtered.len() == 1 { "" } else { "s" })));
+                });
+            });
         });
     });
     let (down, up, enter, esc) = ctx.input(|i| (i.key_pressed(Key::ArrowDown), i.key_pressed(Key::ArrowUp), i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
@@ -1816,5 +2063,4 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
         }
         cx.ui.cmd_open = false;
     }
-    filtered.clear();
 }

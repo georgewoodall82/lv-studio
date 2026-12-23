@@ -3,7 +3,7 @@
 use eframe::egui::{self, epaint, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 use lvs_core::model::{Dim, Id, Project, Widget};
-use lvs_core::registry;
+use lvs_core::registry::{self, PropKind};
 use lvs_sim::Rect as DRect;
 
 use crate::icons;
@@ -187,6 +187,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let resp = ui.allocate_rect(rect, Sense::click_and_drag());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, p.bg_canvas);
+    let pill_rect = view_pill(ui, cx, rect);
 
     let disp = &cx.s.project.display;
     let (dw, dh) = (disp.width as f32, disp.height as f32);
@@ -203,7 +204,9 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     }
 
     // ---- zoom & pan -------------------------------------------------------------------------
-    let hovered = resp.hovered();
+    let pointer_now = ui.input(|i| i.pointer.hover_pos());
+    let over_pill = pointer_now.map(|pt| pill_rect.contains(pt)).unwrap_or(false);
+    let hovered = resp.hovered() && !over_pill;
     let space = ui.input(|i| i.key_down(egui::Key::Space));
     if hovered && !cx.ui.sim_active {
         let (zoom_delta, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
@@ -272,7 +275,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         let g = (cx.set.snap.max(4)) as f32;
         let step = g * zoom;
         if step >= 5.0 {
-            // The grid sits on the design screen, whose colours have nothing to do with the editor theme.
+            // The grid sits on the design screen, whose colors have nothing to do with the editor theme.
             // Each line is a dark and a light hairline side by side so it reads on any background.
             let dark = Stroke::new(1.0, Color32::from_black_alpha(46));
             let light = Stroke::new(1.0, Color32::from_white_alpha(46));
@@ -295,9 +298,15 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 
     let frame = cx.pv.frame.clone().filter(|f| f.info.active_screen == cx.s.current_screen);
     let pointer = ui.input(|i| i.pointer.hover_pos());
-    let pointer_in = pointer.filter(|pt| rect.contains(*pt));
+    let pointer_in = pointer.filter(|pt| rect.contains(*pt) && !pill_rect.contains(*pt));
     let selection: Vec<Id> = cx.s.selection.clone();
     let current_screen = cx.s.current_screen;
+
+    // ---- empty-screen guidance ----------------------------------------------------------------
+    let empty_screen = current_screen.and_then(|id| cx.s.project.find(id)).map(|w| w.children.is_empty()).unwrap_or(false);
+    if empty_screen && showing_frame {
+        paint_empty_hint(&painter, img_rect, &p);
+    }
 
     // ---- bounds overlay -----------------------------------------------------------------------
     if cx.set.show_bounds {
@@ -307,7 +316,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
                     continue;
                 }
                 let sr = Rect::from_min_size(to_scr(r.rect.x as f32, r.rect.y as f32), Vec2::new(r.rect.w as f32, r.rect.h as f32) * zoom);
-                painter.rect_stroke(sr, 0.0, Stroke::new(1.0, p.guide.gamma_multiply(0.35)), egui::StrokeKind::Inside);
+                painter.rect_stroke(sr, 0.0, Stroke::new(1.0, theme::Palette::tint(p.guide, 0.35)), egui::StrokeKind::Inside);
             }
         }
     }
@@ -372,13 +381,13 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     if let Some(id) = drop_highlight {
         if let Some(r) = sel_rect_of(id) {
             let sr = Rect::from_min_max(to_scr(r.min.x, r.min.y), to_scr(r.max.x, r.max.y));
-            painter.rect(sr, 0.0, p.accent.gamma_multiply(0.10), Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
+            painter.rect(sr, 0.0, theme::Palette::tint(p.accent, 0.10), Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
         }
     }
 
     // ---- interaction ----------------------------------------------------------------------------
     // Selection happens on mouse-down (a quick click never becomes a "drag" in egui).
-    let pressed = ui.input(|i| i.pointer.primary_pressed()) && resp.contains_pointer() && !space;
+    let pressed = ui.input(|i| i.pointer.primary_pressed()) && resp.contains_pointer() && !space && !over_pill;
     if pressed {
         if let Some(press) = ui.input(|i| i.pointer.press_origin()) {
             // resize handle?
@@ -606,9 +615,10 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         if Some(h) != current_screen && !selection.contains(&h) {
             if let Some(r) = sel_rect_of(h) {
                 let sr = Rect::from_min_max(to_scr(r.min.x, r.min.y), to_scr(r.max.x, r.max.y));
-                painter.rect_stroke(sr, 0.0, Stroke::new(1.0, p.accent.gamma_multiply(0.75)), egui::StrokeKind::Outside);
+                painter.rect_stroke(sr, 0.0, Stroke::new(1.0, theme::Palette::tint(p.accent, 0.75)), egui::StrokeKind::Outside);
                 if let Some(w) = cx.s.project.find(h) {
-                    badge(&painter, sr.left_top(), &w.name, &w.kind, p.text_dim, p.bg_raised, &p, false);
+                    let kind_label = registry::widget_def(&w.kind).map(|d| d.label).unwrap_or(w.kind.as_str());
+                    badge(&painter, sr.left_top(), &w.name, kind_label, p.text_dim, p.bg_raised, &p, false);
                 }
             }
         }
@@ -625,12 +635,12 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
                 if Some(par) != current_screen {
                     if let Some(pr) = sel_rect_of(par) {
                         let psr = Rect::from_min_max(to_scr(pr.min.x, pr.min.y), to_scr(pr.max.x, pr.max.y));
-                        dashed_rect(&painter, psr, Stroke::new(1.0, p.guide.gamma_multiply(0.6)));
+                        dashed_rect(&painter, psr, Stroke::new(1.0, theme::Palette::tint(p.guide, 0.6)));
                     }
                 }
             }
         }
-        painter.rect_filled(sr, 0.0, p.accent.gamma_multiply(0.07));
+        painter.rect_filled(sr, 0.0, theme::Palette::tint(p.accent, 0.07));
         painter.rect_stroke(sr, 0.0, Stroke::new(1.5, p.accent), egui::StrokeKind::Outside);
         if let Some(w) = cx.s.project.find(*id) {
             badge(&painter, sr.left_top(), &w.name, &format!("{} × {}", r.width() as i32, r.height() as i32), p.accent_text, p.accent, &p, true);
@@ -661,12 +671,6 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         draw_rulers(&painter, rect, origin, zoom, pointer_in, &p);
     }
 
-    // status chip: zoom level
-    let chip = format!("{:.0}%", zoom * 100.0);
-    let g = painter.layout_no_wrap(chip, FontId::new(11.0, egui::FontFamily::Monospace), p.text_dim);
-    let r = Rect::from_min_size(rect.right_bottom() - g.size() - Vec2::new(18.0, 14.0), g.size());
-    painter.galley(r.min, g, p.text_dim);
-
     // context menu
     resp.context_menu(|ui| {
         if let Some(id) = cx.s.selection.first().copied() {
@@ -676,6 +680,73 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
 
     // inline editor
     inline_editor(ui, cx, &frame, origin, zoom);
+}
+
+/// The compact floating view toolbar at the bottom-left of the canvas: zoom, fit, rulers, grid,
+/// widget bounds and snap. Bound directly to `cx.ui.zoom` / `cx.set.show_*` so the View menu and
+/// the pill always agree. Returns the screen rect it covers (the canvas ignores clicks there).
+fn view_pill(ui: &mut Ui, cx: &mut Cx, canvas_rect: egui::Rect) -> egui::Rect {
+    let p = pal(ui);
+    let ctx = ui.ctx().clone();
+    let pos = canvas_rect.left_bottom() + Vec2::new(theme::S4, -theme::S4);
+    let resp = egui::Area::new(egui::Id::new("canvas-view-pill"))
+        .order(egui::Order::Foreground)
+        .fixed_pos(pos)
+        .pivot(Align2::LEFT_BOTTOM)
+        .show(&ctx, |ui| {
+            egui::Frame::new()
+                .fill(p.bg_overlay)
+                .stroke(Stroke::new(1.0, p.border_strong))
+                .corner_radius(theme::R_LG)
+                .shadow(egui::epaint::Shadow { offset: [0, 4], blur: 12, spread: 0, color: Color32::from_black_alpha(70) })
+                .inner_margin(egui::Margin::symmetric(theme::S3 as i8, theme::S2 as i8))
+                .show(ui, |ui| {
+                    ui.horizontal_centered(|ui| {
+                        ui.spacing_mut().item_spacing.x = theme::S1;
+                        let zoom_out_tip = format!("Zoom out ({})", theme::shortcut_label(ui.ctx(), egui::Modifiers::COMMAND, "-"));
+                        if theme::icon_button(ui, icons::ZOOM_OUT, &zoom_out_tip, false).clicked() {
+                            cx.acts.push(Action::ZoomOut);
+                        }
+                        let ms_tip = if cx.pv.pending {
+                            "LVGL is rendering… · click to fit to window".to_string()
+                        } else {
+                            format!("LVGL rendered in {:.1} ms · click to fit to window", cx.pv.last_ms)
+                        };
+                        if theme::button(ui, &format!("{:.0}%", cx.ui.zoom * 100.0), None, theme::Kind::Ghost).on_hover_text(ms_tip).clicked() {
+                            cx.acts.push(Action::ZoomFit);
+                        }
+                        let zoom_in_tip = format!("Zoom in ({})", theme::shortcut_label(ui.ctx(), egui::Modifiers::COMMAND, "="));
+                        if theme::icon_button(ui, icons::ZOOM_IN, &zoom_in_tip, false).clicked() {
+                            cx.acts.push(Action::ZoomIn);
+                        }
+                        let fit_tip = format!("Fit to window ({})", theme::shortcut_label(ui.ctx(), egui::Modifiers::COMMAND, "0"));
+                        if theme::icon_button(ui, icons::SCAN, &fit_tip, false).clicked() {
+                            cx.acts.push(Action::ZoomFit);
+                        }
+                        theme::separator_v(ui);
+                        if theme::icon_button(ui, icons::RULER, "Rulers", cx.set.show_rulers).clicked() {
+                            cx.set.show_rulers = !cx.set.show_rulers;
+                        }
+                        if theme::icon_button(ui, icons::GRID_3X3, "Grid", cx.set.show_grid).clicked() {
+                            cx.set.show_grid = !cx.set.show_grid;
+                        }
+                        if theme::icon_button(ui, icons::SQUARE_DASHED, "Show widget bounds", cx.set.show_bounds).clicked() {
+                            cx.set.show_bounds = !cx.set.show_bounds;
+                        }
+                        theme::separator_v(ui);
+                        ui.label(theme::caption(ui, "Snap"));
+                        egui::ComboBox::from_id_salt("snap")
+                            .width(50.0)
+                            .selected_text(if cx.set.snap <= 1 { "off".to_string() } else { format!("{} px", cx.set.snap) })
+                            .show_ui(ui, |ui| {
+                                for s in [1u32, 2, 4, 5, 8, 10, 16] {
+                                    ui.selectable_value(&mut cx.set.snap, s, if s == 1 { "off".to_string() } else { format!("{s} px") });
+                                }
+                            });
+                    });
+                });
+        });
+    resp.response.rect.expand(4.0)
 }
 
 fn reorder_flex(cx: &mut Cx, id: Id, frame: &Option<std::sync::Arc<lvs_sim::Frame>>, d: Pos2) {
@@ -699,6 +770,38 @@ fn reorder_flex(cx: &mut Cx, id: Id, frame: &Option<std::sync::Arc<lvs_sim::Fram
             return;
         }
     }
+}
+
+/// Non-interactive helper painted over an empty screen: explains how to add the first widget.
+fn paint_empty_hint(painter: &egui::Painter, img_rect: Rect, p: &theme::Palette) {
+    if img_rect.width() < 96.0 || img_rect.height() < 64.0 {
+        return;
+    }
+    let wrap = (img_rect.width() - 48.0).clamp(80.0, 320.0);
+    let text = painter.layout(
+        "Drag a widget from the left onto the screen, or click one to add it".to_string(),
+        FontId::proportional(theme::FS_BODY_SMALL),
+        p.text_dim,
+        wrap,
+    );
+    let icon = painter.layout_no_wrap(
+        icons::MOUSE_POINTER.to_string(),
+        FontId::new(20.0, egui::FontFamily::Name(theme::ICON_FAMILY.into())),
+        p.text_faint,
+    );
+    let content_w = text.size().x.max(icon.size().x);
+    let size = Vec2::new(content_w + 32.0, icon.size().y + 8.0 + text.size().y + 24.0);
+    if size.x > img_rect.width() - 8.0 || size.y > img_rect.height() - 8.0 {
+        return;
+    }
+    let card = Rect::from_center_size(img_rect.center(), size);
+    let shadow = egui::epaint::Shadow { offset: [0, 3], blur: 14, spread: 0, color: Color32::from_black_alpha(60) };
+    painter.add(shadow.as_shape(card, theme::R_MD));
+    painter.rect(card, theme::R_MD, p.bg_overlay, Stroke::new(1.0, p.border_strong), egui::StrokeKind::Inside);
+    let icon_pos = egui::pos2(card.center().x - icon.size().x / 2.0, card.top() + 12.0);
+    let text_pos = egui::pos2(card.center().x - text.size().x / 2.0, icon_pos.y + icon.size().y + 6.0);
+    painter.galley(icon_pos, icon, p.text_faint);
+    painter.galley(text_pos, text, p.text_dim);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -743,7 +846,30 @@ fn start_inline_edit(cx: &mut Cx, id: Id) {
     }
 }
 
+/// Inline edits are single-line for props that are not `PropKind::Multiline` (checkbox, tab,
+/// list item, …), for labels that only scroll/clip on one line, and for a button's caption label.
+fn inline_multiline(project: &Project, w: &Widget, prop: &str) -> bool {
+    let Some(pd) = registry::widget_def(&w.kind).and_then(|d| d.prop(prop)) else { return false };
+    if !matches!(pd.kind, PropKind::Multiline) {
+        return false;
+    }
+    match w.kind.as_str() {
+        "label" => {
+            let in_button = project.parent_of(w.id).and_then(|p| project.find(p)).map(|p| p.kind == "button").unwrap_or(false);
+            if in_button {
+                false
+            } else {
+                w.props.get("long_mode").and_then(|v| v.as_str()).unwrap_or("wrap") == "wrap"
+            }
+        }
+        "textarea" => !w.props.get("one_line").and_then(|v| v.as_bool()).unwrap_or(false),
+        _ => true,
+    }
+}
+
 fn inline_editor(ui: &mut Ui, cx: &mut Cx, frame: &Option<std::sync::Arc<lvs_sim::Frame>>, origin: Pos2, zoom: f32) {
+    let Some((edit_id, edit_prop)) = cx.ui.inline_edit.as_ref().map(|e| (e.id, e.prop.clone())) else { return };
+    let multiline = cx.s.project.find(edit_id).map(|w| inline_multiline(&cx.s.project, w, &edit_prop)).unwrap_or(true);
     let Some(ed) = cx.ui.inline_edit.as_mut() else { return };
     let Some(r) = frame.as_ref().and_then(|f| f.rect_of(ed.id)) else {
         cx.ui.inline_edit = None;
@@ -756,19 +882,27 @@ fn inline_editor(ui: &mut Ui, cx: &mut Cx, frame: &Option<std::sync::Arc<lvs_sim
     let id = egui::Id::new("inline-edit");
     egui::Area::new(id).order(egui::Order::Foreground).fixed_pos(pos).show(ui.ctx(), |ui| {
         egui::Frame::popup(ui.style()).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
-            let te = egui::TextEdit::multiline(&mut ed.text).desired_width((sr.width() + 40.0).max(160.0)).desired_rows(1);
+            let width = (sr.width() + 40.0).max(160.0);
+            let te = if multiline {
+                egui::TextEdit::multiline(&mut ed.text).desired_width(width).desired_rows(1)
+            } else {
+                egui::TextEdit::singleline(&mut ed.text).desired_width(width)
+            };
             let resp = ui.add(te);
             if ed.first {
                 resp.request_focus();
                 ed.first = false;
             }
-            if resp.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
+            let enter = !multiline && (resp.lost_focus() || resp.has_focus()) && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (resp.lost_focus() || enter) && !esc {
                 commit = true;
             }
-            if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            if esc {
                 cancel = true;
             }
-            ui.label(theme::faint(ui, "Enter = newline · click away to apply · Esc cancels").size(10.5));
+            let hint = if multiline { "Enter = newline · click away to apply · Esc cancels" } else { "Enter = apply · Esc = cancel" };
+            ui.label(theme::caption(ui, hint));
         });
     });
     if cancel {

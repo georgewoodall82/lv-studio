@@ -1,6 +1,6 @@
 //! Generated code viewer with a small C syntax highlighter.
 
-use eframe::egui::{self, text::LayoutJob, Color32, FontId, Sense, Stroke, TextFormat, Ui, Vec2};
+use eframe::egui::{self, text::LayoutJob, Color32, FontId, RichText, Sense, Stroke, TextFormat, Ui, Vec2};
 
 use lvs_core::codegen;
 
@@ -163,6 +163,53 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let sel = cx.ui.code_file;
     let text = files.get(sel).map(|f| f.as_str()).unwrap_or_default();
 
+    // persistent result of the last successful export (the toast fades, this stays)
+    if let Some(exp) = cx.ui.last_export.clone() {
+        let mut dismiss = false;
+        let ok_border = theme::Palette::tint(p.ok, 0.55);
+        egui::Frame::new()
+            .fill(p.ok_soft)
+            .stroke(Stroke::new(1.0, ok_border))
+            .corner_radius(theme::R_MD)
+            .inner_margin(egui::Margin::symmetric(theme::S5 as i8, theme::S3 as i8))
+            .show(ui, |ui| {
+                ui.set_min_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = theme::S3;
+                    ui.label(theme::icon_text(icons::CIRCLE_CHECK_BIG, 14.0).color(p.ok));
+                    let msg = match &exp.dir {
+                        Some(dir) => format!("Exported {} file{} → {}", exp.files, if exp.files == 1 { "" } else { "s" }, dir.display()),
+                        None => format!("Downloaded {} file{} as a zip archive", exp.files, if exp.files == 1 { "" } else { "s" }),
+                    };
+                    ui.add(egui::Label::new(theme::body_small(msg).color(p.text)).wrap());
+                    if !exp.warnings.is_empty() {
+                        ui.label(RichText::new(format!("{} warning{} — see Problems", exp.warnings.len(), if exp.warnings.len() == 1 { "" } else { "s" })).color(p.warn).size(theme::FS_CAPTION));
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.spacing_mut().item_spacing.x = theme::S2;
+                        if theme::tiny_icon(ui, icons::X, "Dismiss", p.text_dim).clicked() {
+                            dismiss = true;
+                        }
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if exp.dir.is_some() && theme::button(ui, "Open folder", Some(icons::FOLDER_OPEN), theme::Kind::Secondary).clicked() {
+                            if let Some(dir) = &exp.dir {
+                                crate::app::open_folder(dir);
+                            }
+                        }
+                        if theme::button(ui, "View code", Some(icons::CODE_XML), theme::Kind::Secondary).on_hover_text("Switch to the generated code tab").clicked() {
+                            cx.ui.center_tab = CenterTab::Code;
+                        }
+                    });
+                });
+            });
+        if dismiss {
+            cx.ui.last_export = None;
+        }
+        ui.add_space(theme::S2);
+    }
+
     ui.horizontal(|ui| {
         ui.add_space(8.0);
         ui.label(theme::semibold("Generated code").size(12.5));
@@ -172,7 +219,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
             "esphome" => "ESPHome · YAML",
             _ => "LVGL 9 · C",
         };
-        ui.label(theme::faint(ui, heading).size(11.0));
+        ui.label(theme::caption(ui, heading));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.add_space(8.0);
             if theme::text_button(ui, "Export…", true).clicked() {
@@ -198,16 +245,19 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         for (i, (name, size, user)) in names.iter().enumerate() {
             let (r, resp) = ui.allocate_exact_size(Vec2::new(list_w, 24.0), Sense::click());
             if i == sel {
-                ui.painter().rect_filled(r, 0.0, p.accent.gamma_multiply(0.2));
+                ui.painter().rect_filled(r, 0.0, p.bg_selected);
             } else if resp.hovered() {
-                ui.painter().rect_filled(r, 0.0, p.hover.gamma_multiply(0.6));
+                ui.painter().rect_filled(r, 0.0, theme::Palette::tint(p.bg_hover, 0.6));
             }
             let glyph = if name.ends_with(".h") { icons::FILE_CODE } else if name.ends_with(".c") { icons::CODE_XML } else { icons::FILE_CODE };
             ui.painter().text(egui::pos2(r.left() + 10.0, r.center().y), egui::Align2::LEFT_CENTER, glyph, FontId::new(12.0, egui::FontFamily::Name(theme::ICON_FAMILY.into())), if i == sel { p.accent } else { p.text_faint });
             let clip = ui.painter().with_clip_rect(egui::Rect::from_min_max(r.min, egui::pos2(r.right() - 40.0, r.bottom())));
             clip.text(egui::pos2(r.left() + 28.0, r.center().y), egui::Align2::LEFT_CENTER, name, FontId::proportional(12.0), if i == sel { p.text } else { p.text_dim });
             let sz = if *size > 1024 { format!("{:.0}K", *size as f32 / 1024.0) } else { format!("{size}B") };
-            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, if *user { "yours".to_string() } else { sz }, FontId::proportional(10.0), p.text_faint);
+            ui.painter().text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, if *user { "yours".to_string() } else { sz }, FontId::proportional(theme::FS_CAPTION), if *user { p.text_dim } else { p.text_faint });
+            if *user {
+                let _ = resp.clone().on_hover_text("yours — never overwritten");
+            }
             if resp.clicked() {
                 cx.ui.code_file = i;
                 cx.ui.code_job = None;
@@ -218,7 +268,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
             for w in &warnings {
                 ui.horizontal_wrapped(|ui| {
                     ui.add_space(8.0);
-                    ui.label(egui::RichText::new(format!("{}  {}", icons::TRIANGLE_ALERT, w)).color(p.warn).size(11.0));
+                    ui.label(egui::RichText::new(format!("{}  {}", icons::TRIANGLE_ALERT, w)).color(p.warn).size(theme::FS_BODY_SMALL));
                 });
             }
         }

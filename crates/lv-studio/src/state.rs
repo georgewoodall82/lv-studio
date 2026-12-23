@@ -53,6 +53,16 @@ pub struct Toast {
     pub born: f64,
 }
 
+/// The result of the last successful export, kept so the Code view / status bar can show a
+/// persistent banner after the toast has gone.
+#[derive(Clone, Debug)]
+pub struct ExportSummary {
+    pub files: usize,
+    /// Folder written on desktop; `None` for the browser download.
+    pub dir: Option<PathBuf>,
+    pub warnings: Vec<String>,
+}
+
 #[derive(Clone, Debug)]
 pub enum Dialog {
     NewProject(NewProjectForm),
@@ -80,6 +90,11 @@ pub enum SettingsTab {
 pub enum Pending {
     Open(PathBuf),
     Quit,
+    /// Build and open a new project from this form once unsaved changes are resolved.
+    /// `form.confirmed` distinguishes "open the New project dialog" (after choosing New project)
+    /// from "create this project now" (after confirming the dialog).
+    NewProject(Box<NewProjectForm>),
+    OpenExample(usize),
 }
 
 #[derive(Clone, Debug)]
@@ -94,11 +109,15 @@ pub struct NewProjectForm {
     pub dark: bool,
     /// Hardware description for the starter project (custom displays only).
     pub hw: Option<lvs_core::hw::Hw>,
+    /// True once the unsaved-changes question has been answered for this form.
+    pub confirmed: bool,
+    /// Board search text, kept in the form so it survives across frames.
+    pub board_search: String,
 }
 
 impl NewProjectForm {
     pub fn for_board(name: &str, b: &'static lvs_core::boards::Board) -> NewProjectForm {
-        NewProjectForm { name: name.into(), vendor: b.vendor, board: b.id, choices: lvs_core::boards::Choices::for_board(b), template: 0, dark: false, hw: None }
+        NewProjectForm { name: name.into(), vendor: b.vendor, board: b.id, choices: lvs_core::boards::Choices::for_board(b), template: 0, dark: false, hw: None, confirmed: false, board_search: String::new() }
     }
 }
 
@@ -160,8 +179,13 @@ pub struct UiState {
     pub rename: Option<(Id, String)>,
     pub tree_filter: String,
     pub palette_filter: String,
+    /// Session-only search boxes for the Styles and Components library tabs.
+    pub styles_filter: String,
+    pub components_filter: String,
     pub clipboard: Option<String>,
     pub cmd_open: bool,
+    /// Request keyboard focus for the command palette once, on the first frame it opens.
+    pub cmd_focus: bool,
     pub cmd_query: String,
     pub cmd_index: usize,
     pub toasts: Vec<Toast>,
@@ -172,6 +196,10 @@ pub struct UiState {
     pub code_cache: Option<(u64, Vec<GeneratedFile>, Vec<String>)>,
     pub code_file: usize,
     pub code_job: Option<(usize, u64, egui::text::LayoutJob)>,
+    /// Last successful export (persistent feedback banner in the Code view and status bar).
+    pub last_export: Option<ExportSummary>,
+    /// Warnings from the last export, kept visible in the Problems panel/pill after the toast fades.
+    pub export_warnings: Vec<String>,
     pub problems: (u64, Vec<Issue>),
     pub thumbs: HashMap<String, egui::TextureHandle>,
     pub inline_edit: Option<InlineEdit>,
@@ -220,8 +248,11 @@ impl Default for UiState {
             rename: None,
             tree_filter: String::new(),
             palette_filter: String::new(),
+            styles_filter: String::new(),
+            components_filter: String::new(),
             clipboard: None,
             cmd_open: false,
+            cmd_focus: false,
             cmd_query: String::new(),
             cmd_index: 0,
             toasts: vec![],
@@ -231,6 +262,8 @@ impl Default for UiState {
             code_cache: None,
             code_file: 0,
             code_job: None,
+            last_export: None,
+            export_warnings: vec![],
             problems: (0, vec![]),
             thumbs: HashMap::new(),
             inline_edit: None,

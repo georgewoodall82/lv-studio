@@ -33,7 +33,7 @@ impl Default for Settings {
         Settings {
             dark_ui: None,
             recent: vec![],
-            mcp_enabled: true,
+            mcp_enabled: false,
             mcp_port: 7421,
             snap: 1,
             show_grid: false,

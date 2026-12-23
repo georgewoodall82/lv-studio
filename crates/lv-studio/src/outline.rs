@@ -1,6 +1,6 @@
 //! The hierarchy ("layers") panel.
 
-use eframe::egui::{self, Align2, Color32, FontFamily, FontId, Rect, Sense, Stroke, Ui, Vec2};
+use eframe::egui::{self, Align2, FontFamily, FontId, Rect, Sense, Stroke, Ui, Vec2};
 
 use lvs_core::model::{Id, Widget};
 use lvs_core::{ops, registry};
@@ -103,24 +103,24 @@ fn tree_row(ui: &mut Ui, cx: &mut Cx, w: &Widget, depth: usize, filter: &str, ro
     let is_current_screen = is_screen && cx.s.current_screen == Some(w.id);
     let has_children = !w.children.is_empty() && w.component.is_none();
     let collapsed = cx.ui.collapsed.contains(&w.id) && filter.is_empty();
-    let row_h = if is_screen { 26.0 } else { 23.0 };
+    let row_h = 24.0;
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), row_h), Sense::click_and_drag());
 
     // painting
     let hovered = resp.hovered() || cx.ui.hover == Some(w.id);
-    if selected {
-        ui.painter().rect_filled(rect, 0.0, p.accent.gamma_multiply(0.20));
-        ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(2.0, rect.height())), 0.0, p.accent);
+    if selected || is_current_screen {
+        ui.painter().rect_filled(rect, 0.0, p.bg_selected);
+        ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(2.0, row_h)), 0.0, p.accent);
     } else if hovered {
-        ui.painter().rect_filled(rect, 0.0, p.hover.gamma_multiply(0.7));
+        ui.painter().rect_filled(rect, 0.0, theme::Palette::tint(p.bg_hover, 0.7));
     } else if is_screen {
-        ui.painter().rect_filled(rect, 0.0, p.bg_raised.gamma_multiply(0.6));
+        ui.painter().rect_filled(rect, 0.0, theme::Palette::tint(p.bg_raised, 0.6));
     }
     let indent = 8.0 + depth as f32 * 14.0;
     // indent guides
     for d in 1..=depth {
         let x = rect.left() + 8.0 + (d as f32 - 1.0) * 14.0 + 6.0;
-        ui.painter().line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], Stroke::new(1.0, p.border.gamma_multiply(0.8)));
+        ui.painter().line_segment([egui::pos2(x, rect.top()), egui::pos2(x, rect.bottom())], Stroke::new(1.0, theme::Palette::tint(p.border, 0.8)));
     }
     // arrow
     let arrow_rect = Rect::from_min_size(egui::pos2(rect.left() + indent - 2.0, rect.top()), Vec2::new(14.0, rect.height()));
@@ -135,7 +135,7 @@ fn tree_row(ui: &mut Ui, cx: &mut Cx, w: &Widget, depth: usize, filter: &str, ro
     let name_x = icon_x + 20.0;
     let renaming = cx.ui.rename.as_ref().map(|(id, _)| *id == w.id).unwrap_or(false);
     if renaming {
-        let r = Rect::from_min_size(egui::pos2(name_x - 2.0, rect.top() + 1.0), Vec2::new(rect.right() - name_x - 40.0, rect.height() - 2.0));
+        let r = Rect::from_min_size(egui::pos2(name_x - 2.0, rect.top() + 1.0), Vec2::new((rect.right() - 54.0 - name_x).max(24.0), rect.height() - 2.0));
         let mut commit = false;
         let mut cancel = false;
         if let Some((_, text)) = cx.ui.rename.as_mut() {
@@ -163,41 +163,49 @@ fn tree_row(ui: &mut Ui, cx: &mut Cx, w: &Widget, depth: usize, filter: &str, ro
             cx.ui.rename = None;
         }
     } else {
-        let color = if w.editor_hidden { p.text_faint } else if selected { p.text } else if is_screen { p.text } else { p.text_dim };
-        let font = if is_screen { FontId::new(12.5, FontFamily::Name(theme::SEMIBOLD.into())) } else { FontId::new(12.5, FontFamily::Proportional) };
+        let color = if w.editor_hidden { p.text_faint } else if selected || is_current_screen { p.text } else if is_screen { p.text } else { p.text_dim };
+        let font = if is_screen { FontId::new(theme::FS_BODY_SMALL, FontFamily::Name(theme::SEMIBOLD.into())) } else { FontId::new(theme::FS_BODY_SMALL, FontFamily::Proportional) };
         let text = if w.component.is_some() { format!("{}  ·  {}", w.name, w.component.as_deref().unwrap_or("")) } else { w.name.clone() };
         // one row, cut with an ellipsis instead of mid-letter when the name does not fit
-        let max_w = (rect.right() - 54.0 - name_x - if is_current_screen { 12.0 } else { 0.0 }).max(8.0);
+        let max_w = (rect.right() - 52.0 - name_x).max(8.0);
         let mut job = egui::text::LayoutJob::simple(text, font, color, max_w);
         job.wrap.max_rows = 1;
         job.wrap.break_anywhere = true;
         let galley = ui.painter().layout_job(job);
         ui.painter().galley(egui::pos2(name_x, rect.center().y - galley.size().y / 2.0), galley, color);
-        if is_current_screen {
-            ui.painter().circle_filled(egui::pos2(rect.right() - 62.0, rect.center().y), 2.5, p.accent);
-        }
     }
-    // right-hand toggles
-    let tog = |x_off: f32| -> Rect { Rect::from_center_size(egui::pos2(rect.right() - x_off, rect.center().y), Vec2::splat(18.0)) };
+    // right-hand toggles: fixed-width cluster, visible on hover/selection (and when active)
+    let tog = |x_off: f32| -> Rect { Rect::from_center_size(egui::pos2(rect.right() - x_off, rect.center().y), Vec2::splat(20.0)) };
     let eye_rect = tog(14.0);
-    let lock_rect = tog(34.0);
-    if !is_screen && (hovered || w.editor_hidden || w.locked) {
+    let lock_rect = tog(36.0);
+    if !is_screen && (hovered || selected || is_current_screen || w.editor_hidden || w.locked) {
         let eye = ui.interact(eye_rect, resp.id.with("eye"), Sense::click());
-        ui.painter().text(eye_rect.center(), Align2::CENTER_CENTER, if w.editor_hidden { icons::EYE_OFF } else { icons::EYE }, FontId::new(12.0, FontFamily::Name(theme::ICON_FAMILY.into())), if w.editor_hidden { p.warn } else if eye.hovered() { p.text } else { p.text_faint });
+        let lock = ui.interact(lock_rect, resp.id.with("lock"), Sense::click());
+        if eye.hovered() || lock.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if eye.hovered() {
+            ui.painter().rect_filled(eye_rect, theme::R_SM, theme::Palette::tint(p.bg_hover, 0.8));
+        }
+        if lock.hovered() {
+            ui.painter().rect_filled(lock_rect, theme::R_SM, theme::Palette::tint(p.bg_hover, 0.8));
+        }
+        let eye_color = if w.editor_hidden { p.warn } else if eye.hovered() { p.text } else { p.text_dim };
+        ui.painter().text(eye_rect.center(), Align2::CENTER_CENTER, if w.editor_hidden { icons::EYE_OFF } else { icons::EYE }, FontId::new(13.0, FontFamily::Name(theme::ICON_FAMILY.into())), eye_color);
         if eye.clicked() {
             if let Some(m) = cx.s.project.find_mut(w.id) {
                 m.editor_hidden = !m.editor_hidden;
             }
         }
-        eye.on_hover_text("Hide in editor (still exported)");
-        let lock = ui.interact(lock_rect, resp.id.with("lock"), Sense::click());
-        ui.painter().text(lock_rect.center(), Align2::CENTER_CENTER, icons::LOCK, FontId::new(12.0, FontFamily::Name(theme::ICON_FAMILY.into())), if w.locked { p.accent } else if lock.hovered() { p.text } else { p.text_faint.gamma_multiply(if w.locked { 1.0 } else { 0.6 }) });
+        let _ = eye.on_hover_text("Hide in editor (still exported)");
+        let lock_color = if w.locked { p.accent } else if lock.hovered() { p.text } else { theme::Palette::tint(p.text_dim, 0.75) };
+        ui.painter().text(lock_rect.center(), Align2::CENTER_CENTER, icons::LOCK, FontId::new(13.0, FontFamily::Name(theme::ICON_FAMILY.into())), lock_color);
         if lock.clicked() {
             if let Some(m) = cx.s.project.find_mut(w.id) {
                 m.locked = !m.locked;
             }
         }
-        lock.on_hover_text("Lock position");
+        let _ = lock.on_hover_text("Lock position");
     }
 
     // interaction
@@ -281,6 +289,20 @@ fn tree_row(ui: &mut Ui, cx: &mut Cx, w: &Widget, depth: usize, filter: &str, ro
         }
     }
 
+    // palette widgets dropped on a row are added as its child (containers and screens only)
+    if w.component.is_none() {
+        if let Some(payload) = resp.dnd_hover_payload::<PaletteDrag>() {
+            if registry::can_contain(&w.kind, &payload.0) {
+                ui.painter().rect_stroke(rect.shrink(1.0), 2.0, Stroke::new(1.5, p.accent), egui::StrokeKind::Inside);
+            }
+        }
+        if let Some(payload) = resp.dnd_release_payload::<PaletteDrag>() {
+            if registry::can_contain(&w.kind, &payload.0) {
+                cx.acts.push(Action::AddFromPalette { kind: payload.0.clone(), parent: Some(w.id), at: None });
+            }
+        }
+    }
+
     if has_children && !collapsed {
         for ch in &w.children {
             tree_row(ui, cx, ch, depth + 1, filter, rows);
@@ -322,71 +344,74 @@ pub fn context_menu(ui: &mut Ui, cx: &mut Cx, id: Id) {
         return;
     };
     let is_screen = w.kind == "screen";
-    if ui.button(format!("{}  Rename            F2", icons::PENCIL)).clicked() {
+    let cmd = egui::Modifiers::COMMAND;
+    let none = egui::Modifiers::NONE;
+    if theme::menu_item(ui, Some(icons::PENCIL), "Rename", Some((none, "F2")), true).clicked() {
         cx.ui.rename = Some((id, w.name.clone()));
         ui.close();
     }
     if !is_screen {
-        if ui.button(format!("{}  Duplicate     Ctrl+D", icons::COPY)).clicked() {
+        if theme::menu_item(ui, Some(icons::COPY), "Duplicate", Some((cmd, "D")), true).clicked() {
             edit::duplicate_selection(cx);
             ui.close();
         }
-        if ui.button(format!("{}  Copy            Ctrl+C", icons::CLIPBOARD_COPY)).clicked() {
+        if theme::menu_item(ui, Some(icons::CLIPBOARD_COPY), "Copy", Some((cmd, "C")), true).clicked() {
             edit::copy_selection(cx);
             ui.close();
         }
     }
-    if ui.add_enabled(cx.ui.clipboard.is_some(), egui::Button::new(format!("{}  Paste           Ctrl+V", icons::CLIPBOARD_PASTE))).clicked() {
+    if theme::menu_item(ui, Some(icons::CLIPBOARD_PASTE), "Paste", Some((cmd, "V")), cx.ui.clipboard.is_some()).clicked() {
         edit::paste(cx);
         ui.close();
     }
     if is_screen {
-        if ui.button(format!("{}  Duplicate screen", icons::COPY)).clicked() {
+        if theme::menu_item(ui, Some(icons::COPY), "Duplicate screen", None, true).clicked() {
             let _ = ops::duplicate_widget(&mut cx.s.project, id);
             ui.close();
         }
     }
     ui.separator();
     if !is_screen {
-        if ui.button(format!("{}  Bring to front", icons::BRING_TO_FRONT)).clicked() {
+        if theme::menu_item(ui, Some(icons::BRING_TO_FRONT), "Bring to front", None, true).clicked() {
             edit::bring_front(cx, true);
             ui.close();
         }
-        if ui.button(format!("{}  Send to back", icons::SEND_TO_BACK)).clicked() {
+        if theme::menu_item(ui, Some(icons::SEND_TO_BACK), "Send to back", None, true).clicked() {
             edit::bring_front(cx, false);
             ui.close();
         }
-        if ui.button(format!("{}  Wrap in container", icons::SQUARE_DASHED)).clicked() {
+        if theme::menu_item(ui, Some(icons::SQUARE_DASHED), "Wrap in container", None, true).clicked() {
             edit::wrap_in_container(cx, id);
             ui.close();
         }
         if w.component.is_some() {
-            if ui.button(format!("{}  Detach component", icons::UNLINK)).clicked() {
+            if theme::menu_item(ui, Some(icons::UNLINK), "Detach component", None, true).clicked() {
                 cx.s.label_next_edit("Detach component");
                 if let Err(e) = ops::detach_component(&mut cx.s.project, id) {
                     cx.toast_err(e);
                 }
                 ui.close();
             }
-        } else if ui.button(format!("{}  Make component…", icons::COMPONENT)).clicked() {
+        } else if theme::menu_item(ui, Some(icons::COMPONENT), "Make component…", None, true).clicked() {
             cx.acts.push(Action::MakeComponent(id));
             ui.close();
         }
         ui.separator();
         let lock_label = if w.locked { "Unlock" } else { "Lock position" };
-        if ui.button(format!("{}  {}", icons::LOCK, lock_label)).clicked() {
+        if theme::menu_item(ui, Some(icons::LOCK), lock_label, None, true).clicked() {
             if let Some(m) = cx.s.project.find_mut(id) {
                 m.locked = !m.locked;
             }
             ui.close();
         }
-        if ui.button(format!("{}  Delete          Del", icons::TRASH_2)).clicked() {
+        if theme::menu_item(ui, Some(icons::TRASH_2), "Delete", Some((none, "Del")), true).clicked() {
             edit::delete_selection(cx);
             ui.close();
         }
-    } else if cx.s.project.screens.len() > 1 && ui.button(format!("{}  Delete screen", icons::TRASH_2)).clicked() {
+    } else if cx.s.project.screens.len() > 1
+        && theme::menu_item(ui, Some(icons::TRASH_2), "Delete screen", None, true).clicked()
+    {
         edit::delete_selection(cx);
         ui.close();
     }
-    let _ = Color32::WHITE;
 }
