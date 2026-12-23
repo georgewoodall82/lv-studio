@@ -1067,6 +1067,5 @@ fn welcome_learn(ui: &mut Ui, width: f32, flags: &mut WelcomeFlags) {
         {
             flags.continue_example = true;
         }
-        ui.add(egui::Label::new(theme::caption(ui, "Esc does the same.")).wrap());
     });
 }

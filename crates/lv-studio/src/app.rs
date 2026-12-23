@@ -1680,7 +1680,6 @@ fn toolbar(ui: &mut Ui, cx: &mut Cx) {
         ui.spacing_mut().item_spacing.x = 0.0;
         // ---- document zone -----------------------------------------------------------------
         ui.allocate_ui_with_layout(Vec2::new(left_w, 40.0), Layout::left_to_right(Align::Center), |ui| {
-            ui.add_space(theme::S4);
             ui.spacing_mut().item_spacing.x = theme::S2;
             project_menu_button(ui, cx);
             if cx.s.dirty {
@@ -1707,8 +1706,8 @@ fn toolbar(ui: &mut Ui, cx: &mut Cx) {
         });
         // ---- build actions zone ------------------------------------------------------------
         ui.allocate_ui_with_layout(Vec2::new(right_w, 40.0), Layout::right_to_left(Align::Center), |ui| {
+            ui.set_width(right_w);
             ui.spacing_mut().item_spacing.x = theme::S3;
-            ui.add_space(theme::S4);
             let export_tip = format!(
                 "Generate the code: C, MicroPython, CircuitPython or ESPHome ({})",
                 theme::shortcut_label(ui.ctx(), Modifiers::COMMAND, "E")

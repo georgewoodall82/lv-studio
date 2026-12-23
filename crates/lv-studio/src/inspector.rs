@@ -912,7 +912,7 @@ fn style_selector_chips(
         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
         let default_sel = part.clone();
         let n = counts.get(&default_sel).copied().unwrap_or(0);
-        if theme::chip_mark(ui, "default", states.is_empty(), n).clicked() {
+        if theme::chip_mark(ui, "Default", states.is_empty(), n).clicked() {
             states.clear();
         }
         if let Some(def) = registry::enum_def("state") {
@@ -985,6 +985,52 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     }
     let p = pal(ui);
     let counts = selector_counts(&w.styles);
+    let inherited_main = inherited_blocks(cx, &w, "main");
+
+    // ---- state & part selector (always visible at the top) -----------------------------------
+    let selector_before = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
+    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 2, bottom: 4 }).show(ui, |ui| {
+        ui.add(egui::Label::new(theme::heading("State & part")).wrap());
+        style_selector_chips(
+            ui,
+            &parts,
+            &mut cx.ui.style_part,
+            &mut cx.ui.style_states,
+            &counts,
+            "State",
+        );
+        fields::hint_text(ui, "Pick a part or state to style it separately. Combine states to target e.g. pressed + checked; Default is the base look.");
+        if !w.styles.is_empty() {
+            let mut keys: Vec<String> = w.styles.keys().cloned().collect();
+            keys.sort_by_key(|s| (s.contains(':'), s.clone()));
+            let blocks: Vec<(String, usize)> = keys.iter().map(|k| (k.clone(), w.styles[k].len())).collect();
+            ui.add_space(4.0);
+            ui.label(theme::caption(ui, "Style blocks on this widget"));
+            let (select, remove) = style_block_rows(ui, &blocks, &selector_before, "");
+            if let Some(sel) = select {
+                let (part, states) = ops::parse_selector(&sel);
+                cx.ui.style_part = part;
+                cx.ui.style_states = states;
+            }
+            if let Some(sel) = remove {
+                w.styles.remove(&sel);
+            }
+        }
+    });
+    let selector = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
+
+    // ---- essentials card ---------------------------------------------------------------------
+    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 4 }).show(ui, |ui| {
+        essentials_card(ui, id, "appearance", &mut w, &inherited_main);
+    });
+
+    // Flush the local edits before shared-style actions read/update the project.
+    if w != orig {
+        if let Some(m) = cx.s.project.find_mut(id) {
+            *m = w.clone();
+        }
+    }
+
     // Shared styles referenced by this widget whose local blocks still shadow them.
     let override_warnings: Vec<(String, Vec<String>)> = w
         .style_refs
@@ -996,14 +1042,6 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             (!local.is_empty()).then_some((r.style.clone(), local))
         })
         .collect();
-    let inherited_main = inherited_blocks(cx, &w, "main");
-
-    // ---- essentials card ---------------------------------------------------------------------
-    egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 4, bottom: 4 }).show(ui, |ui| {
-        essentials_card(ui, id, "appearance", &mut w, &inherited_main);
-    });
-
-    let selector = ops::make_selector(&cx.ui.style_part, &cx.ui.style_states);
 
     // ---- shared-style override warnings ------------------------------------------------------
     let mut use_shared: Option<Vec<String>> = None;
@@ -1021,49 +1059,6 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     }
     if let Some(sels) = use_shared {
         ops::clear_style_overrides(&mut w, &sels);
-    }
-
-    // ---- local properties --------------------------------------------------------------------
-    let mut props = w.styles.get(&selector).cloned().unwrap_or_default();
-    let before = props.clone();
-    ui.horizontal(|ui| {
-        ui.add_space(theme::S4);
-        let title = if selector == "main" {
-            "Style properties".to_string()
-        } else {
-            format!("Style properties · {}", friendly_selector(&selector))
-        };
-        ui.label(theme::heading(title));
-        if !props.is_empty() {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Reset").on_hover_text("Remove all local properties for this part/state").clicked() {
-                    props.clear();
-                }
-                ui.add_space(8.0);
-            });
-        }
-    });
-    if props.is_empty() {
-        let hint = if selector == "main" {
-            "No local overrides yet — use Essentials above or click a property below to add it.".to_string()
-        } else {
-            format!("No local overrides for {} yet — click a property below to add it.", friendly_selector(&selector))
-        };
-        fields::hint_text(ui, hint);
-    }
-    // shared styles applied to this very selector: their values are what the local ones override
-    let inherited = inherited_blocks(cx, &w, &selector);
-    style_props_editor(ui, (id, selector.clone()), &mut props, refs, &w.kind, Some(&cx.ui.style_part.clone()), &inherited);
-    if props != before {
-        if props.is_empty() {
-            w.styles.remove(&selector);
-        } else {
-            w.styles.insert(selector.clone(), props);
-        }
-    }
-
-    // Flush the local edits before shared-style actions read/update the project.
-    if w != orig {
         if let Some(m) = cx.s.project.find_mut(id) {
             *m = w.clone();
         }
@@ -1143,6 +1138,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                 if let Some(latest) = cx.s.project.find(id) {
                     w = latest.clone();
                 }
+                baseline = w.clone();
                 if removed.is_empty() {
                     cx.toast(format!("Applied {style}"));
                 } else {
@@ -1158,42 +1154,43 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         }
     }
 
-    // ---- advanced: parts & states ------------------------------------------------------------
-    let advanced_default = w.styles.keys().any(|k| k != "main")
-        || w.style_refs.iter().any(|r| r.selector != "main")
-        || cx.ui.style_part != "main"
-        || !cx.ui.style_states.is_empty();
-    let advanced_open = theme::section_header(ui, &format!("sec-style-advanced-{id}"), "Advanced: parts & states", advanced_default, |_| {});
-    if advanced_open {
-        egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 2, bottom: 2 }).show(ui, |ui| {
-            ui.add(egui::Label::new(theme::heading("State & part")).wrap());
-            style_selector_chips(
-                ui,
-                &parts,
-                &mut cx.ui.style_part,
-                &mut cx.ui.style_states,
-                &counts,
-                "State",
-            );
-            fields::hint_text(ui, "Pick a part or state to style it separately. Combine states to target e.g. pressed + checked; Default is the base look.");
-            if !w.styles.is_empty() {
-                let mut keys: Vec<String> = w.styles.keys().cloned().collect();
-                keys.sort_by_key(|s| (s.contains(':'), s.clone()));
-                let blocks: Vec<(String, usize)> = keys.iter().map(|k| (k.clone(), w.styles[k].len())).collect();
-                ui.add_space(4.0);
-                ui.label(theme::caption(ui, "Style blocks on this widget"));
-                let (select, remove) = style_block_rows(ui, &blocks, &selector, "");
-                if let Some(sel) = select {
-                    let (part, states) = ops::parse_selector(&sel);
-                    cx.ui.style_part = part;
-                    cx.ui.style_states = states;
+    // ---- local properties --------------------------------------------------------------------
+    let mut props = w.styles.get(&selector).cloned().unwrap_or_default();
+    let before = props.clone();
+    ui.horizontal(|ui| {
+        ui.add_space(theme::S4);
+        let title = if selector == "main" {
+            "Style properties".to_string()
+        } else {
+            format!("Style properties · {}", friendly_selector(&selector))
+        };
+        ui.label(theme::heading(title));
+        if !props.is_empty() {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if ui.small_button("Reset").on_hover_text("Remove all local properties for this part/state").clicked() {
+                    props.clear();
                 }
-                if let Some(sel) = remove {
-                    w.styles.remove(&sel);
-                }
-            }
-        });
-        ui.add_space(4.0);
+                ui.add_space(8.0);
+            });
+        }
+    });
+    if props.is_empty() {
+        let hint = if selector == "main" {
+            "No local overrides yet — use Essentials above or click a property below to add it.".to_string()
+        } else {
+            format!("No local overrides for {} yet — click a property below to add it.", friendly_selector(&selector))
+        };
+        fields::hint_text(ui, hint);
+    }
+    // shared styles applied to this very selector: their values are what the local ones override
+    let inherited = inherited_blocks(cx, &w, &selector);
+    style_props_editor(ui, (id, selector.clone()), &mut props, refs, &w.kind, Some(&cx.ui.style_part.clone()), &inherited);
+    if props != before {
+        if props.is_empty() {
+            w.styles.remove(&selector);
+        } else {
+            w.styles.insert(selector.clone(), props);
+        }
     }
 
     if w != baseline {

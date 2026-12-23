@@ -260,13 +260,22 @@ pub fn color_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, hex: &mut String
     }
 
     let w = fill_width(ui);
+    let focused = ui.ctx().memory(|m| m.has_focus(row_id));
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::hover());
-    ui.painter().rect(rect, 3.0, p.bg_input, Stroke::new(1.0, if resp.hovered() { p.border_strong } else { p.border }), egui::StrokeKind::Inside);
+    ui.painter().rect(rect, 3.0, p.bg_input, Stroke::new(1.0, if focused { p.focus } else if resp.hovered() { p.border_strong } else { p.border }), egui::StrokeKind::Inside);
     let sw = egui::Rect::from_min_size(rect.min + Vec2::new(3.0, 3.0), Vec2::new(24.0, 16.0));
     let sw_resp = ui.interact(sw, sid(&id).with("swatch"), Sense::click());
     ui.painter().rect(sw, 2.0, col, Stroke::new(1.0, Color32::from_black_alpha(80)), egui::StrokeKind::Inside);
-    let hex_rect = egui::Rect::from_min_size(rect.min + Vec2::new(32.0, 1.0), Vec2::new((rect.width() - 34.0).clamp(20.0, 110.0), 20.0));
-    let r = ui.put(hex_rect, TextEdit::singleline(&mut buf).id(row_id).desired_width(hex_rect.width()).font(egui::TextStyle::Monospace));
+    let hex_rect = egui::Rect::from_min_size(rect.min + Vec2::new(32.0, 1.0), Vec2::new((rect.width() - 34.0).max(20.0), 20.0));
+    let r = ui.put(
+        hex_rect,
+        TextEdit::singleline(&mut buf)
+            .id(row_id)
+            .desired_width(hex_rect.width())
+            .font(egui::TextStyle::Monospace)
+            .frame(egui::Frame::NONE)
+            .margin(egui::Margin::symmetric(4, 2)),
+    );
     hex_edit_response(ui, &r, &mut buf, &mut *hex, &mut changed);
     rgb = parse_color(hex).unwrap_or(0);
     col = Color32::from_rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8);

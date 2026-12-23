@@ -525,89 +525,126 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
         }
         if open {
             let esphome = cx.s.project.export.language == "esphome";
-            if esphome {
-                thermostat_preset(ui, cx);
-            }
-            if cx.s.project.variables.is_empty() {
-                ui.add_space(6.0);
-                crate::fields::hint_text(ui, "Variables hold state (LVGL subjects) that widgets can bind to.");
-            }
             let mut remove: Option<usize> = None;
             let mut rename: Option<(Id, String)> = None;
-            let ids: HashSet<Id> = cx.s.project.variables.iter().map(|v| v.id).collect();
-            cx.ui.variable_name_edits.retain(|id, _| ids.contains(id));
-            cx.ui.variables_collapsed.retain(|id| ids.contains(id));
-            for i in 0..cx.s.project.variables.len() {
-                let id = cx.s.project.variables[i].id;
-                let collapsed = cx.ui.variables_collapsed.contains(&id);
-                let warning = if collapsed {
-                    cx.s.project.variables[i].home_assistant.as_ref().and_then(|h| h.problem(&cx.s.project.variables[i].kind)).map(str::to_string)
-                } else {
-                    None
-                };
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 2.0;
-                    let chevron = if collapsed { icons::CHEVRON_RIGHT } else { icons::CHEVRON_DOWN };
-                    let tip = if collapsed { "Expand variable" } else { "Collapse variable" };
-                    if theme::tiny_icon(ui, chevron, tip, pal(ui).text_faint).clicked() {
-                        if !cx.ui.variables_collapsed.insert(id) {
-                            cx.ui.variables_collapsed.remove(&id);
+            egui::Frame::NONE
+                .inner_margin(egui::Margin { left: theme::S4 as i8, right: theme::S4 as i8, top: 0, bottom: 0 })
+                .show(ui, |ui| {
+                    if esphome {
+                        thermostat_preset(ui, cx);
+                    }
+                    if cx.s.project.variables.is_empty() {
+                        ui.add_space(6.0);
+                        crate::fields::hint_text(ui, "Variables hold state (LVGL subjects) that widgets can bind to.");
+                    }
+                    let ids: HashSet<Id> = cx.s.project.variables.iter().map(|v| v.id).collect();
+                    cx.ui.variable_name_edits.retain(|id, _| ids.contains(id));
+                    cx.ui.variables_collapsed.retain(|id| ids.contains(id));
+                    ui.spacing_mut().item_spacing.y = theme::S2;
+                    for i in 0..cx.s.project.variables.len() {
+                        let id = cx.s.project.variables[i].id;
+                        let collapsed = cx.ui.variables_collapsed.contains(&id);
+                        let warning = if collapsed {
+                            cx.s.project.variables[i]
+                                .home_assistant
+                                .as_ref()
+                                .and_then(|h| h.problem(&cx.s.project.variables[i].kind))
+                                .map(str::to_string)
+                        } else {
+                            None
+                        };
+                        ui.add_space(theme::S2);
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = theme::S2;
+                            ui.spacing_mut().interact_size.y = theme::H_MD;
+                            let avail = (ui.available_width() - 2.0).max(120.0);
+                            let chev_w = if esphome { theme::TINY_ICON_HIT } else { 0.0 };
+                            let warn_w = if warning.is_some() { 16.0 } else { 0.0 };
+                            let kind_w = (avail * 0.32).clamp(60.0, 80.0);
+                            let value_w = (avail * 0.22).clamp(48.0, 72.0);
+                            let gaps = theme::S2 * if esphome { 4.0 } else { 3.0 };
+                            let name_w = (avail - chev_w - warn_w - kind_w - value_w - theme::TINY_ICON_HIT - gaps).max(32.0);
+                            if esphome {
+                                let chevron = if collapsed { icons::CHEVRON_RIGHT } else { icons::CHEVRON_DOWN };
+                                let tip = if collapsed { "Expand variable" } else { "Collapse variable" };
+                                let r = theme::tiny_icon(ui, chevron, tip, pal(ui).text_faint);
+                                if r.clicked() {
+                                    if !cx.ui.variables_collapsed.insert(id) {
+                                        cx.ui.variables_collapsed.remove(&id);
+                                    }
+                                }
+                            }
+                            if let Some(problem) = &warning {
+                                ui.label(egui::RichText::new(icons::TRIANGLE_ALERT).color(pal(ui).warn).size(12.0)).on_hover_text(problem.as_str());
+                            }
+                            let edit_id = fields::sid(&id).with("variable-name");
+                            let focused = ui.ctx().memory(|m| m.has_focus(edit_id));
+                            let v = &mut cx.s.project.variables[i];
+                            let name = cx.ui.variable_name_edits.entry(id).or_insert_with(|| v.name.clone());
+                            if !focused && *name != v.name {
+                                *name = v.name.clone(); // renamed or reset elsewhere
+                            }
+                            let r = ui
+                                .add_sized(
+                                    [name_w, theme::H_MD],
+                                    egui::TextEdit::singleline(&mut *name).id(edit_id).hint_text("Name"),
+                                )
+                                .on_hover_text("Variable name");
+                            if ui.input(|i| i.key_pressed(egui::Key::Escape)) && r.has_focus() {
+                                *name = v.name.clone();
+                                r.surrender_focus();
+                            } else if r.lost_focus() && *name != v.name {
+                                // A singleline TextEdit surrenders focus on Enter, so this covers Enter and clicking away.
+                                rename = Some((id, name.clone()));
+                            }
+                            let mut kind = v.kind.clone();
+                            let kind_resp = ui
+                                .allocate_ui_with_layout(Vec2::new(kind_w, theme::H_MD), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                                    ui.set_width(kind_w);
+                                    egui::ComboBox::from_id_salt(("var-kind", v.id))
+                                        .width(kind_w)
+                                        .truncate()
+                                        .selected_text(if kind == "int" { "Integer" } else { "String" })
+                                        .show_ui(ui, |ui| {
+                                            ui.selectable_value(&mut kind, "int".to_string(), "Integer");
+                                            ui.selectable_value(&mut kind, "string".to_string(), "String");
+                                        })
+                                })
+                                .inner;
+                            let _ = kind_resp.response.on_hover_text("Variable type");
+                            if kind != v.kind {
+                                v.kind = kind.clone();
+                                if let Some(h) = &mut v.home_assistant {
+                                    h.write = false;
+                                }
+                                v.value = if kind == "int" { json!(0) } else { json!("") };
+                            }
+                            if v.kind == "int" {
+                                let mut n = v.value.as_i64().unwrap_or(0);
+                                let rv = ui.add_sized([value_w, theme::H_MD], egui::DragValue::new(&mut n));
+                                if rv.changed() {
+                                    v.value = json!(n);
+                                }
+                                let _ = rv.on_hover_text("Default value");
+                            } else {
+                                let mut s = v.value.as_str().unwrap_or("").to_string();
+                                let rv = ui.add_sized([value_w, theme::H_MD], egui::TextEdit::singleline(&mut s));
+                                if rv.changed() {
+                                    v.value = json!(s);
+                                }
+                                let _ = rv.on_hover_text("Default value");
+                            }
+                            if theme::tiny_icon(ui, icons::X, "Delete variable", pal(ui).text_faint).clicked() {
+                                remove = Some(i);
+                                rename = None;
+                            }
+                        });
+                        if !collapsed && esphome {
+                            home_assistant_editor(ui, &mut cx.s.project.variables[i]);
+                            ui.separator();
                         }
-                    }
-                    if let Some(problem) = &warning {
-                        ui.label(egui::RichText::new(icons::TRIANGLE_ALERT).color(pal(ui).warn).size(12.0)).on_hover_text(problem.as_str());
-                    }
-                    // Name + kind + value + delete must fit the narrowest left panel.
-                    let name_w = (ui.available_width() - 186.0).clamp(32.0, 96.0);
-                    let edit_id = fields::sid(&id).with("variable-name");
-                    let focused = ui.ctx().memory(|m| m.has_focus(edit_id));
-                    let v = &mut cx.s.project.variables[i];
-                    let name = cx.ui.variable_name_edits.entry(id).or_insert_with(|| v.name.clone());
-                    if !focused && *name != v.name {
-                        *name = v.name.clone(); // renamed or reset elsewhere
-                    }
-                    let r = ui.add_sized([name_w, theme::H_MD], egui::TextEdit::singleline(&mut *name).id(edit_id));
-                    if ui.input(|i| i.key_pressed(egui::Key::Escape)) && r.has_focus() {
-                        *name = v.name.clone();
-                        r.surrender_focus();
-                    } else if r.lost_focus() && *name != v.name {
-                        // A singleline TextEdit surrenders focus on Enter, so this covers Enter and clicking away.
-                        rename = Some((id, name.clone()));
-                    }
-                    let mut kind = v.kind.clone();
-                    egui::ComboBox::from_id_salt(("var-kind", v.id)).width(66.0).truncate().selected_text(if kind == "int" { "Integer" } else { "String" }).show_ui(ui, |ui| {
-                        ui.selectable_value(&mut kind, "int".to_string(), "Integer");
-                        ui.selectable_value(&mut kind, "string".to_string(), "String");
-                    });
-                    if kind != v.kind {
-                        v.kind = kind.clone();
-                        if let Some(h) = &mut v.home_assistant {
-                            h.write = false;
-                        }
-                        v.value = if kind == "int" { json!(0) } else { json!("") };
-                    }
-                    if v.kind == "int" {
-                        let mut n = v.value.as_i64().unwrap_or(0);
-                        if ui.add_sized([60.0, 22.0], egui::DragValue::new(&mut n)).changed() {
-                            v.value = json!(n);
-                        }
-                    } else {
-                        let mut s = v.value.as_str().unwrap_or("").to_string();
-                        if ui.add_sized([60.0, 22.0], egui::TextEdit::singleline(&mut s)).changed() {
-                            v.value = json!(s);
-                        }
-                    }
-                    if theme::tiny_icon(ui, icons::X, "Delete variable", pal(ui).text_faint).clicked() {
-                        remove = Some(i);
-                        rename = None;
                     }
                 });
-                if !collapsed && esphome {
-                    home_assistant_editor(ui, &mut cx.s.project.variables[i]);
-                    ui.separator();
-                }
-            }
             if let Some((id, new)) = rename {
                 if cx.s.project.variables.iter().any(|v| v.id == id) {
                     cx.s.label_next_edit("Rename variable");

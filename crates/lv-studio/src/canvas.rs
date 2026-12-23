@@ -682,17 +682,17 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     inline_editor(ui, cx, &frame, origin, zoom);
 }
 
-/// The compact floating view toolbar at the bottom-left of the canvas: zoom, fit, rulers, grid,
+/// The compact floating view toolbar at the bottom-centre of the canvas: zoom, fit, rulers, grid,
 /// widget bounds and snap. Bound directly to `cx.ui.zoom` / `cx.set.show_*` so the View menu and
 /// the pill always agree. Returns the screen rect it covers (the canvas ignores clicks there).
 fn view_pill(ui: &mut Ui, cx: &mut Cx, canvas_rect: egui::Rect) -> egui::Rect {
     let p = pal(ui);
     let ctx = ui.ctx().clone();
-    let pos = canvas_rect.left_bottom() + Vec2::new(theme::S4, -theme::S4);
+    let pos = canvas_rect.center_bottom() + Vec2::new(0.0, -theme::S4);
     let resp = egui::Area::new(egui::Id::new("canvas-view-pill"))
         .order(egui::Order::Foreground)
         .fixed_pos(pos)
-        .pivot(Align2::LEFT_BOTTOM)
+        .pivot(Align2::CENTER_BOTTOM)
         .show(&ctx, |ui| {
             egui::Frame::new()
                 .fill(p.bg_overlay)

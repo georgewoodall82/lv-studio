@@ -575,30 +575,44 @@ pub fn chip(ui: &mut Ui, text: &str, selected: bool) -> Response {
     resp
 }
 
-/// Selectable chip with an optional property count; marked chips get a subtle accent tint.
+/// Selectable chip with an optional edited marker (a dot when the target has local properties).
+/// Selected chips use the accent fill; edited-but-unselected chips keep the normal chip look plus
+/// a small dot so the two states cannot be confused.
 pub fn chip_mark(ui: &mut Ui, text: &str, selected: bool, count: usize) -> Response {
     let p = pal(ui);
-    let label = if count > 0 { format!("{text} {count}") } else { text.to_string() };
-    let galley = ui.painter().layout_no_wrap(label.clone(), FontId::new(FS_BODY_SMALL, FontFamily::Proportional), p.text);
-    let size = Vec2::new(galley.size().x + S6, H_SM);
+    let marked = count > 0;
+    let font = FontId::new(FS_BODY_SMALL, FontFamily::Proportional);
+    let text_w = ui.painter().layout_no_wrap(text.to_string(), font.clone(), p.text).size().x;
+    let marker_w = if marked { 4.0 + 5.0 } else { 0.0 };
+    let size = Vec2::new(text_w + marker_w + S6, H_SM);
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     if resp.hovered() {
         ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
     }
-    let marked = count > 0;
     let (bg, fg, stroke) = if selected {
-        (p.accent_soft, p.accent, Palette::tint(p.accent, 0.7))
+        (p.accent, p.on_accent, p.accent)
     } else if resp.hovered() {
         (p.bg_hover, p.text, p.border_strong)
-    } else if marked {
-        (Palette::tint(p.accent, 0.08), p.text, Palette::tint(p.accent, 0.45))
     } else {
         (p.bg_raised, p.text_dim, p.border)
     };
     ui.painter().rect(rect, H_SM / 2.0, bg, Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
     focus_stroke(ui, rect, H_SM / 2.0, resp.has_focus());
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, label, FontId::new(FS_BODY_SMALL, FontFamily::Proportional), fg);
-    resp
+    let content_w = text_w + marker_w;
+    let start_x = rect.center().x - content_w / 2.0;
+    ui.painter().text(egui::pos2(start_x, rect.center().y), Align2::LEFT_CENTER, text, font, fg);
+    if marked {
+        let dot = if selected { p.on_accent } else { p.accent };
+        ui.painter().circle_filled(egui::pos2(start_x + text_w + 4.0 + 2.5, rect.center().y), 2.5, dot);
+    }
+    if marked {
+        resp.on_hover_text(format!(
+            "{text}: {count} local propert{}",
+            if count == 1 { "y" } else { "ies" }
+        ))
+    } else {
+        resp
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
