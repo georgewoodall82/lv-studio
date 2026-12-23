@@ -1187,6 +1187,11 @@ impl<'a> Gen<'a> {
         if ty.is_empty() {
             return None;
         }
+        if ty == "image" && !self.nodes[idx].cfg.iter().any(|(k, _)| k == "src") {
+            let name = self.nodes[idx].name.clone();
+            self.warn(format!("the image `{name}` has no source, the widget is left out"));
+            return None;
+        }
         let mut cfg: Vec<(String, Y)> = vec![("id".into(), Y::P(self.id(&self.nodes[idx].var)))];
         let w = &self.nodes[idx];
         for (k, v) in &w.cfg {

@@ -900,6 +900,82 @@ pub fn rename_asset(p: &mut Project, old: &str, new_name: &str) -> Res<String> {
     Ok(new.to_string())
 }
 
+fn value_references_asset(kind: &PropKind, v: &Value, asset: &str) -> bool {
+    let Some(s) = v.as_str() else { return false };
+    match kind {
+        PropKind::Image => s == asset,
+        PropKind::Font => split_ttf(s).is_some_and(|(a, _)| a == asset),
+        _ => false,
+    }
+}
+
+fn kind_matches_asset(kind: &PropKind, asset_kind: &str) -> bool {
+    matches!((kind, asset_kind), (PropKind::Image, "image") | (PropKind::Font, "font"))
+}
+
+fn strip_style_asset_refs(props: &mut Props, asset_kind: &str, asset: &str) {
+    props.retain(|key, v| match registry::style_prop(key) {
+        Some(def) => !(kind_matches_asset(&def.kind, asset_kind) && value_references_asset(&def.kind, v, asset)),
+        None => true,
+    });
+}
+
+fn strip_widget_asset_refs(w: &mut Widget, asset_kind: &str, asset: &str) {
+    if let Some(def) = widget_def(&w.kind) {
+        for pr in &def.props {
+            if kind_matches_asset(&pr.kind, asset_kind) && w.props.get(pr.key).is_some_and(|v| value_references_asset(&pr.kind, v, asset)) {
+                w.props.remove(pr.key);
+            }
+        }
+    }
+    for e in w.events.iter_mut() {
+        let Some(def) = registry::action_def(&e.action) else { continue };
+        for a in &def.args {
+            if kind_matches_asset(&a.kind, asset_kind) && e.args.get(a.key).is_some_and(|v| value_references_asset(&a.kind, v, asset)) {
+                e.args.remove(a.key);
+            }
+        }
+    }
+    for props in w.styles.values_mut() {
+        strip_style_asset_refs(props, asset_kind, asset);
+    }
+    w.styles.retain(|_, props| !props.is_empty());
+    for c in w.children.iter_mut() {
+        strip_widget_asset_refs(c, asset_kind, asset);
+    }
+}
+
+/// Remove the asset `name` and every reference to it: image properties and styles (`bg_image_src`,
+/// image `src`, list button `icon`, ...) for an image, or `ttf:<asset>:<px>` font properties/styles
+/// and the theme font for a font. Empty widget-local and shared-style blocks are removed as well.
+/// Both the editor and the MCP server use this so deletion behaves the same everywhere.
+pub fn remove_asset(p: &mut Project, name: &str) -> Res<Asset> {
+    let pos = p.assets.iter().position(|a| a.name == name).ok_or_else(|| format!("no asset named `{name}`"))?;
+    let asset_kind = p.assets[pos].kind.clone();
+    let asset = p.assets.remove(pos);
+    if asset_kind == "font" {
+        if let Some((referenced, _px)) = split_ttf(&p.theme.font) {
+            if referenced == name {
+                p.theme.font = ThemeCfg::default().font;
+            }
+        }
+    }
+    for sd in p.styles.iter_mut() {
+        strip_style_asset_refs(&mut sd.props, &asset_kind, name);
+        for props in sd.blocks.values_mut() {
+            strip_style_asset_refs(props, &asset_kind, name);
+        }
+        sd.blocks.retain(|_, props| !props.is_empty());
+    }
+    for s in p.screens.iter_mut() {
+        strip_widget_asset_refs(s, &asset_kind, name);
+    }
+    for c in p.components.iter_mut() {
+        strip_widget_asset_refs(&mut c.root, &asset_kind, name);
+    }
+    Ok(asset)
+}
+
 pub fn add_variable(p: &mut Project, name: &str, kind: &str, value: Value) -> Res<Id> {
     let name = sanitize_name(name);
     if p.variable(&name).is_some() {

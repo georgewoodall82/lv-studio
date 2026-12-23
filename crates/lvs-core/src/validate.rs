@@ -134,35 +134,9 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                 }
             }
             for props in w.styles.values() {
-                for (k, v) in props {
-                    if let Some(sp) = registry::style_prop(k) {
-                        match (&sp.kind, v.as_str()) {
-                            (PropKind::Image, Some(s)) if !s.is_empty() && p.asset(s).is_none() && !s.chars().all(|c| c as u32 >= 0xE000) => {
-                                push(Level::Warning, format!("`{}`: image `{}` is not an asset", w.name, s), Some(w.id))
-                            }
-                            (PropKind::Font, Some(f)) => {
-                                if let Some(rest) = f.strip_prefix("ttf:") {
-                                    let asset = rest.rsplit_once(':').map(|x| x.0).unwrap_or(rest);
-                                    if p.asset(asset).is_none() {
-                                        push(Level::Error, format!("`{}`: font asset `{}` does not exist", w.name, asset), Some(w.id));
-                                    }
-                                } else if !registry::BUILTIN_FONTS.contains(&f) {
-                                    push(Level::Error, format!("`{}`: unknown font `{}`", w.name, f), Some(w.id));
-                                }
-                            }
-                            _ => {}
-                        }
-                    }
-                }
+                check_style_props(p, &format!("`{}`", w.name), props, Some(w.id), &mut push);
             }
-            if w.kind == "image" {
-                let src = w.prop_str("src").unwrap_or("");
-                if src.is_empty() {
-                    push(Level::Warning, format!("Image `{}` has no source", w.name), Some(w.id));
-                } else if p.asset(src).is_none() && !src.chars().next().map(|c| c as u32 >= 0xE000).unwrap_or(false) {
-                    push(Level::Warning, format!("Image `{}`: `{}` is not an asset", w.name, src), Some(w.id));
-                }
-            }
+            check_widget_asset_props(p, w, &mut push);
             if let Some(c) = &w.component {
                 if p.component(c).is_none() {
                     push(Level::Error, format!("`{}` uses missing component `{}`", w.name, c), Some(w.id));
@@ -182,8 +156,23 @@ pub fn validate(p: &Project) -> Vec<Issue> {
             }
         });
     }
+    for c in &p.components {
+        c.root.walk(&mut |w, _| {
+            for props in w.styles.values() {
+                check_style_props(p, &format!("`{}`", w.name), props, Some(w.id), &mut push);
+            }
+            check_widget_asset_props(p, w, &mut push);
+        });
+    }
+    if let Some((asset, _px)) = crate::ops::split_ttf(&p.theme.font) {
+        if !p.asset(asset).is_some_and(|a| a.kind == "font") {
+            push(Level::Error, format!("Theme: font asset `{asset}` does not exist"), None);
+        }
+    } else if !registry::BUILTIN_FONTS.contains(&p.theme.font.as_str()) {
+        push(Level::Error, format!("Theme: unknown font `{}`", p.theme.font), None);
+    }
     for sd in &p.styles {
-        check_style_props(p, &format!("Style `{}`", sd.name), &sd.props, &mut push);
+        check_style_props(p, &format!("Style `{}`", sd.name), &sd.props, None, &mut push);
         for (sel, props) in &sd.blocks {
             match crate::ops::validate_selector(sel) {
                 Err(e) => push(Level::Error, format!("Style `{}`: invalid selector `{sel}`: {e}", sd.name), None),
@@ -200,7 +189,7 @@ pub fn validate(p: &Project) -> Vec<Issue> {
                     }
                 }
             }
-            check_style_props(p, &format!("Style `{}` block `{sel}`", sd.name), props, &mut push);
+            check_style_props(p, &format!("Style `{}` block `{sel}`", sd.name), props, None, &mut push);
         }
     }
     for a in &p.assets {
@@ -242,27 +231,78 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     out
 }
 
-fn check_style_props(p: &Project, what: &str, props: &Props, push: &mut dyn FnMut(Level, String, Option<Id>)) {
+fn is_symbol_glyph(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c as u32 >= 0xE000)
+}
+
+fn check_image_asset(p: &Project, what: &str, s: &str, widget: Option<Id>, push: &mut dyn FnMut(Level, String, Option<Id>)) {
+    if s.is_empty() || is_symbol_glyph(s) {
+        return;
+    }
+    if !p.asset(s).is_some_and(|a| a.kind == "image") {
+        push(Level::Warning, format!("{what}: image `{s}` is not an asset"), widget);
+    }
+}
+
+fn check_font_asset(p: &Project, what: &str, f: &str, widget: Option<Id>, push: &mut dyn FnMut(Level, String, Option<Id>)) {
+    if let Some(rest) = f.strip_prefix("ttf:") {
+        let asset = rest.rsplit_once(':').map(|x| x.0).unwrap_or(rest);
+        if !p.asset(asset).is_some_and(|a| a.kind == "font") {
+            push(Level::Error, format!("{what}: font asset `{asset}` does not exist"), widget);
+        }
+    } else if !registry::BUILTIN_FONTS.contains(&f) {
+        push(Level::Error, format!("{what}: unknown font `{f}`"), widget);
+    }
+}
+
+fn check_style_props(p: &Project, what: &str, props: &Props, widget: Option<Id>, push: &mut dyn FnMut(Level, String, Option<Id>)) {
     for (k, v) in props {
         let Some(sp) = registry::style_prop(k) else {
-            push(Level::Error, format!("{what}: unknown style property `{k}`"), None);
+            push(Level::Error, format!("{what}: unknown style property `{k}`"), widget);
             continue;
         };
         match (&sp.kind, v.as_str()) {
-            (PropKind::Image, Some(s)) if !s.is_empty() && p.asset(s).is_none() && !s.chars().all(|c| c as u32 >= 0xE000) => {
-                push(Level::Warning, format!("{what}: image `{s}` is not an asset"), None);
-            }
-            (PropKind::Font, Some(f)) => {
-                if let Some(rest) = f.strip_prefix("ttf:") {
-                    let asset = rest.rsplit_once(':').map(|x| x.0).unwrap_or(rest);
-                    if p.asset(asset).is_none() {
-                        push(Level::Error, format!("{what}: font asset `{asset}` does not exist"), None);
-                    }
-                } else if !registry::BUILTIN_FONTS.contains(&f) {
-                    push(Level::Error, format!("{what}: unknown font `{f}`"), None);
-                }
-            }
+            (PropKind::Image, Some(s)) => check_image_asset(p, what, s, widget, push),
+            (PropKind::Font, Some(f)) => check_font_asset(p, what, f, widget, push),
             _ => {}
+        }
+    }
+}
+
+/// Image/font references in a widget's own props (`image.src`, `list_button.icon`, ...) and event arguments.
+fn check_widget_asset_props(p: &Project, w: &Widget, push: &mut dyn FnMut(Level, String, Option<Id>)) {
+    if w.kind == "image" {
+        let src = w.prop_str("src").unwrap_or("");
+        if src.is_empty() {
+            push(Level::Warning, format!("Image `{}` has no source", w.name), Some(w.id));
+        } else if !is_symbol_glyph(src) && !p.asset(src).is_some_and(|a| a.kind == "image") {
+            push(Level::Warning, format!("Image `{}`: `{}` is not an asset", w.name, src), Some(w.id));
+        }
+    }
+    if let Some(def) = registry::widget_def(&w.kind) {
+        for pr in &def.props {
+            if pr.key == "src" && w.kind == "image" {
+                continue;
+            }
+            let Some(s) = w.props.get(pr.key).and_then(|v| v.as_str()) else { continue };
+            let what = format!("`{}`", w.name);
+            match pr.kind {
+                PropKind::Image => check_image_asset(p, &what, s, Some(w.id), push),
+                PropKind::Font => check_font_asset(p, &what, s, Some(w.id), push),
+                _ => {}
+            }
+        }
+    }
+    for e in &w.events {
+        let Some(def) = registry::action_def(&e.action) else { continue };
+        for arg in &def.args {
+            let Some(s) = e.args.get(arg.key).and_then(|v| v.as_str()) else { continue };
+            let what = format!("`{}`", w.name);
+            match arg.kind {
+                PropKind::Image => check_image_asset(p, &what, s, Some(w.id), push),
+                PropKind::Font => check_font_asset(p, &what, s, Some(w.id), push),
+                _ => {}
+            }
         }
     }
 }

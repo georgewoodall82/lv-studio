@@ -366,6 +366,88 @@ fn esphome_images_use_the_file_image_platform() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A project whose screen background, a widget style block, a shared style and an image widget all
+/// use the image asset `bg`, and whose theme and a shared style use the font asset `brand`.
+fn background_asset_project(dir: &Path) -> Project {
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([10, 20, 30, 255])).save(dir.join("assets/bg.png")).unwrap();
+    let font = std::fs::read(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/Inter.ttf")).unwrap();
+    std::fs::write(dir.join("assets/brand.ttf"), font).unwrap();
+    let mut p = templates::blank("Background", 320, 240);
+    p.assets.push(Asset::new(100, "bg", "image", "assets/bg.png", "rgb565"));
+    p.assets.push(Asset::new(101, "brand", "font", "assets/brand.ttf", "auto"));
+    p.theme.font = "ttf:brand:18".into();
+    let s = p.screens[0].id;
+    ops::patch_widget(&mut p, s, &serde_json::json!({"style": {"bg_image_src": "bg", "bg_color": "#101010"}})).unwrap();
+    let btn = ops::add_widget(&mut p, s, "button", None).unwrap();
+    ops::rename_widget(&mut p, btn, "go").unwrap();
+    ops::set_local_style(p.find_mut(btn).unwrap(), "main:pressed", "bg_image_src", Some(serde_json::json!("bg"))).unwrap();
+    let sid = ops::add_style(&mut p, "card").unwrap();
+    let main: Props = serde_json::from_value(serde_json::json!({"bg_image_src": "bg", "bg_color": "#222222", "text_font": "ttf:brand:20"})).unwrap();
+    ops::update_style_block(&mut p, sid, "main", main).unwrap();
+    let block: Props = serde_json::from_value(serde_json::json!({"bg_image_src": "bg"})).unwrap();
+    ops::update_style_block(&mut p, sid, "main:checked", block).unwrap();
+    p.find_mut(btn).unwrap().style_refs.push(StyleRef { style: "card".into(), selector: "main".into() });
+    let pic = ops::add_widget(&mut p, s, "image", None).unwrap();
+    ops::rename_widget(&mut p, pic, "picture").unwrap();
+    p.find_mut(pic).unwrap().props.insert("src".into(), serde_json::json!("bg"));
+    p
+}
+
+#[test]
+fn removed_and_dangling_assets_are_omitted_from_exports() {
+    let dir = scratch("removed-asset");
+    let src = background_asset_project(&dir);
+    let mut clean = src.clone();
+    ops::remove_asset(&mut clean, "bg").unwrap();
+    ops::remove_asset(&mut clean, "brand").unwrap();
+    assert!(validate::validate(&clean).iter().all(|i| i.level != validate::Level::Error));
+    let mut dangling = src;
+    dangling.assets.retain(|a| a.name != "bg" && a.name != "brand");
+    let issues = validate::validate(&dangling);
+    assert!(issues.iter().any(|i| i.level == validate::Level::Warning && i.message.contains("image `bg` is not an asset")), "{issues:?}");
+    assert!(issues.iter().any(|i| i.level == validate::Level::Error && i.message.contains("font asset `brand` does not exist")), "{issues:?}");
+
+    let no_asset_files = |files: &[codegen::GeneratedFile]| {
+        let extra: Vec<&String> = files.iter().map(|f| &f.path).filter(|p| p.contains("bg") || p.contains("brand")).collect();
+        assert!(extra.is_empty(), "orphaned asset files were emitted: {extra:?}");
+    };
+    for (label, p) in [("clean", clean), ("dangling", dangling)] {
+        // ESPHome
+        let (files, warnings) = generate(&with_language(p.clone(), "esphome", "9.6"), Some(&dir)).unwrap();
+        let ui = text(&files, "ui.yaml");
+        for needle in ["bg_image_src", "ui_img_bg", "ui_font_brand", "assets/bg", "assets/brand"] {
+            assert!(!ui.contains(needle), "{label}: ESPHome still references `{needle}`:\n{ui}");
+        }
+        no_asset_files(&files);
+        if label == "dangling" {
+            assert!(
+                warnings.iter().any(|w| w.contains("image `bg` is not an asset")) && warnings.iter().any(|w| w.contains("font asset `brand` does not exist")),
+                "{label}: dangling references should be warned about: {warnings:?}"
+            );
+        }
+
+        // C
+        let (files, _) = generate(&with_language(p.clone(), "c", "9.6"), Some(&dir)).unwrap();
+        let all: String = files.iter().filter(|f| f.path.ends_with(".c") || f.path.ends_with(".h")).map(|f| f.as_str()).collect();
+        for needle in ["bg_image_src", "ui_img_bg", "ui_font_brand", "ttf:brand"] {
+            assert!(!all.contains(needle), "{label}: C still references `{needle}`");
+        }
+        no_asset_files(&files);
+
+        // MicroPython and CircuitPython
+        for lang in ["micropython", "circuitpython"] {
+            let (files, _) = generate(&with_language(p.clone(), lang, "9.6"), Some(&dir)).unwrap();
+            let ui = text(&files, "ui.py");
+            for needle in ["bg_image_src", "ui_img_bg", "ui_font_brand", "ttf:brand", "assets/bg", "assets/brand"] {
+                assert!(!ui.contains(needle), "{label}/{lang} still references `{needle}`:\n{ui}");
+            }
+            no_asset_files(&files);
+        }
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn esphome_hardware_package_and_sleep() {
     let (files, warnings) = generate(&board_4848(0), None).unwrap();
@@ -1166,6 +1248,12 @@ fn esphome_packages_validate() {
     templates::connect_thermostat(&mut thermostat, "climate.study").unwrap();
     let image_dir = work.join("image-panel");
     let image_panel = esphome_image_project(&image_dir);
+    let bg_dir = work.join("background-panel");
+    let bg_panel = background_asset_project(&bg_dir);
+    let mut removed_bg = bg_panel.clone();
+    ops::remove_asset(&mut removed_bg, "bg").unwrap();
+    let mut dangling_bg = bg_panel;
+    dangling_bg.assets.retain(|a| a.name != "bg");
     let mut fixtures: Vec<(String, Project, Option<PathBuf>)> = examples().into_iter().map(|(n, p)| (n, p, None)).collect();
     fixtures.extend([
         ("button-tap".into(), panel, None),
@@ -1177,6 +1265,8 @@ fn esphome_packages_validate() {
         ("shared-style-blocks".into(), shared_style_blocks_project(), None),
         ("ha-action-panel".into(), ha_action_panel("scene.turn_on", "scene.movie_night"), None),
         ("image-panel".into(), image_panel, Some(image_dir)),
+        ("removed-background".into(), removed_bg, Some(bg_dir.clone())),
+        ("dangling-background".into(), dangling_bg, Some(bg_dir)),
     ]);
     for (name, p, project_dir) in fixtures {
         let p = with_language(p, "esphome", "9.6");

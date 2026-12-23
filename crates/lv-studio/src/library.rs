@@ -161,7 +161,15 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                     ui.close();
                 }
                 if ui.button(format!("{}  Remove", icons::TRASH_2)).clicked() {
-                    cx.s.project.assets.retain(|x| x.id != a.id);
+                    let name = a.name.clone();
+                    match cx.s.edit("Remove asset", |p| ops::remove_asset(p, &name)) {
+                        Ok(_) => {
+                            if cx.ui.selected_asset.as_deref() == Some(&name) {
+                                cx.ui.selected_asset = None;
+                            }
+                        }
+                        Err(e) => cx.toast_err(e),
+                    }
                     ui.close();
                 }
             });

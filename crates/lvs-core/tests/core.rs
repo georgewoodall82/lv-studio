@@ -1430,6 +1430,157 @@ fn rename_style_and_asset_update_references() {
 }
 
 #[test]
+fn removing_an_asset_clears_all_references_and_undo_restores() {
+    let mut p = templates::blank("t", 320, 240);
+    let scr = p.screens[0].id;
+    p.assets.push(Asset::new(100, "bg", "image", "assets/bg.png", "auto"));
+    p.assets.push(Asset::new(101, "brand", "font", "assets/brand.ttf", "auto"));
+
+    // screen local style: main + state block
+    let screen = p.find_mut(scr).unwrap();
+    screen.styles.insert("main".into(), serde_json::from_value(json!({ "bg_image_src": "bg", "bg_color": "#112233" })).unwrap());
+    screen.styles.insert("main:pressed".into(), serde_json::from_value(json!({ "bg_image_src": "bg" })).unwrap());
+
+    // widget local styles in several blocks + an image widget src
+    let btn = ops::add_widget(&mut p, scr, "button", None).unwrap();
+    ops::rename_widget(&mut p, btn, "btn").unwrap();
+    {
+        let w = p.find_mut(btn).unwrap();
+        w.styles.insert("main".into(), serde_json::from_value(json!({ "bg_image_src": "bg", "text_font": "ttf:brand:20" })).unwrap());
+        w.styles.insert("main:checked".into(), serde_json::from_value(json!({ "bg_image_src": "bg", "bg_color": "#445566" })).unwrap());
+        w.styles.insert("main:pressed".into(), serde_json::from_value(json!({ "bg_image_src": "bg" })).unwrap());
+    }
+    let img = ops::add_widget(&mut p, scr, "image", None).unwrap();
+    ops::rename_widget(&mut p, img, "picture").unwrap();
+    p.find_mut(img).unwrap().props.insert("src".into(), json!("bg"));
+
+    // shared style base block and extra selector block
+    let sid = ops::add_style(&mut p, "card").unwrap();
+    let mut main: Props = serde_json::from_value(json!({ "bg_color": "#000000" })).unwrap();
+    main.insert("bg_image_src".into(), json!("bg"));
+    main.insert("text_font".into(), json!("ttf:brand:18"));
+    ops::update_style_block(&mut p, sid, "main", main).unwrap();
+    let pressed: Props = serde_json::from_value(json!({ "bg_image_src": "bg", "text_font": "ttf:brand:22" })).unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed", pressed).unwrap();
+
+    // component root and child
+    let mut root = Widget::new(p.alloc_id(), "panel", "container");
+    root.styles.insert("main".into(), serde_json::from_value(json!({ "bg_image_src": "bg", "text_font": "ttf:brand:16" })).unwrap());
+    let mut child = Widget::new(p.alloc_id(), "panel_picture", "image");
+    child.props.insert("src".into(), json!("bg"));
+    child.styles.insert("main:checked".into(), serde_json::from_value(json!({ "bg_image_src": "bg" })).unwrap());
+    root.children.push(child);
+    let comp_id = p.alloc_id();
+    p.components.push(Component { id: comp_id, name: "panel".into(), root });
+    p.theme.font = "ttf:brand:18".into();
+
+    let before = p.clone();
+    let mut sess = Session::new(p);
+    sess.edit("Remove asset", |p| ops::remove_asset(p, "bg")).unwrap();
+    let after_bg = sess.project.clone();
+    {
+        let q = &sess.project;
+        assert!(q.asset("bg").is_none() && q.asset("brand").is_some());
+        let screen = q.find(scr).unwrap();
+        assert!(!screen.styles["main"].contains_key("bg_image_src"));
+        assert_eq!(screen.styles["main"]["bg_color"], "#112233");
+        assert!(!screen.styles.contains_key("main:pressed"), "empty local block is dropped");
+        let w = q.find(btn).unwrap();
+        assert!(!w.styles["main"].contains_key("bg_image_src"));
+        assert_eq!(w.styles["main"]["text_font"], "ttf:brand:20", "unrelated asset refs stay");
+        assert!(!w.styles["main:checked"].contains_key("bg_image_src"));
+        assert_eq!(w.styles["main:checked"]["bg_color"], "#445566");
+        assert!(!w.styles.contains_key("main:pressed"));
+        assert!(!q.find(img).unwrap().props.contains_key("src"));
+        let sd = q.style("card").unwrap();
+        assert!(!sd.props.contains_key("bg_image_src"));
+        assert_eq!(sd.props["bg_color"], "#000000");
+        assert_eq!(sd.props["text_font"], "ttf:brand:18");
+        let pressed = &sd.blocks["main:pressed"];
+        assert!(!pressed.contains_key("bg_image_src"));
+        assert_eq!(pressed["text_font"], "ttf:brand:22");
+        let root = &q.components[0].root;
+        assert!(!root.styles["main"].contains_key("bg_image_src"));
+        assert_eq!(root.styles["main"]["text_font"], "ttf:brand:16");
+        let child = &root.children[0];
+        assert!(!child.props.contains_key("src"));
+        assert!(!child.styles.contains_key("main:checked"));
+    }
+
+    sess.edit("Remove font", |p| ops::remove_asset(p, "brand")).unwrap();
+    {
+        let q = &sess.project;
+        assert!(q.asset("brand").is_none());
+        assert_eq!(q.theme.font, "montserrat_14");
+        assert!(!q.find(btn).unwrap().styles.contains_key("main"), "empty local block is dropped");
+        assert!(!q.style("card").unwrap().props.contains_key("text_font"));
+        assert!(!q.style("card").unwrap().blocks.contains_key("main:pressed"));
+        assert!(!q.components[0].root.styles.contains_key("main"), "empty component style block is dropped");
+    }
+    assert!(ops::remove_asset(&mut sess.project, "missing").is_err());
+
+    sess.undo();
+    assert_eq!(sess.project, after_bg);
+    sess.undo();
+    assert_eq!(sess.project, before);
+}
+
+#[test]
+fn validate_reports_dangling_asset_references() {
+    let mut p = templates::blank("t", 320, 240);
+    let scr = p.screens[0].id;
+    p.find_mut(scr).unwrap().styles.insert("main".into(), serde_json::from_value(json!({ "bg_image_src": "gone_bg" })).unwrap());
+    let lbl = ops::add_widget(&mut p, scr, "label", None).unwrap();
+    ops::rename_widget(&mut p, lbl, "lbl").unwrap();
+    p.find_mut(lbl)
+        .unwrap()
+        .styles
+        .insert("main".into(), serde_json::from_value(json!({ "bg_image_src": "gone_bg", "text_font": "ttf:gone_font:18" })).unwrap());
+    let img = ops::add_widget(&mut p, scr, "image", None).unwrap();
+    ops::rename_widget(&mut p, img, "pic").unwrap();
+    p.find_mut(img).unwrap().props.insert("src".into(), json!("gone_bg"));
+    let list = ops::add_widget(&mut p, scr, "list", None).unwrap();
+    let row = ops::add_widget(&mut p, list, "list_button", None).unwrap();
+    ops::rename_widget(&mut p, row, "row").unwrap();
+    p.find_mut(row).unwrap().props.insert("icon".into(), json!("gone_icon"));
+
+    let sid = ops::add_style(&mut p, "card").unwrap();
+    let main: Props = serde_json::from_value(json!({ "bg_image_src": "gone_bg", "text_font": "ttf:gone_font:16" })).unwrap();
+    ops::update_style_block(&mut p, sid, "main", main).unwrap();
+    let block: Props = serde_json::from_value(json!({ "bg_image_src": "gone_bg" })).unwrap();
+    ops::update_style_block(&mut p, sid, "main:pressed", block).unwrap();
+
+    let mut root = Widget::new(p.alloc_id(), "panel", "container");
+    root.styles.insert("main".into(), serde_json::from_value(json!({ "bg_image_src": "gone_bg" })).unwrap());
+    let child_id = p.alloc_id();
+    let mut child = Widget::new(child_id, "panel_picture", "image");
+    child.props.insert("src".into(), json!("gone_bg"));
+    root.children.push(child);
+    let comp_id = p.alloc_id();
+    p.components.push(Component { id: comp_id, name: "panel".into(), root });
+    p.theme.font = "ttf:gone_font:18".into();
+
+    let issues = validate::validate(&p);
+    let has = |level, needle: &str| issues.iter().any(|i| i.level == level && i.message.contains(needle));
+    assert!(has(validate::Level::Warning, "`home`: image `gone_bg` is not an asset"), "{issues:?}");
+    assert!(has(validate::Level::Warning, "Image `pic`: `gone_bg` is not an asset"), "{issues:?}");
+    assert!(has(validate::Level::Warning, "`row`: image `gone_icon` is not an asset"), "{issues:?}");
+    assert!(has(validate::Level::Error, "`lbl`: font asset `gone_font` does not exist"), "{issues:?}");
+    assert!(has(validate::Level::Error, "Style `card`: font asset `gone_font` does not exist"), "{issues:?}");
+    assert!(has(validate::Level::Warning, "Style `card` block `main:pressed`: image `gone_bg` is not an asset"), "{issues:?}");
+    assert!(has(validate::Level::Error, "Theme: font asset `gone_font` does not exist"), "{issues:?}");
+    assert!(has(validate::Level::Warning, "Image `panel_picture`: `gone_bg` is not an asset"), "{issues:?}");
+    assert!(
+        issues.iter().any(|i| i.level == validate::Level::Warning && i.message.contains("gone_bg") && i.widget == Some(scr)),
+        "the screen problem carries the screen's widget id: {issues:?}"
+    );
+    assert!(
+        issues.iter().any(|i| i.level == validate::Level::Warning && i.message.contains("panel_picture") && i.widget == Some(child_id)),
+        "the component widget problem carries its widget id: {issues:?}"
+    );
+}
+
+#[test]
 fn shared_style_blocks_model_backcompat_and_ops() {
     let mut p = templates::blank("t", 320, 240);
     let sid = ops::add_style(&mut p, "button").unwrap();

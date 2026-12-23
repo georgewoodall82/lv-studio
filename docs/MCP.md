@@ -395,7 +395,7 @@ Change an asset's options: an image's pixel `format`, or a font's `subset`, `kee
 
 #### `delete_asset`
 
-Remove an asset from the project.
+Remove an asset from the project and every reference to it (styles, widget properties, theme font).
 
 | argument | | description |
 |---|---|---|

@@ -741,6 +741,51 @@ fn home_assistant_action_via_mcp() {
 
 
 #[test]
+fn delete_asset_clears_references_and_undo_restores() {
+    let s = server();
+    let dir = std::env::temp_dir().join(format!("lvs_mcp_delete_asset_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let png = dir.join("bg.png");
+    image::RgbaImage::from_pixel(2, 2, image::Rgba([1, 2, 3, 255])).save(&png).unwrap();
+    let (err, text) = call(&s, "add_asset", json!({"path": png.to_string_lossy(), "name": "bg"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "set_style", json!({"widget": "home", "properties": {"bg_image_src": "bg"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_style", json!({"name": "card", "properties": {"bg_image_src": "bg"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "update_style", json!({"name": "card", "selector": "main:pressed", "properties": {"bg_image_src": "bg"}}));
+    assert!(!err, "{text}");
+    let (err, text) = call(
+        &s,
+        "add_widget",
+        json!({"kind": "image", "name": "picture", "props": {"src": "bg"}, "style": {"main:pressed": {"bg_image_src": "bg"}}}),
+    );
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "create_component", json!({"widget": "picture", "name": "pic_comp"}));
+    assert!(!err, "{text}");
+    let before = s.session.lock().unwrap().project.clone();
+    let (err, text) = call(&s, "delete_asset", json!({"name": "bg"}));
+    assert!(!err, "{text}");
+    {
+        let sess = s.session.lock().unwrap();
+        let p = &sess.project;
+        assert!(p.asset("bg").is_none());
+        let home = p.find_by_name("home").unwrap();
+        assert!(!home.styles.get("main").is_some_and(|m| m.contains_key("bg_image_src")));
+        let card = p.style("card").unwrap();
+        assert!(!card.props.contains_key("bg_image_src"));
+        assert!(!card.blocks.contains_key("main:pressed"));
+        let comp = p.component("pic_comp").unwrap();
+        assert!(!comp.root.props.contains_key("src"));
+        assert!(!comp.root.styles.values().any(|m| m.contains_key("bg_image_src")));
+    }
+    let (err, text) = call(&s, "undo", json!({}));
+    assert!(!err, "{text}");
+    assert_eq!(s.session.lock().unwrap().project, before);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[test]
 fn asset_glyphs_via_mcp() {
     let s = server();
     let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/fonts/Inter.ttf");

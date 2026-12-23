@@ -302,7 +302,7 @@ impl<'a> Ctx<'a> {
             let mut it = rest.rsplitn(2, ':');
             let px: u32 = it.next().and_then(|x| x.parse().ok()).unwrap_or(16);
             let asset = it.next().unwrap_or("").to_string();
-            if self.p.asset(&asset).is_none() {
+            if !self.p.asset(&asset).is_some_and(|a| a.kind == "font") {
                 self.warnings.push(format!("font asset `{asset}` does not exist"));
                 return Arg::Font("montserrat_14".into());
             }
@@ -318,12 +318,23 @@ impl<'a> Ctx<'a> {
         }
     }
 
-    /// Source argument for images: an asset, or a plain string (symbol / path).
-    fn image_arg(&mut self, src: &str) -> Arg {
-        if self.p.asset(src).map(|a| a.kind == "image").unwrap_or(false) {
-            Arg::Asset(src.to_string())
+    fn is_symbol_glyph(s: &str) -> bool {
+        !s.is_empty() && s.chars().all(|c| c as u32 >= 0xE000)
+    }
+
+    /// Source argument for images: an existing image asset or a symbol glyph. A dangling asset
+    /// reference is left out (with a warning) instead of being emitted as a broken id/path.
+    fn image_arg(&mut self, src: &str) -> Option<Arg> {
+        if src.is_empty() {
+            return None;
+        }
+        if self.p.asset(src).is_some_and(|a| a.kind == "image") {
+            Some(Arg::Asset(src.to_string()))
+        } else if Self::is_symbol_glyph(src) {
+            Some(Arg::Str(src.to_string()))
         } else {
-            Arg::Str(src.to_string())
+            self.warnings.push(format!("image `{src}` is not an asset, the reference is left out"));
+            None
         }
     }
 
@@ -341,13 +352,20 @@ impl<'a> Ctx<'a> {
             }
             PropKind::Float { .. } => i((v.as_f64()? * 10.0).round() as i64),
             PropKind::Bool => Arg::Bool(v.as_bool()?),
-            PropKind::Font => self.font_arg(v.as_str()?),
+            PropKind::Font => {
+                let reference = v.as_str()?;
+                if let Some(rest) = reference.strip_prefix("ttf:") {
+                    let asset = rest.rsplit_once(':').map(|x| x.0).unwrap_or(rest);
+                    if !self.p.asset(asset).is_some_and(|a| a.kind == "font") {
+                        self.warnings.push(format!("font asset `{asset}` does not exist, the font style is left out"));
+                        return None;
+                    }
+                }
+                self.font_arg(reference)
+            }
             PropKind::Image => {
                 let s = v.as_str()?;
-                if s.is_empty() {
-                    return None;
-                }
-                self.image_arg(s)
+                self.image_arg(s)?
             }
             PropKind::Enum(e) => c(&enum_const(e, v.as_str()?)),
             PropKind::Flags(e) => {
@@ -492,7 +510,7 @@ impl<'a> Ctx<'a> {
             "list" => ("lv_list_create", vec![pv]),
             "list_button" => ("lv_list_add_button", vec![pv, {
                 let icon = pstr(w, "icon");
-                if icon.is_empty() { Arg::Null } else { self.image_arg(&icon) }
+                if icon.is_empty() { Arg::Null } else { self.image_arg(&icon).unwrap_or(Arg::Null) }
             }, Arg::Str(self.text(&pstr(w, "text")))]),
             "list_text" => ("lv_list_add_text", vec![pv, Arg::Str(self.text(&pstr(w, "text")))]),
             "tabview" => ("lv_tabview_create", vec![pv]),
@@ -757,8 +775,7 @@ impl<'a> Ctx<'a> {
             }
             "image" => {
                 let src = pstr(w, "src");
-                if !src.is_empty() {
-                    let a = self.image_arg(&src);
+                if let Some(a) = self.image_arg(&src) {
                     out.push(call("lv_image_set_src", vec![o(), a]));
                 }
                 let sc = pint(w, "scale");
