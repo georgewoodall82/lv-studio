@@ -1,3 +1,15 @@
+## LV Studio 0.7.0
+
+- Big UI cleanup. The whole editor has one consistent set of colours, text sizes and controls now. The toolbar is tidier (Run and Export on the right, view controls in a small floating bar on the canvas), the left panel tabs are labelled (Widgets, Assets, Styles, Data, Components), and the New project, Project settings, Code export, Starter project, AI assistant and Keyboard shortcuts dialogs got a redesign.
+- Inspector tabs are now Properties, Appearance and Interactions. Colour, text colour, corner radius and padding are right at the top as Essentials (and as Quick style in Properties) instead of hidden behind + Set. The part/state picker is at the top of Appearance, and shared styles sit above the main style properties.
+- New project has board search and clear selected cards, and Project settings and Code export are grouped into what to generate, where, and advanced settings.
+- Fonts can have named glyphs now: add a name and code (like `lightbulb` and `U+F0643`) under Assets > font, then use `\N{lightbulb}` or `\U000F0643` in labels. Glyphs work in the preview and in every export. Icon fonts no longer ask ESPHome for ASCII, so the "missing 95 glyphs" error is gone.
+- Fixed Home Assistant button actions on ESPHome not firing when the project had no state links, and `scene.activate` is accepted as an alias for `scene.turn_on` (HA's action is still `scene.turn_on` under the hood). Added a warning when a Home Assistant action is on a non-button widget.
+- Unsaved changes are guarded when you create or open another project, the Problems status updates properly even when the console is closed, and the MCP server is off by default on fresh installs.
+- LV Studio checks GitHub for updates now and shows a "vX.Y.Z available" button left of Run when there is a newer release. Click it to open the release page.
+- Cleaned up all build warnings.
+- Thanks to @ageurtse for the reports and the test files!
+
 ## LV Studio 0.6.3
 
 - Buttons can call a Home Assistant action on press now, so scene buttons are easy: select the button, open Interactions, tick **Call Home Assistant action**, set Action to `scene.turn_on` and Entity ID to your scene (like `scene.movie_night`). It runs when the button is clicked while connected to Home Assistant and works alongside normal click events and Expose tap. Other actions like `script.turn_on` or `light.toggle` work too, and MCP takes `home_assistant_action` on `add_widget` / `update_widget`.
