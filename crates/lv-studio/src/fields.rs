@@ -101,10 +101,25 @@ fn fill_width(ui: &Ui) -> f32 {
     (ui.available_width() - 2.0).max(40.0)
 }
 
+/// `LV_RADIUS_CIRCLE`, the top of the radius range.
+pub const RADIUS_CIRCLE: i64 = 0x7fff;
+
+pub fn radius_text(n: f64) -> String {
+    if n >= RADIUS_CIRCLE as f64 {
+        "Circle".into()
+    } else {
+        format!("{n}")
+    }
+}
+
 pub fn int_edit(ui: &mut Ui, v: &mut i64, min: i64, max: i64) -> bool {
     let w = fill_width(ui);
     let mut val = *v;
-    let r = ui.add_sized([w, theme::H_MD], DragValue::new(&mut val).range(min..=max).speed(if max - min > 1000 { 1.0 } else { 0.5 }));
+    let mut drag = DragValue::new(&mut val).range(min..=max).speed(if max - min > 1000 { 1.0 } else { 0.5 });
+    if (min, max) == (0, RADIUS_CIRCLE) {
+        drag = drag.custom_formatter(|n, _| radius_text(n));
+    }
+    let r = ui.add_sized([w, theme::H_MD], drag);
     if r.changed() {
         *v = val;
         true
@@ -504,7 +519,8 @@ pub fn color_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, hex: &mut String
             .desired_width(hex_rect.width())
             .font(egui::TextStyle::Monospace)
             .frame(egui::Frame::NONE)
-            .margin(egui::Margin::symmetric(4, 2)),
+            .vertical_align(egui::Align::Center)
+            .margin(egui::Margin::symmetric(4, 0)),
     );
     hex_edit_response(ui, &r, &mut buf, &mut *hex, &mut changed);
     rgb = parse_color(hex).unwrap_or(0);

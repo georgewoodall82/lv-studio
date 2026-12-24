@@ -373,7 +373,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
             let parent = drop_target(cx, &payload.0, d);
             let (ox, oy) = parent
                 .and_then(|id| frame.as_ref().and_then(|f| f.rect_of(id)))
-                .map(|r| (r.rect.x, r.rect.y))
+                .map(|r| r.origin)
                 .unwrap_or((0, 0));
             cx.acts.push(Action::AddFromPalette { kind: payload.0.clone(), parent, at: Some((d.x as i32 - ox, d.y as i32 - oy)) });
         }

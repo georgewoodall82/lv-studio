@@ -9,6 +9,7 @@ use lvs_core::model::*;
 use lvs_core::{assets, ops, registry};
 
 use crate::glyphfont::GlyphFont;
+use crate::edit;
 use crate::fields::{self, Refs};
 use crate::icons;
 use crate::outline::kind_icon;
@@ -118,12 +119,11 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
     let p = pal(ui);
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        ui.add_space(8.0);
-        if ui.button(format!("{}  Import…", icons::DOWNLOAD)).clicked() {
+        ui.add_space(theme::S4);
+        if theme::button(ui, "Import…", Some(icons::DOWNLOAD), theme::Kind::Secondary).on_hover_text("PNG · JPG · BMP · GIF · WebP · TTF · OTF").clicked() {
             cx.acts.push(Action::ImportAsset);
         }
-        let formats = "PNG · JPG · BMP · GIF · WebP · TTF · OTF";
-        ui.add(egui::Label::new(theme::caption(ui, formats)).truncate()).on_hover_text(formats);
+        ui.add(egui::Label::new(theme::caption(ui, "Images and fonts")).truncate());
     });
     ui.add_space(4.0);
     let list = cx.s.project.assets.clone();
@@ -391,9 +391,9 @@ fn use_image(cx: &mut Cx, name: &str) {
 // ---------------------------------------------------------------------------------------------
 
 fn create_style(cx: &mut Cx) {
-    let n = cx.s.project.styles.len() + 1;
+    let name = edit::free_name("style", |n| cx.s.project.style(n).is_some());
     cx.s.label_next_edit("Add style");
-    match ops::add_style(&mut cx.s.project, &format!("style{n}")) {
+    match ops::add_style(&mut cx.s.project, &name) {
         Ok(_) => {
             let name = cx.s.project.styles.last().map(|s| s.name.clone());
             cx.ui.inspect_style = name;
@@ -477,7 +477,11 @@ fn styles_tab(ui: &mut Ui, cx: &mut Cx) {
                     ui.close();
                 }
                 if ui.button(format!("{}  Duplicate", icons::COPY)).clicked() {
-                    let _ = ops::duplicate_style(&mut cx.s.project, &s.name, &format!("{}_copy", s.name));
+                    let base = format!("{}_copy", s.name);
+                    let copy = if cx.s.project.style(&base).is_none() { base } else { edit::free_name(&base, |n| cx.s.project.style(n).is_some()) };
+                    if let Err(e) = ops::duplicate_style(&mut cx.s.project, &s.name, &copy) {
+                        cx.toast_err(e);
+                    }
                     ui.close();
                 }
                 if ui.button(format!("{}  Delete", icons::TRASH_2)).clicked() {
@@ -581,21 +585,17 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
         if h.entity.starts_with("climate.") {
             ui.horizontal_wrapped(|ui| {
                 for (attr, title) in [("temperature", "Setpoint"), ("current_temperature", "Room"), ("hvac_action", "Status")] {
-                    if ui.small_button(title).on_hover_text(attr).clicked() {
+                    if ui.button(title).on_hover_text(attr).clicked() {
                         h.attribute = attr.into();
                     }
                 }
             });
         }
         if v.kind == "int" && (h.can_write() || h.write) {
-            let changed = ui
-                .horizontal(|ui| {
-                    let r = theme::toggle(ui, &mut h.write);
-                    ui.label(theme::body("Send changes to Home Assistant"));
-                    r
-                })
-                .inner;
-            let _ = changed;
+            ui.horizontal(|ui| {
+                theme::toggle(ui, &mut h.write);
+                ui.label(theme::body("Send changes to Home Assistant"));
+            });
             if h.write {
                 hint(ui, "Allow the panel to perform actions in Home Assistant. Edits are sent after a short pause.");
                 if h.brightness() {
@@ -649,9 +649,9 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
         let mut want_add = false;
         let open = theme::section_header(ui, "data-vars", "Variables", true, |ui| want_add = add(ui));
         if want_add {
-            let n = cx.s.project.variables.len() + 1;
+            let name = edit::free_name("var", |n| cx.s.project.variable(n).is_some());
             cx.s.label_next_edit("Add variable");
-            if let Err(e) = ops::add_variable(&mut cx.s.project, &format!("var{n}"), "int", json!(0)) {
+            if let Err(e) = ops::add_variable(&mut cx.s.project, &name, "int", json!(0)) {
                 cx.toast_err(e);
             }
         }
@@ -673,6 +673,12 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                     cx.ui.variable_name_edits.retain(|id, _| ids.contains(id));
                     cx.ui.variables_collapsed.retain(|id| ids.contains(id));
                     ui.spacing_mut().item_spacing.y = theme::S2;
+                    // the values take what the widest one needs, so short numbers leave the room to the names; one
+                    // width for every row keeps the columns lined up
+                    let value_text_w = cx.s.project.variables.iter().fold(0.0f32, |widest, v| {
+                        let value = v.value.as_str().map(str::to_string).unwrap_or_else(|| v.value.to_string());
+                        widest.max(ui.painter().layout_no_wrap(value, FontId::proportional(theme::FS_BODY), pal(ui).text).size().x)
+                    });
                     for i in 0..cx.s.project.variables.len() {
                         let id = cx.s.project.variables[i].id;
                         let collapsed = cx.ui.variables_collapsed.contains(&id);
@@ -692,10 +698,11 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                             let avail = (ui.available_width() - 2.0).max(120.0);
                             let chev_w = if esphome { theme::TINY_ICON_HIT } else { 0.0 };
                             let warn_w = if warning.is_some() { 16.0 } else { 0.0 };
-                            let kind_w = (avail * 0.32).clamp(60.0, 80.0);
-                            let value_w = (avail * 0.22).clamp(48.0, 72.0);
+                            let kind_w = 62.0;
                             let gaps = theme::S2 * if esphome { 4.0 } else { 3.0 };
-                            let name_w = (avail - chev_w - warn_w - kind_w - value_w - theme::TINY_ICON_HIT - gaps).max(32.0);
+                            let rest = avail - chev_w - warn_w - kind_w - theme::TINY_ICON_HIT - gaps;
+                            let value_w = (value_text_w + 18.0).clamp(40.0, (rest * 0.45).max(40.0));
+                            let name_w = (rest - value_w).max(32.0);
                             if esphome {
                                 let chevron = if collapsed { icons::CHEVRON_RIGHT } else { icons::CHEVRON_DOWN };
                                 let tip = if collapsed { "Expand variable" } else { "Collapse variable" };
@@ -736,10 +743,10 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                                     egui::ComboBox::from_id_salt(("var-kind", v.id))
                                         .width(kind_w)
                                         .truncate()
-                                        .selected_text(if kind == "int" { "Integer" } else { "String" })
+                                        .selected_text(if kind == "int" { "Int" } else { "Text" })
                                         .show_ui(ui, |ui| {
                                             ui.selectable_value(&mut kind, "int".to_string(), "Integer");
-                                            ui.selectable_value(&mut kind, "string".to_string(), "String");
+                                            ui.selectable_value(&mut kind, "string".to_string(), "Text (string)");
                                         })
                                 })
                                 .inner;
@@ -802,9 +809,9 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
         let mut add_anim = false;
         let open = theme::section_header(ui, "data-anims", "Animations", true, |ui| add_anim = theme::icon_button(ui, icons::PLUS, "New animation", false).clicked());
         if add_anim {
-            let n = cx.s.project.animations.len() + 1;
+            let name = edit::free_name("anim", |n| cx.s.project.animations.iter().any(|a| a.name == n));
             cx.s.label_next_edit("Add animation");
-            match ops::add_animation(&mut cx.s.project, &format!("anim{n}")) {
+            match ops::add_animation(&mut cx.s.project, &name) {
                 Ok(_) => cx.ui.selected_anim = cx.s.project.animations.last().map(|a| a.name.clone()),
                 Err(e) => cx.toast_err(e),
             }
@@ -839,8 +846,6 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
 fn animation_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
     let Some(idx) = cx.s.project.animations.iter().position(|a| a.name == name) else { return };
     ui.indent("anim-ed", |ui| {
-        let mut screens = refs.screens.clone();
-        screens.insert(0, String::new());
         fields::row(ui, "Play on load", |ui| {
             let mut s = cx.s.project.animations[idx].on_screen_load.clone();
             if fields::name_combo(ui, ("anim-load", idx), &refs.screens, &mut s, true) {

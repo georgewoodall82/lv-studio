@@ -2,7 +2,7 @@
 
 use serde_json::json;
 
-use lvs_core::model::{Dim, Id, Widget};
+use lvs_core::model::{Dim, Id, Project, Widget};
 use lvs_core::{ops, registry};
 
 use crate::state::*;
@@ -33,10 +33,15 @@ pub fn delete_selection(cx: &mut Cx) {
             continue;
         }
         let parent = cx.s.project.parent_of(*id);
-        if let Err(e) = ops::remove_widget(&mut cx.s.project, *id) {
-            cx.toast_err(e);
-        } else if next_sel.is_none() {
-            next_sel = parent;
+        match ops::remove_widget(&mut cx.s.project, *id) {
+            Err(e) => cx.toast_err(e),
+            Ok(removed) => {
+                // a whole screen going is easy to miss: the Delete key does it when the screen itself is selected
+                if removed.kind == "screen" {
+                    cx.toast(format!("Deleted screen “{}” · Undo brings it back", removed.name));
+                }
+                next_sel = next_sel.or(parent);
+            }
         }
     }
     cx.s.selection.clear();
@@ -71,28 +76,50 @@ pub fn duplicate_selection(cx: &mut Cx) {
     }
 }
 
-pub fn copy_selection(cx: &mut Cx) {
+/// Put the selected widgets on the editor's clipboard. False when there was nothing to copy.
+pub fn copy_selection(cx: &mut Cx) -> bool {
     let ids = selected_roots(cx);
     let items: Vec<Widget> = ids.iter().filter_map(|i| cx.s.project.find(*i)).filter(|w| w.kind != "screen").cloned().collect();
     if items.is_empty() {
-        return;
+        return false;
     }
     cx.ui.clipboard = serde_json::to_string(&items).ok();
     cx.toast(format!("Copied {} widget{}", items.len(), if items.len() == 1 { "" } else { "s" }));
+    true
+}
+
+/// Take widgets from text pasted from the system clipboard (copied here or in another window). Anything else is
+/// not ours to paste.
+pub fn accept_clipboard(cx: &mut Cx, text: &str) -> bool {
+    let ours = parse_clipboard(text).is_some();
+    if ours {
+        cx.ui.clipboard = Some(text.to_string());
+    }
+    ours
+}
+
+fn parse_clipboard(text: &str) -> Option<Vec<Widget>> {
+    serde_json::from_str::<Vec<Widget>>(text).ok().filter(|w| !w.is_empty() && w.iter().all(|w| w.kind != "screen"))
+}
+
+/// Where pasted widgets go: into the selected widget when it can hold them, else next to it, else on the screen.
+/// A widget that was itself copied gets its copy next to it: pasting straight after copying a button must not put
+/// the new button inside the old one.
+fn paste_target(p: &Project, selected: Option<Id>, screen: Option<Id>, items: &[Widget]) -> Option<Id> {
+    let Some(t) = selected.or(screen) else { return None };
+    let copied = items.iter().any(|i| i.id == t);
+    let holds = p.find(t).is_some_and(|w| w.component.is_none() && items.iter().all(|i| registry::can_contain(&w.kind, &i.kind)));
+    if holds && !copied {
+        Some(t)
+    } else {
+        p.parent_of(t).or(screen)
+    }
 }
 
 pub fn paste(cx: &mut Cx) {
     let Some(text) = cx.ui.clipboard.clone() else { return };
-    let Ok(items) = serde_json::from_str::<Vec<Widget>>(&text) else { return };
-    // target container: selected container, else the parent of the selection, else the screen
-    let mut target = cx.s.selection.first().copied().or(cx.s.current_screen);
-    if let Some(t) = target {
-        let ok = cx.s.project.find(t).map(|w| items.iter().all(|i| registry::can_contain(&w.kind, &i.kind)) && w.component.is_none()).unwrap_or(false);
-        if !ok {
-            target = cx.s.project.parent_of(t).or(cx.s.current_screen);
-        }
-    }
-    let Some(parent) = target else { return };
+    let Some(items) = parse_clipboard(&text) else { return };
+    let Some(parent) = paste_target(&cx.s.project, cx.s.selection.first().copied(), cx.s.current_screen, &items) else { return };
     cx.s.label_next_edit("Paste");
     let mut new = vec![];
     for w in items {
@@ -110,15 +137,37 @@ pub fn paste(cx: &mut Cx) {
     }
 }
 
-pub fn cut_selection(cx: &mut Cx) {
-    copy_selection(cx);
-    delete_selection(cx);
+/// Copy, then delete what was copied. A selected screen cannot be copied, so it is never cut away.
+pub fn cut_selection(cx: &mut Cx) -> bool {
+    let taken = copy_selection(cx);
+    if taken {
+        cx.s.selection.retain(|id| cx.s.project.screen(*id).is_none());
+        delete_selection(cx);
+    }
+    taken
 }
 
 pub fn bring_front(cx: &mut Cx, front: bool) {
-    for id in selected_roots(cx) {
+    for id in z_order(&cx.s.project, selected_roots(cx), front) {
         let _ = ops::reorder(&mut cx.s.project, id, if front { 10_000 } else { -10_000 });
     }
+}
+
+/// The order to move widgets one by one to an end of their parent so they keep their order among themselves:
+/// bottom-most first when bringing to the front, top-most first when sending to the back.
+fn z_order(p: &Project, mut ids: Vec<Id>, front: bool) -> Vec<Id> {
+    let index = |id: Id| p.parent_of(id).and_then(|parent| p.find(parent)).and_then(|w| w.children.iter().position(|c| c.id == id));
+    ids.sort_by_key(|id| index(*id));
+    if !front {
+        ids.reverse();
+    }
+    ids
+}
+
+/// The first of `prefix1`, `prefix2`, … that is not taken (counting the existing items would repeat a name
+/// after one was deleted).
+pub fn free_name(prefix: &str, taken: impl Fn(&str) -> bool) -> String {
+    (1..).map(|n| format!("{prefix}{n}")).find(|n| !taken(n)).unwrap_or_default()
 }
 
 pub fn wrap_in_container(cx: &mut Cx, id: Id) {
@@ -321,5 +370,55 @@ pub fn align_selection(cx: &mut Cx, op: AlignOp) {
             w.x += dx;
             w.y += dy;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lvs_core::templates;
+
+    #[test]
+    fn moving_several_widgets_to_an_end_keeps_their_order() {
+        let mut p = templates::blank("t", 320, 240);
+        let s = p.screens[0].id;
+        let ids: Vec<Id> = (0..4).map(|_| ops::add_widget(&mut p, s, "label", None).unwrap()).collect();
+        for (front, expected) in [(false, [ids[1], ids[3], ids[0], ids[2]]), (true, [ids[0], ids[2], ids[1], ids[3]])] {
+            let mut p = p.clone();
+            // picked in the "wrong" order on purpose
+            for id in z_order(&p, vec![ids[3], ids[1]], front) {
+                ops::reorder(&mut p, id, if front { 10_000 } else { -10_000 }).unwrap();
+            }
+            assert_eq!(p.screens[0].children.iter().map(|c| c.id).collect::<Vec<_>>(), expected, "front: {front}");
+        }
+    }
+
+    #[test]
+    fn pasting_over_the_copied_widget_puts_the_copy_beside_it() {
+        let mut p = templates::blank("t", 320, 240);
+        let s = p.screens[0].id;
+        let button = ops::add_widget(&mut p, s, "button", None).unwrap();
+        let other = ops::add_widget(&mut p, s, "button", None).unwrap();
+        let items = vec![p.find(button).unwrap().clone()];
+        assert_eq!(paste_target(&p, Some(button), Some(s), &items), Some(s));
+        assert_eq!(paste_target(&p, Some(other), Some(s), &items), Some(other));
+        assert_eq!(paste_target(&p, None, Some(s), &items), Some(s));
+    }
+
+    #[test]
+    fn free_names_skip_the_ones_in_use() {
+        assert_eq!(free_name("style", |n| matches!(n, "style1" | "style3")), "style2");
+    }
+
+    #[test]
+    fn only_copied_widgets_are_pasted() {
+        let mut p = templates::blank("t", 320, 240);
+        let s = p.screens[0].id;
+        ops::add_widget(&mut p, s, "label", None).unwrap();
+        let widgets = serde_json::to_string(&p.screens[0].children).unwrap();
+        assert!(parse_clipboard(&widgets).is_some());
+        assert!(parse_clipboard(&serde_json::to_string(&p.screens).unwrap()).is_none());
+        assert!(parse_clipboard("hello").is_none());
+        assert!(parse_clipboard("[]").is_none());
     }
 }

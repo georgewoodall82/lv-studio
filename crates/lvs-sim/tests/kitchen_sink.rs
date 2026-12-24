@@ -437,3 +437,22 @@ fn screen_without_a_theme_has_a_backdrop() {
         }
     }
 }
+
+/// The editor turns a pointer position into x/y with the parent's child origin: LVGL counts from inside the
+/// padding and border, not from the parent's outer edge.
+#[test]
+fn child_origin_is_inside_padding_and_border() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut p = templates::blank("t", 480, 320);
+    let s = p.screens[0].id;
+    let panel = ops::add_widget(&mut p, s, "container", None).unwrap();
+    let style = [("pad_left", 17), ("pad_top", 9), ("border_width", 4)];
+    p.find_mut(panel).unwrap().styles.insert("main".into(), style.iter().map(|(k, v)| (k.to_string(), json!(v))).collect());
+    let child = ops::add_widget(&mut p, panel, "label", None).unwrap();
+    p.find_mut(child).unwrap().align = "top_left".into();
+    let mut eng = Engine::new();
+    let f = eng.render(&SceneSpec::from_project(&p, None, Some(s), false)).unwrap();
+    let (parent, label) = (f.rect_of(panel).unwrap(), f.rect_of(child).unwrap().rect);
+    assert_eq!((label.x, label.y), parent.origin);
+    assert_eq!(parent.origin, (parent.rect.x + 17 + 4, parent.rect.y + 9 + 4));
+}

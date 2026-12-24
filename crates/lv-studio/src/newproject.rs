@@ -13,7 +13,7 @@ use crate::icons;
 use crate::state::*;
 use crate::theme::{self, pal};
 
-const CARD: Vec2 = Vec2::new(150.0, 152.0);
+const CARD: Vec2 = Vec2::new(150.0, 168.0);
 
 fn row<R>(ui: &mut Ui, label: &str, add: impl FnOnce(&mut Ui) -> R) -> R {
     fields::row(ui, label, add)
@@ -281,8 +281,14 @@ fn select(form: &mut NewProjectForm, b: &'static Board) {
 // Starter project
 // ---------------------------------------------------------------------------------------------
 
-fn framework_card(ui: &mut Ui, fw: Framework, selected: bool, blurb: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width().min(250.0), 86.0), Sense::click());
+/// Height a framework card of `width` needs for its blurb.
+fn framework_card_height(ui: &Ui, width: f32, blurb: &str) -> f32 {
+    let g = ui.painter().layout(blurb.to_string(), egui::FontId::proportional(theme::FS_CAPTION), pal(ui).text_dim, width - 24.0);
+    32.0 + g.size().y + 12.0
+}
+
+fn framework_card(ui: &mut Ui, fw: Framework, selected: bool, blurb: &str, size: Vec2) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     let p = pal(ui);
     ui.painter().rect_filled(rect, theme::R_MD, if selected { p.bg_selected } else if resp.hovered() { p.bg_raised } else { p.bg_input });
     ui.painter().rect_stroke(rect, theme::R_MD, Stroke::new(if selected { 1.5 } else { 1.0 }, if selected { p.accent } else { p.border }), egui::StrokeKind::Inside);
@@ -349,22 +355,29 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
                     form.framework = *f;
                 }
             }
-            ui.horizontal_wrapped(|ui| {
-                ui.spacing_mut().item_spacing = Vec2::new(10.0, 10.0);
-                for (fw, blurb) in [
-                    (Framework::EspIdf, "C. Espressif's own framework. Best for bigger projects. Needs ESP-IDF installed."),
-                    (Framework::Arduino, "C. The easiest start. Open the .ino in the Arduino IDE and press Upload."),
-                    (Framework::MicroPython, "Python. MicroPython with LVGL: build the firmware once, then copy Python files to the board."),
-                    (Framework::CircuitPython, "Python. CircuitPython with LVGL (omnipython-lvgl): build the firmware once, then copy files to the CIRCUITPY drive."),
-                ] {
-                    if !avail.contains(&fw) {
-                        continue;
+            let cards: Vec<(Framework, &str)> = [
+                (Framework::EspIdf, "C. Espressif's own framework. Best for bigger projects. Needs ESP-IDF installed."),
+                (Framework::Arduino, "C. The easiest start. Open the .ino in the Arduino IDE and press Upload."),
+                (Framework::MicroPython, "Python. MicroPython with LVGL: build the firmware once, then copy Python files to the board."),
+                (Framework::CircuitPython, "Python. CircuitPython with LVGL (omnipython-lvgl): build the firmware once, then copy files to the CIRCUITPY drive."),
+            ]
+            .into_iter()
+            .filter(|(fw, _)| avail.contains(fw))
+            .collect();
+            // two equal columns, every card as tall as the longest blurb needs
+            let gap = theme::S4;
+            let card_w = ((ui.available_width() - gap) / 2.0).floor().max(140.0);
+            let card_h = cards.iter().map(|(_, blurb)| framework_card_height(ui, card_w, blurb)).fold(0.0, f32::max);
+            for pair in cards.chunks(2) {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = gap;
+                    for &(fw, blurb) in pair {
+                        if framework_card(ui, fw, form.framework == fw, blurb, Vec2::new(card_w, card_h)).clicked() {
+                            form.framework = fw;
+                        }
                     }
-                    if framework_card(ui, fw, form.framework == fw, blurb).clicked() {
-                        form.framework = fw;
-                    }
-                }
-            });
+                });
+            }
             if let Some(t) = &target {
                 if avail.is_empty() {
                     crate::hwedit::status(ui, &t.hw);
@@ -382,13 +395,18 @@ pub fn starter(ctx: &egui::Context, cx: &mut Cx, form: &mut StarterForm) -> (boo
             }
             #[cfg(not(target_arch = "wasm32"))]
             row(ui, "Location", |ui| {
-                if theme::button(ui, "Browse…", Some(icons::FOLDER_OPEN), theme::Kind::Secondary).clicked() {
-                    if let Some(d) = rfd::FileDialog::new().set_title("Choose where to create the project").set_directory(&form.parent).pick_folder() {
-                        form.parent = d;
+                // right to left: the button keeps its size and the path gets what is left, as in Project settings
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::button(ui, "Browse…", Some(icons::FOLDER_OPEN), theme::Kind::Secondary).clicked() {
+                        if let Some(d) = rfd::FileDialog::new().set_title("Choose where to create the project").set_directory(&form.parent).pick_folder() {
+                            form.parent = d;
+                        }
                     }
-                }
-                let path = form.parent.display().to_string();
-                ui.add(egui::Label::new(theme::caption(ui, &path)).truncate()).on_hover_text(path);
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let path = form.parent.display().to_string();
+                        ui.add(egui::Label::new(theme::body_small(&path)).truncate()).on_hover_text(path);
+                    });
+                });
             });
             #[cfg(not(target_arch = "wasm32"))]
             {

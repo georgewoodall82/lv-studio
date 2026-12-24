@@ -490,10 +490,10 @@ impl eframe::App for App {
 
         // ---- layout ---------------------------------------------------------------------------
         let mcp_state = (self.mcp.port(), self.mcp.error.clone());
-        egui::Panel::top("menubar").exact_size(28.0).frame(egui::Frame::NONE.fill(pal(ui).bg_app).inner_margin(egui::Margin::symmetric(8, 0))).show(ui, |ui| {
+        egui::Panel::top("menubar").exact_size(28.0).frame(egui::Frame::NONE.fill(pal(ui).bg_app).inner_margin(egui::Margin { left: 8, right: 8, top: 3, bottom: 0 })).show(ui, |ui| {
             menu_bar(ui, &mut cx);
         });
-        egui::Panel::top("toolbar").exact_size(40.0).frame(egui::Frame::NONE.fill(pal(ui).bg_panel).inner_margin(egui::Margin::symmetric(8, 0)).stroke(Stroke::new(1.0, pal(ui).border))).show(ui, |ui| {
+        egui::Panel::top("toolbar").exact_size(40.0).frame(egui::Frame::NONE.fill(pal(ui).bg_panel).inner_margin(egui::Margin::symmetric(8, 0))).show(ui, |ui| {
             toolbar(ui, &mut cx, update_info.as_ref());
         });
         egui::Panel::bottom("status").exact_size(24.0).frame(egui::Frame::NONE.fill(pal(ui).bg_app).inner_margin(egui::Margin::symmetric(10, 0)).stroke(Stroke::new(1.0, pal(ui).border))).show(ui, |ui| {
@@ -828,8 +828,15 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
         }
         Action::Delete => edit::delete_selection(cx),
         Action::Duplicate => edit::duplicate_selection(cx),
-        Action::Copy => edit::copy_selection(cx),
-        Action::Cut => edit::cut_selection(cx),
+        // also onto the system clipboard, so Ctrl/⌘ V has something to deliver (and another window can paste it)
+        Action::Copy | Action::Cut => {
+            let taken = if matches!(a, Action::Cut) { edit::cut_selection(cx) } else { edit::copy_selection(cx) };
+            if taken {
+                if let Some(json) = &cx.ui.clipboard {
+                    ctx.copy_text(json.clone());
+                }
+            }
+        }
         Action::Paste => edit::paste(cx),
         Action::BringFront => edit::bring_front(cx, true),
         Action::SendBack => edit::bring_front(cx, false),
@@ -869,6 +876,9 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
         }
         Action::NewScreen => edit::add_screen(cx),
         Action::CommandPalette => {
+            if matches!(cx.ui.dialog, Some(Dialog::Welcome)) {
+                cx.ui.dialog = None;
+            }
             cx.ui.cmd_open = true;
             cx.ui.cmd_focus = true;
             cx.ui.cmd_query.clear();
@@ -1302,6 +1312,11 @@ fn shortcuts(ctx: &egui::Context, cx: &mut Cx) {
     if consume(cmd, Key::S) {
         cx.acts.push(Action::Save);
     }
+    // A dialog owns the keyboard: nothing behind it may be edited. The welcome screen is the exception for
+    // the ways out of it that it advertises.
+    if !matches!(cx.ui.dialog, None | Some(Dialog::Welcome)) {
+        return;
+    }
     if consume(cmd, Key::O) {
         cx.acts.push(Action::OpenDialog);
     }
@@ -1310,6 +1325,10 @@ fn shortcuts(ctx: &egui::Context, cx: &mut Cx) {
     }
     if consume(cmd, Key::K) {
         cx.acts.push(Action::CommandPalette);
+    }
+    // the welcome screen ends here; the command palette handles its own keys
+    if cx.ui.dialog.is_some() || cx.ui.cmd_open {
+        return;
     }
     if consume(cmd, Key::E) {
         cx.acts.push(Action::ExportCode);
@@ -1351,14 +1370,16 @@ fn shortcuts(ctx: &egui::Context, cx: &mut Cx) {
     if consume(cmd, Key::D) {
         cx.acts.push(Action::Duplicate);
     }
-    if consume(cmd, Key::C) {
-        cx.acts.push(Action::Copy);
-    }
-    if consume(cmd, Key::X) {
-        cx.acts.push(Action::Cut);
-    }
-    if consume(cmd, Key::V) {
-        cx.acts.push(Action::Paste);
+    // Ctrl/⌘ C, X and V never arrive as key presses: the window system integration turns them into clipboard
+    // events. Selected text in a label is egui's to copy.
+    let text_selected = ctx.with_plugin(|s: &mut egui::text_selection::LabelSelectionState| s.has_selection()).unwrap_or(false);
+    for event in ctx.input(|i| i.events.clone()) {
+        match event {
+            egui::Event::Copy if !text_selected => cx.acts.push(Action::Copy),
+            egui::Event::Cut if !text_selected => cx.acts.push(Action::Cut),
+            egui::Event::Paste(text) if edit::accept_clipboard(cx, &text) => cx.acts.push(Action::Paste),
+            _ => {}
+        }
     }
     if consume(cmd, Key::A) {
         cx.acts.push(Action::SelectAll);
@@ -1376,8 +1397,6 @@ fn shortcuts(ctx: &egui::Context, cx: &mut Cx) {
     if consume(Modifiers::NONE, Key::Escape) {
         if cx.ui.inline_edit.is_some() {
             cx.ui.inline_edit = None;
-        } else if cx.ui.cmd_open {
-            cx.ui.cmd_open = false;
         } else if let Some(cs) = cx.s.current_screen {
             cx.s.select(cs);
         }
@@ -1485,23 +1504,63 @@ fn file_menu_contents(ui: &mut Ui, cx: &mut Cx) {
     }
 }
 
+/// A quiet toolbar control: an optional icon, a label and, for a list, a chevron. It has no box until it is
+/// hovered or open, and everything in it is centred on one line.
+fn toolbar_button(ui: &mut Ui, icon: Option<&str>, label: egui::WidgetText, chevron: bool, dot: bool) -> egui::Response {
+    let p = pal(ui);
+    let icon_font = |size| FontId::new(size, FontFamily::Name(theme::ICON_FAMILY.into()));
+    let text = label.into_galley(ui, Some(egui::TextWrapMode::Truncate), 220.0, egui::TextStyle::Body);
+    let part = |shown: bool, w: f32| if shown { w + theme::S3 } else { 0.0 };
+    let width = theme::S4 * 2.0 + part(icon.is_some(), 15.0) + text.size().x + part(dot, 6.0) + part(chevron, 12.0);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, theme::H_MD), Sense::click());
+    let open = chevron && egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(&resp));
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    if open || resp.hovered() || resp.has_focus() {
+        let outline = if resp.has_focus() { Stroke::new(1.0, p.focus) } else { Stroke::NONE };
+        ui.painter().rect(rect, theme::R_MD, p.bg_hover, outline, egui::StrokeKind::Inside);
+    }
+    let mid = rect.center().y;
+    let mut x = rect.left() + theme::S4;
+    if let Some(glyph) = icon {
+        ui.painter().text(egui::pos2(x, mid), Align2::LEFT_CENTER, glyph, icon_font(15.0), p.text_dim);
+        x += 15.0 + theme::S3;
+    }
+    let size = text.size();
+    ui.painter().galley(egui::pos2(x, mid - size.y / 2.0), text, p.text);
+    x += size.x + theme::S3;
+    if dot {
+        ui.painter().circle_filled(egui::pos2(x + 3.0, mid), 3.0, p.accent);
+        x += 6.0 + theme::S3;
+    }
+    if chevron {
+        ui.painter().text(egui::pos2(x, mid), Align2::LEFT_CENTER, icons::CHEVRON_DOWN, icon_font(12.0), p.text_dim);
+    }
+    resp
+}
+
 fn project_menu_button(ui: &mut Ui, cx: &mut Cx) {
     let name = cx.s.project.name.clone();
     let shown = if name.chars().count() > 20 { format!("{}…", name.chars().take(19).collect::<String>()) } else { name.clone() };
-    let resp = ui.menu_button(theme::body_medium(shown), |ui| {
-        file_menu_contents(ui, cx);
-    }).response;
-    let _ = resp.on_hover_text(format!("{name}\nProject menu: new, open, save, export"));
+    let dirty = cx.s.dirty;
+    let resp = toolbar_button(ui, None, theme::body_medium(shown).into(), true, dirty);
+    let unsaved = if dirty { " (unsaved changes)" } else { "" };
+    let resp = resp.on_hover_text(format!("{name}{unsaved}\nProject menu: new, open, save, export"));
+    egui::Popup::menu(&resp).show(|ui| file_menu_contents(ui, cx));
 }
 
 fn device_selector(ui: &mut Ui, cx: &mut Cx) {
     let cur = cx.s.project.display.device.clone();
     let mut chosen = None;
-    egui::ComboBox::from_id_salt("device")
-        .width(176.0)
-        .truncate()
-        .selected_text(format!("{}  {}", icons::MONITOR, cur))
-        .show_ui(ui, |ui| {
+    let resp = toolbar_button(ui, Some(icons::MONITOR), theme::body(cur.clone()).into(), true, false)
+        .on_hover_text("Device: the display the project is designed for");
+    egui::Popup::menu(&resp).show(|ui| {
+        // one line per device, and all of them when the window is tall enough
+        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+        let room = ui.ctx().content_rect().height() - 120.0;
+        // (a popup offers only 400 px to begin with, hence the minimum as well)
+        egui::ScrollArea::vertical().max_height(room).min_scrolled_height(room).show(ui, |ui| {
             for (i, d) in templates::DEVICES.iter().enumerate() {
                 if ui.selectable_label(cur == d.name, d.name).clicked() {
                     chosen = Some(i);
@@ -1510,9 +1569,9 @@ fn device_selector(ui: &mut Ui, cx: &mut Cx) {
             ui.separator();
             if ui.button("Custom resolution…").clicked() {
                 cx.acts.push(Action::ShowSettings(SettingsTab::Display));
-                ui.close();
             }
         });
+    });
     if let Some(i) = chosen {
         templates::apply_device(&mut cx.s.project, &templates::DEVICES[i]);
         cx.ui.fit_pending = true;
@@ -1523,7 +1582,7 @@ fn app_theme_button(ui: &mut Ui, cx: &mut Cx) {
     let dark = cx.s.project.theme.dark;
     let label = if dark { "App theme: Dark" } else { "App theme: Light" };
     let glyph = if dark { icons::MOON } else { icons::SUN };
-    if theme::button(ui, label, Some(glyph), theme::Kind::Secondary)
+    if toolbar_button(ui, Some(glyph), theme::body(label).into(), false, false)
         .on_hover_text("The LVGL app theme used by the project (click to switch dark/light)")
         .clicked()
     {
@@ -1675,49 +1734,29 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn toolbar(ui: &mut Ui, cx: &mut Cx, update_info: Option<&update::UpdateInfo>) {
-    let p = pal(ui);
-    let avail = ui.available_width();
-    // Reserve room for the update badge only when it is shown: the right actions stay pinned
-    // to the right edge, and nothing shifts while the check is still running.
-    let right_w = if update_info.is_some() { 350.0 } else { 190.0 };
-    let left_w = (avail * 0.34).clamp(230.0, 320.0).min((avail - right_w - 230.0).max(180.0));
-    // Allocate the whole row up front: `allocate_ui_with_layout` only advances by the space its contents
-    // actually use, which would leave the right zone short of the panel edge. The zones get fixed rects.
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(avail, 40.0), Sense::hover());
-    let left_rect = egui::Rect::from_min_max(rect.min, egui::pos2((rect.left() + left_w).min(rect.right()), rect.bottom()));
-    let mid_left = left_rect.right();
-    let mid_right = (rect.right() - right_w).max(mid_left);
-    let mid_rect = egui::Rect::from_min_max(egui::pos2(mid_left, rect.top()), egui::pos2(mid_right, rect.bottom()));
-    let right_rect = egui::Rect::from_min_max(egui::pos2(mid_right, rect.top()), rect.max);
+    // one row: what you are working on flows from the left, building it is pinned to the right
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 40.0), Sense::hover());
 
-    // ---- document zone ---------------------------------------------------------------------
-    let mut left = ui.new_child(egui::UiBuilder::new().id_salt("toolbar-left").max_rect(left_rect).layout(Layout::left_to_right(Align::Center)));
+    let mut left = ui.new_child(egui::UiBuilder::new().id_salt("toolbar-left").max_rect(rect).layout(Layout::left_to_right(Align::Center)));
     left.spacing_mut().item_spacing.x = theme::S2;
     project_menu_button(&mut left, cx);
-    if cx.s.dirty {
-        left.label(RichText::new("●").color(p.accent).size(9.0)).on_hover_text("Unsaved changes");
-    }
     theme::separator_v(&mut left);
     let undo_tip = format!("Undo ({})", theme::shortcut_label(left.ctx(), Modifiers::COMMAND, "Z"));
-    if theme::icon_button(&mut left, icons::UNDO_2, &undo_tip, false).clicked() && cx.s.can_undo() {
+    let can_undo = cx.s.can_undo();
+    if left.add_enabled_ui(can_undo, |ui| theme::icon_button(ui, icons::UNDO_2, &undo_tip, false)).inner.clicked() {
         cx.acts.push(Action::Undo);
     }
     let redo_tip = format!("Redo ({})", theme::shortcut_label(left.ctx(), Modifiers::COMMAND | Modifiers::SHIFT, "Z"));
-    if theme::icon_button(&mut left, icons::REDO_2, &redo_tip, false).clicked() && cx.s.can_redo() {
+    let can_redo = cx.s.can_redo();
+    if left.add_enabled_ui(can_redo, |ui| theme::icon_button(ui, icons::REDO_2, &redo_tip, false)).inner.clicked() {
         cx.acts.push(Action::Redo);
     }
-
-    // ---- device + app theme zone -----------------------------------------------------------
-    let mut middle = ui.new_child(egui::UiBuilder::new().id_salt("toolbar-middle").max_rect(mid_rect).layout(Layout::left_to_right(Align::Center)));
-    middle.spacing_mut().item_spacing.x = theme::S3;
-    middle.add_space(theme::S4);
-    let device_caption = theme::caption(&mut middle, "Device");
-    middle.label(device_caption);
-    device_selector(&mut middle, cx);
-    app_theme_button(&mut middle, cx);
+    theme::separator_v(&mut left);
+    device_selector(&mut left, cx);
+    app_theme_button(&mut left, cx);
 
     // ---- build actions zone ----------------------------------------------------------------
-    let mut right = ui.new_child(egui::UiBuilder::new().id_salt("toolbar-right").max_rect(right_rect).layout(Layout::right_to_left(Align::Center)));
+    let mut right = ui.new_child(egui::UiBuilder::new().id_salt("toolbar-right").max_rect(rect).layout(Layout::right_to_left(Align::Center)));
     right.spacing_mut().item_spacing.x = theme::S3;
     let export_tip = format!(
         "Generate the code: C, MicroPython, CircuitPython or ESPHome ({})",
@@ -1785,7 +1824,10 @@ fn update_badge(ui: &mut Ui, info: &update::UpdateInfo) -> egui::Response {
 
 fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
     let p = pal(ui);
+    // the canvas (and its rulers) starts right under the strip: no strip of background in between
+    let gap = std::mem::take(&mut ui.spacing_mut().item_spacing.y);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 32.0), Sense::hover());
+    ui.spacing_mut().item_spacing.y = gap;
     ui.painter().rect_filled(rect, 0.0, p.bg_panel);
     ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, p.border));
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect.shrink2(Vec2::new(theme::S4, 0.0))).layout(Layout::left_to_right(Align::Center)));
@@ -1795,8 +1837,8 @@ fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
         ui.set_width(150.0);
         theme::segmented(ui, "center-mode", &[(CenterTab::Design, "Design"), (CenterTab::Code, "Code")], &mut cx.ui.center_tab);
     });
-    theme::separator_v(&mut child);
     if cx.ui.center_tab == CenterTab::Design {
+        theme::separator_v(&mut child);
         // screen tabs
         let screens: Vec<(u32, String)> = cx.s.project.screens.iter().map(|s| (s.id, s.name.clone())).collect();
         for (id, name) in screens {
@@ -2001,7 +2043,7 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
         a("Undo", &sc(cmd, "Z"), Action::Undo),
         a("Redo", &sc(cmd_shift, "Z"), Action::Redo),
         a("Duplicate selection", &sc(cmd, "D"), Action::Duplicate),
-        a("Delete selection", "Del", Action::Delete),
+        a("Delete selection", "Delete", Action::Delete),
         a("Zoom to fit", &sc(cmd, "0"), Action::ZoomFit),
         a("Actual size", &sc(cmd, "1"), Action::Zoom100),
         a("New screen", "", Action::NewScreen),

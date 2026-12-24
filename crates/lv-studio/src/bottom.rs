@@ -19,14 +19,14 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let export_warnings = cx.ui.export_warnings.clone();
     let errors = problems.iter().filter(|i| i.level == Level::Error).count();
     let warns = problems.iter().filter(|i| i.level == Level::Warning).count() + export_warnings.len();
-    let problems_label = format!("Problems  {}", if errors + warns > 0 { format!("{}", errors + warns) } else { "·".into() });
+    let problems_label = if errors + warns > 0 { format!("Problems  {}", errors + warns) } else { "Problems".into() };
     // `horizontal`, not `horizontal_centered`: the latter allocates the panel's full available
     // height, which made the resizable dock panel measure (and persist) a huge height.
     ui.horizontal(|ui| {
         ui.set_min_height(theme::TAB_H);
         ui.add_space(theme::S3);
         let items = [(BottomTab::Console, "Console", None), (BottomTab::Problems, problems_label.as_str(), None)];
-        let tabs_w = (ui.available_width() - 92.0).max(120.0);
+        let tabs_w = (ui.available_width() - 92.0).clamp(120.0, 220.0);
         ui.allocate_ui_with_layout(Vec2::new(tabs_w, theme::TAB_H), Layout::left_to_right(Align::Center), |ui| {
             ui.set_width(tabs_w);
             theme::tabs(ui, "bottom-tabs", &items, &mut cx.ui.bottom_tab);

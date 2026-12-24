@@ -70,6 +70,9 @@ pub struct WidgetRect {
     pub clip: Rect,
     /// Hidden (own flag or an ancestor's) or entirely clipped away by an ancestor.
     pub hidden: bool,
+    /// Where a child at position 0,0 goes: inside the padding and border, moved by the scroll position.
+    #[serde(default)]
+    pub origin: (i32, i32),
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]

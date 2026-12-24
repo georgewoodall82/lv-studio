@@ -42,7 +42,8 @@ pub fn modal(ctx: &egui::Context, title: &str, width: f32, body: impl FnOnce(&mu
     // short dialogs auto-size to their content, while tall dialogs scroll inside it.
     let max_outer_h = (screen.height() * 0.88).max(160.0);
     let min_outer_h = max_outer_h.min(180.0);
-    let mut close = false;
+    // Escape closes an open list or popup first
+    let mut close = !egui::Popup::is_any_open(ctx) && ctx.input(|i| i.key_pressed(egui::Key::Escape));
     egui::Window::new(theme::title(title))
         .title_bar(false)
         .collapsible(false)
@@ -293,11 +294,15 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                             form_row(ui, "Round display", |ui| {
                                 theme::toggle(ui, &mut d.round);
                             });
-                            form_row(ui, "Pixel density", |ui| {
-                                ui.add(egui::DragValue::new(&mut d.dpi).range(40..=600));
-                                ui.label(theme::caption(ui, "dots per inch — scales LVGL's default font and spacing"));
-                            });
-                            form_row(ui, "Color format", |ui| {
+                            crate::fields::row_hint(
+                                ui,
+                                "Pixel density",
+                                |ui| {
+                                    ui.add(egui::DragValue::new(&mut d.dpi).range(40..=600).suffix(" dpi"));
+                                },
+                                "Scales LVGL's default font and spacing.",
+                            );
+                            crate::fields::row_hint(ui, "Color format", |ui| {
                                 const FORMATS: [&str; 4] = ["RGB565", "RGB888", "ARGB8888", "XRGB8888"];
                                 let mut idx = FORMATS.iter().position(|f| *f == d.color_format).unwrap_or(0);
                                 if theme::segmented(
@@ -308,8 +313,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                                 ) {
                                     d.color_format = FORMATS[idx].to_string();
                                 }
-                                ui.label(theme::caption(ui, "the preview renders in it, like the device"));
-                            });
+                            }, "The preview renders in it, like the device.");
                         }
                         SettingsTab::Theme => {
                             let theme_name = cx.s.project.theme.name.clone();
@@ -777,9 +781,9 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                         ui.add_space(theme::S2);
                         ui.label(theme::heading(group.title()));
                         ui.add_space(theme::S1);
-                        egui::Grid::new(("shortcuts-grid", group.title())).num_columns(2).spacing([16.0, 6.0]).show(ui, |ui| {
+                        egui::Grid::new(("shortcuts-grid", group.title())).num_columns(2).min_col_width(210.0).spacing([16.0, 6.0]).show(ui, |ui| {
                             for def in defs {
-                                ui.horizontal_wrapped(|ui| {
+                                ui.horizontal(|ui| {
                                     ui.spacing_mut().item_spacing.x = theme::S2;
                                     for (i, chord) in def.chords.iter().enumerate() {
                                         if i > 0 {
@@ -861,7 +865,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                 cx.ui.dialog = None;
                 crate::app::run_pending(cx, pending.clone());
                 // leave `close` false so a dialog opened by run_pending survives
-            } else if cancel {
+            } else if cancel || closed {
                 if let Pending::NewProject(form) = &pending {
                     if form.confirmed {
                         let mut f = (**form).clone();
@@ -873,8 +877,6 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                 } else {
                     close = true;
                 }
-            } else if closed {
-                close = true;
             }
         }
         Dialog::Welcome => {
@@ -945,9 +947,6 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
             }
         }
     }
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        close = true;
-    }
     if close {
         cx.ui.dialog = None;
     }
@@ -1012,9 +1011,12 @@ fn welcome_start(ui: &mut Ui, width: f32, recent: &[String], flags: &mut Welcome
             ui.add_space(theme::S1);
             for r in existing {
                 let name = std::path::Path::new(r).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_else(|| r.clone());
-                let resp = ui.add_sized(
-                    [width, 28.0],
-                    egui::Button::new(theme::body_small(format!("{}  {}", icons::FILE_CODE, name))).frame_when_inactive(false),
+                // a list reads from the left: the empty growing atom takes the rest of the row
+                let resp = ui.add(
+                    egui::Button::new((theme::body_small(format!("{}  {}", icons::FILE_CODE, name)), egui::Atom::grow()))
+                        .frame_when_inactive(false)
+                        .truncate()
+                        .min_size(Vec2::new(width, 28.0)),
                 );
                 if resp.on_hover_text(r).clicked() {
                     flags.open_path = Some(std::path::PathBuf::from(r));

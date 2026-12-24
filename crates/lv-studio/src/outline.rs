@@ -108,13 +108,16 @@ fn tree_row(ui: &mut Ui, cx: &mut Cx, w: &Widget, depth: usize, filter: &str, ro
 
     // painting
     let hovered = resp.hovered() || cx.ui.hover == Some(w.id);
-    if selected || is_current_screen {
+    if selected {
         ui.painter().rect_filled(rect, 0.0, p.bg_selected);
-        ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(2.0, row_h)), 0.0, p.accent);
     } else if hovered {
         ui.painter().rect_filled(rect, 0.0, theme::Palette::tint(p.bg_hover, 0.7));
     } else if is_screen {
         ui.painter().rect_filled(rect, 0.0, theme::Palette::tint(p.bg_raised, 0.6));
+    }
+    // the screen on the canvas keeps its accent bar even while one of its widgets is selected
+    if selected || is_current_screen {
+        ui.painter().rect_filled(Rect::from_min_size(rect.min, Vec2::new(2.0, row_h)), 0.0, p.accent);
     }
     let indent = 8.0 + depth as f32 * 14.0;
     // indent guides
@@ -356,7 +359,7 @@ pub fn context_menu(ui: &mut Ui, cx: &mut Cx, id: Id) {
             ui.close();
         }
         if theme::menu_item(ui, Some(icons::CLIPBOARD_COPY), "Copy", Some((cmd, "C")), true).clicked() {
-            edit::copy_selection(cx);
+            cx.acts.push(Action::Copy);
             ui.close();
         }
     }
@@ -404,7 +407,7 @@ pub fn context_menu(ui: &mut Ui, cx: &mut Cx, id: Id) {
             }
             ui.close();
         }
-        if theme::menu_item(ui, Some(icons::TRASH_2), "Delete", Some((none, "Del")), true).clicked() {
+        if theme::menu_item(ui, Some(icons::TRASH_2), "Delete", Some((none, "Delete")), true).clicked() {
             edit::delete_selection(cx);
             ui.close();
         }

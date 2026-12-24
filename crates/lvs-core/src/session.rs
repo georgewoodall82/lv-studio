@@ -123,6 +123,9 @@ impl Session {
             self.redo.clear();
             self.pending = false;
             self.pending_label = "Edit".into();
+        } else if !interacting {
+            // a labelled edit that changed nothing must not name the next one
+            self.pending_label = "Edit".into();
         }
         changed
     }

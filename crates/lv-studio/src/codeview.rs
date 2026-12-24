@@ -62,6 +62,7 @@ pub fn highlight_as(src: &str, dark: bool, max_lines: usize, lang: Lang) -> Layo
     job.wrap.max_width = f32::INFINITY;
     let fmt = |c: Color32| TextFormat { font_id: font.clone(), color: c, ..Default::default() };
     let mut lines = 0;
+    let mut in_comment = false;
     for line in src.lines() {
         lines += 1;
         if lines > max_lines {
@@ -69,14 +70,31 @@ pub fn highlight_as(src: &str, dark: bool, max_lines: usize, lang: Lang) -> Layo
             break;
         }
         let t = line.trim_start();
-        if t.starts_with('#') {
+        // the rest of a /* comment opened on an earlier line
+        let mut start = 0;
+        if in_comment {
+            match line.find("*/") {
+                Some(end) => {
+                    start = end + 2;
+                    in_comment = false;
+                    job.append(&line[..start], 0.0, fmt(c_com));
+                }
+                None => start = line.len(),
+            }
+            if start == line.len() {
+                if in_comment {
+                    job.append(line, 0.0, fmt(c_com));
+                }
+                job.append("\n", 0.0, fmt(c_text));
+                continue;
+            }
+        } else if t.starts_with('#') {
             job.append(line, 0.0, fmt(if lang == Lang::Hash { c_com } else { c_pre }));
             job.append("\n", 0.0, fmt(c_text));
             continue;
         }
         let b = line.as_bytes();
-        let mut i = 0;
-        let mut in_block = false;
+        let mut i = start;
         while i < b.len() {
             let c = b[i] as char;
             if lang == Lang::Hash && c == '#' {
@@ -86,10 +104,11 @@ pub fn highlight_as(src: &str, dark: bool, max_lines: usize, lang: Lang) -> Layo
                 job.append(&line[i..], 0.0, fmt(c_com));
                 i = b.len();
             } else if lang == Lang::C && c == '/' && i + 1 < b.len() && b[i + 1] as char == '*' {
-                let end = line[i + 2..].find("*/").map(|e| i + 2 + e + 2).unwrap_or(b.len());
+                let end = line[i + 2..].find("*/").map(|e| i + 2 + e + 2);
+                in_comment = end.is_none();
+                let end = end.unwrap_or(b.len());
                 job.append(&line[i..end], 0.0, fmt(c_com));
                 i = end;
-                in_block = true;
             } else if c == '"' {
                 let mut j = i + 1;
                 while j < b.len() && !(b[j] as char == '"' && b[j - 1] as char != '\\') {
@@ -136,7 +155,6 @@ pub fn highlight_as(src: &str, dark: bool, max_lines: usize, lang: Lang) -> Layo
                 i = j;
             }
         }
-        let _ = in_block;
         job.append("\n", 0.0, fmt(c_text));
     }
     job
@@ -197,9 +215,6 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
                             if let Some(dir) = &exp.dir {
                                 crate::app::open_folder(dir);
                             }
-                        }
-                        if theme::button(ui, "View code", Some(icons::CODE_XML), theme::Kind::Secondary).on_hover_text("Switch to the generated code tab").clicked() {
-                            cx.ui.center_tab = CenterTab::Code;
                         }
                     });
                 });

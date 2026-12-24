@@ -886,6 +886,11 @@ impl Engine {
                     rect: Rect { x: a.x1, y: a.y1, w: a.x2 - a.x1 + 1, h: a.y2 - a.y1 + 1 },
                     clip: if own_empty { Rect { x: a.x1, y: a.y1, w: a.x2 - a.x1 + 1, h: a.y2 - a.y1 + 1 } } else { clip },
                     hidden: hidden || clipped_out,
+                    origin: {
+                        let mut content: lv::lv_area_t = std::mem::zeroed();
+                        lv::lv_obj_get_content_coords(o, &mut content);
+                        (content.x1 - lv::lv_obj_get_scroll_x(o), content.y1 - lv::lv_obj_get_scroll_y(o))
+                    },
                 });
             }
             self.seq += 1;

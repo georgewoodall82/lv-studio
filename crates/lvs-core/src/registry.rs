@@ -578,7 +578,7 @@ fn build_widgets() -> Vec<WidgetDef> {
         int("rotation", "Rotation", 0, 360, "0", "Arc"),
         en("mode", "Mode", "arc_mode", "\"normal\"", "Arc"),
         helped(boolean("display_only", "Display only", "false", "Arc"), "Gauge use: hides the knob and ignores touch, so the arc cannot be dragged."),
-        helped(boolean("show_indicator", "Show indicator", "true", "Arc"), "Turn off to draw only the background track (e.g. coloured zone rings)."),
+        helped(boolean("show_indicator", "Show indicator", "true", "Arc"), "Turn off to draw only the background track (e.g. colored zone rings)."),
     ], 0, 0));
     v.push(base("bar", "Bar", "Display", "▰", "A progress bar.", &["main", "indicator"], vec![
         int("value", "Value", -100000, 100000, "0", "Bar"),

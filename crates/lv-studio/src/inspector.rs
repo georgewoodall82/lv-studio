@@ -166,12 +166,13 @@ fn dim_edit(ui: &mut Ui, id: impl std::hash::Hash + Copy, d: &mut Dim, content_l
                 }
             }
             Dim::Pct(v) => {
-                if ui.add_sized([num_w, 22.0], egui::DragValue::new(v).range(0..=1000).suffix("%")).changed() {
+                if ui.add_sized([num_w, 22.0], egui::DragValue::new(v).range(0..=1000)).changed() {
                     changed = true;
                 }
             }
             Dim::Content => {
-                ui.add_sized([num_w, 22.0], egui::Label::new(theme::caption(ui, content_label)));
+                // no number to type: the list beside it says how the size is found
+                ui.add_sized([num_w, 22.0], egui::Label::new(theme::caption(ui, "—")));
             }
         }
         egui::ComboBox::from_id_salt(fields::sid(&id)).width(combo_w).truncate().selected_text(["px", "%", content_label][mode]).show_ui(ui, |ui| {
@@ -226,8 +227,6 @@ fn align_picker(ui: &mut Ui, align: &mut String) -> bool {
 // Essentials / quick style (Properties tab only)
 // ---------------------------------------------------------------------------------------------
 
-const ESS_ROW_H: f32 = 32.0;
-
 /// Human spelling of a style selector for the UI (`main:pressed` -> `Main · Pressed`).
 fn friendly_selector(sel: &str) -> String {
     let (part, states) = ops::parse_selector(sel);
@@ -266,148 +265,107 @@ fn style_i64(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_f64().map(|f| f.round() as i64))
 }
 
-/// Label column used by the Quick style (Essentials) rows: the field label plus a grey/italic placeholder
-/// ("Default" or "Inherited") when the value is not set locally.
-fn essentials_label_col(ui: &mut Ui, label: &str, status: Option<(&str, String)>, p: theme::Palette) {
-    ui.allocate_ui_with_layout(Vec2::new(fields::LABEL_W, ESS_ROW_H), Layout::top_down(Align::Min), |ui| {
-        ui.set_min_size(Vec2::new(fields::LABEL_W, ESS_ROW_H));
-        ui.spacing_mut().item_spacing.y = 0.0;
-        let r = ui.add(egui::Label::new(theme::body_small(label)).truncate());
-        let _ = r.on_hover_text(label);
-        if let Some((text, tip)) = status {
-            let r = ui.add(
-                egui::Label::new(egui::RichText::new(text).color(p.text_faint).italics().size(theme::FS_CAPTION)).truncate(),
-            );
-            let _ = r.on_hover_text(tip);
-        }
+/// A property nobody set on this widget: what provides its value (a shared style, or else the theme) and a click to
+/// set it here. Returns true when clicked.
+fn unset_value(ui: &mut Ui, width: f32, shared: Option<(&str, &Value)>, empty: &str) -> bool {
+    let p = pal(ui);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, theme::TINY_ICON_HIT), Sense::click());
+    if resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        ui.painter().rect(rect, 3.0, p.bg_raised, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
+    }
+    let (text, color) = match shared {
+        Some((name, v)) => (format!("{name}: {}", value_hint(v)), p.guide),
+        None => (empty.to_string(), p.text_faint),
+    };
+    let clip = egui::Rect::from_min_max(rect.min, egui::pos2((rect.right() - 38.0).max(rect.left()), rect.bottom()));
+    ui.painter().with_clip_rect(clip).text(rect.left_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, text, FontId::proportional(theme::FS_CAPTION), color);
+    let set_color = if resp.hovered() { p.text } else { p.text_faint };
+    ui.painter().text(rect.right_center() - Vec2::new(6.0, 0.0), Align2::RIGHT_CENTER, "+ Set", FontId::proportional(theme::FS_CAPTION), set_color);
+    resp.clicked()
+}
+
+/// The label column of a style property: bright when the widget sets it, dim when it does not.
+fn style_label(ui: &mut Ui, label: &str, width: f32, set: bool) {
+    let p = pal(ui);
+    ui.allocate_ui_with_layout(Vec2::new(width, theme::TINY_ICON_HIT), Layout::left_to_right(Align::Center), |ui| {
+        ui.set_min_size(Vec2::new(width, theme::TINY_ICON_HIT));
+        let text = if set { theme::body_small_medium(label) } else { theme::body_small(label).color(p.text_dim) };
+        ui.add(egui::Label::new(text).truncate()).on_hover_text(label);
     });
 }
 
-fn essentials_color_row(ui: &mut Ui, id: Id, surface: &'static str, label: &str, key: &str, props: &mut Props, inherited: &[(String, Props)]) {
+/// One quick style property, written to every key in `keys`. `edit` draws the editor and reports a change.
+fn quick_row(ui: &mut Ui, label: &str, keys: &[&str], props: &mut Props, inherited: &[(String, Props)], edit: impl FnOnce(&mut Ui, &mut Value) -> bool) {
     let p = pal(ui);
-    let local = props.get(key).and_then(|v| v.as_str()).map(str::to_string);
-    let set = props.contains_key(key);
-    let inh = inherited.iter().rev().find_map(|(n, sp)| sp.get(key).map(|v| (n.clone(), v.clone())));
-    let default_hex = registry::style_prop(key)
-        .map(|d| d.default_value())
-        .and_then(|v| v.as_str().map(str::to_string))
-        .unwrap_or_else(|| "#000000".into());
-    let mut hex = local
-        .or_else(|| inh.as_ref().and_then(|(_, v)| v.as_str().map(str::to_string)))
-        .unwrap_or(default_hex);
-    let status = if set {
-        None
-    } else if let Some((sname, _)) = &inh {
-        Some(("Inherited", format!("Inherited from shared style “{sname}” — edit to override")))
-    } else {
-        Some(("Default", "Not set on this widget — edit to set it".to_string()))
-    };
+    let local = keys.iter().find_map(|k| props.get(*k).cloned());
+    let shared = inherited.iter().rev().find_map(|(n, sp)| keys.iter().find_map(|k| sp.get(*k).map(|v| (n.as_str(), v))));
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = theme::S2;
-        essentials_label_col(ui, label, status, p);
+        style_label(ui, label, fields::LABEL_W, local.is_some());
         let editor_w = (ui.available_width() - theme::TINY_ICON_HIT - theme::S2).max(56.0);
-        let changed = ui
-            .allocate_ui_with_layout(Vec2::new(editor_w, ESS_ROW_H), Layout::left_to_right(Align::Center), |ui| {
-                fields::color_edit(ui, (surface, id, key), &mut hex)
-            })
-            .inner;
-        if changed {
-            props.insert(key.to_string(), json!(hex.clone()));
-        }
-        if set {
-            let tip = match &inh {
-                Some((sname, _)) => format!("Reset to the value from shared style “{sname}”"),
-                None => "Reset to default".to_string(),
-            };
-            if theme::tiny_icon(ui, icons::X, &tip, p.text_faint).clicked() {
-                props.remove(key);
-            }
-        } else {
-            ui.add_space(theme::TINY_ICON_HIT);
-        }
-    });
-}
-
-fn essentials_int_row(ui: &mut Ui, label: &str, keys: &[&str], min: i64, max: i64, props: &mut Props, inherited: &[(String, Props)]) {
-    let p = pal(ui);
-    let set = keys.iter().any(|k| props.contains_key(*k));
-    let local = keys.iter().find_map(|k| props.get(*k).and_then(style_i64));
-    let inh = inherited
-        .iter()
-        .rev()
-        .find_map(|(n, sp)| keys.iter().find_map(|k| sp.get(*k).and_then(style_i64).map(|v| (n.clone(), v))));
-    let default_val = registry::style_prop(keys[0]).map(|d| d.default_value()).and_then(|v| style_i64(&v)).unwrap_or(0);
-    let mut n = local.or_else(|| inh.as_ref().map(|(_, v)| *v)).unwrap_or(default_val);
-    let status = if set {
-        None
-    } else if let Some((sname, _)) = &inh {
-        Some(("Inherited", format!("Inherited from shared style “{sname}” — edit to override")))
-    } else {
-        Some(("Default", "Not set on this widget — edit to set it".to_string()))
-    };
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = theme::S2;
-        essentials_label_col(ui, label, status, p);
-        let editor_w = (ui.available_width() - theme::TINY_ICON_HIT - theme::S2).max(56.0);
-        let changed = ui
-            .allocate_ui_with_layout(Vec2::new(editor_w, ESS_ROW_H), Layout::left_to_right(Align::Center), |ui| {
-                if !set {
-                    ui.visuals_mut().widgets.inactive.fg_stroke.color = p.text_faint;
+        let mut new = None;
+        match local {
+            Some(mut v) => {
+                let changed = ui.allocate_ui_with_layout(Vec2::new(editor_w, theme::TINY_ICON_HIT), Layout::left_to_right(Align::Center), |ui| edit(ui, &mut v)).inner;
+                if changed {
+                    new = Some(v);
                 }
-                let w = (ui.available_width() - 4.0).max(40.0);
-                ui.add_sized([w, theme::H_SM], egui::DragValue::new(&mut n).range(min..=max)).changed()
-            })
-            .inner;
-        if changed {
-            for k in keys {
-                props.insert((*k).to_string(), json!(n));
-            }
-        }
-        if set {
-            let tip = match &inh {
-                Some((sname, _)) => format!("Reset to the value from shared style “{sname}”"),
-                None => "Reset to default".to_string(),
-            };
-            if theme::tiny_icon(ui, icons::X, &tip, p.text_faint).clicked() {
-                for k in keys {
-                    props.remove(*k);
-                }
-            }
-        } else {
-            ui.add_space(theme::TINY_ICON_HIT);
-        }
-    });
-}
-
-/// The Quick style ("Essentials") card: always-visible background, text, radius and padding editors writing to
-/// this widget's local `main` style block.
-fn essentials_card(ui: &mut Ui, id: Id, surface: &'static str, w: &mut Widget, inherited: &[(String, Props)]) {
-    let p = pal(ui);
-    egui::Frame::new()
-        .fill(p.bg_raised)
-        .stroke(Stroke::new(1.0, p.border))
-        .corner_radius(theme::R_MD)
-        .inner_margin(egui::Margin::same(theme::S4 as i8))
-        .show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            ui.vertical(|ui| {
-                ui.label(theme::heading("Essentials"));
-                ui.add_space(2.0);
-                let mut props = w.styles.get("main").cloned().unwrap_or_default();
-                let before = props.clone();
-                essentials_color_row(ui, id, surface, "Background color", "bg_color", &mut props, inherited);
-                essentials_color_row(ui, id, surface, "Text color", "text_color", &mut props, inherited);
-                essentials_int_row(ui, "Corner radius", &["radius"], 0, 32767, &mut props, inherited);
-                essentials_int_row(ui, "Padding", &["pad_left", "pad_right", "pad_top", "pad_bottom"], -2000, 2000, &mut props, inherited);
-                if props != before {
-                    if props.is_empty() {
-                        w.styles.remove("main");
-                    } else {
-                        w.styles.insert("main".into(), props);
+                let tip = match shared {
+                    Some((name, _)) => format!("Reset to the value from shared style “{name}”"),
+                    None => "Reset to the theme's value".to_string(),
+                };
+                if theme::tiny_icon(ui, icons::X, &tip, p.text_faint).clicked() {
+                    for k in keys {
+                        props.remove(*k);
                     }
                 }
-            });
+            }
+            None => {
+                if unset_value(ui, editor_w, shared, "Theme default") {
+                    new = shared.map(|(_, v)| v.clone()).or_else(|| registry::style_prop(keys[0]).map(|d| d.default_value()));
+                }
+            }
+        }
+        if let Some(v) = new {
+            for k in keys {
+                props.insert((*k).to_string(), v.clone());
+            }
+        }
+    });
+}
+
+/// The Quick style editors: background, text, radius and padding, written to this widget's local `main` style block.
+fn quick_style(ui: &mut Ui, id: Id, w: &mut Widget, inherited: &[(String, Props)]) {
+    let mut props = w.styles.get("main").cloned().unwrap_or_default();
+    let before = props.clone();
+    for (label, key) in [("Background color", "bg_color"), ("Text color", "text_color")] {
+        quick_row(ui, label, &[key], &mut props, inherited, |ui, v| {
+            let mut hex = v.as_str().unwrap_or("#000000").to_string();
+            let changed = fields::color_edit(ui, ("quick-style", id, key), &mut hex);
+            if changed {
+                *v = json!(hex);
+            }
+            changed
         });
+    }
+    for (label, keys, min, max) in [("Corner radius", &["radius"][..], 0, fields::RADIUS_CIRCLE), ("Padding", &["pad_left", "pad_right", "pad_top", "pad_bottom"][..], -2000, 2000)] {
+        quick_row(ui, label, keys, &mut props, inherited, |ui, v| {
+            let mut n = style_i64(v).unwrap_or(0);
+            let changed = fields::int_edit(ui, &mut n, min, max);
+            if changed {
+                *v = json!(n);
+            }
+            changed
+        });
+    }
+    if props != before {
+        if props.is_empty() {
+            w.styles.remove("main");
+        } else {
+            w.styles.insert("main".into(), props);
+        }
+    }
 }
 
 fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
@@ -443,6 +401,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             ui.horizontal(|ui| {
                 ui.add_space(theme::S4);
                 ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width() - theme::S4);
                     if parent_managed {
                         let kind = parent_layout.as_ref().map(|l| l.kind.clone()).unwrap_or_default();
                         ui.add(egui::Label::new(theme::caption(ui, format!("Position is controlled by the parent's {kind} layout"))).wrap());
@@ -490,6 +449,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                 ui.horizontal(|ui| {
                     ui.add_space(theme::S4);
                     ui.vertical(|ui| {
+                        ui.set_max_width(ui.available_width() - theme::S4);
                         for pd in &def.props {
                             if !registry::prop_visible(&w.kind, pd.key, &w.props) {
                                 continue;
@@ -536,11 +496,12 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             ui.horizontal(|ui| {
                 ui.add_space(theme::S4);
                 ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width() - theme::S4);
                     layout_editor(ui, cx, id, &mut w);
                     if w.kind == "container" {
                         ui.add_space(4.0);
                         if ui
-                            .small_button(format!("{}  Make transparent", icons::SQUARE_DASHED))
+                            .button(format!("{}  Make transparent", icons::SQUARE_DASHED))
                             .on_hover_text("Turn this container into an invisible layout box: no background, border, padding, radius or scrolling")
                             .clicked()
                         {
@@ -558,6 +519,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                 ui.horizontal(|ui| {
                     ui.add_space(theme::S4);
                     ui.vertical(|ui| {
+                        ui.set_max_width(ui.available_width() - theme::S4);
                         if pl.kind == "flex" {
                             fields::row_hint(
                                 ui,
@@ -610,6 +572,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             ui.horizontal(|ui| {
                 ui.add_space(theme::S4);
                 ui.vertical(|ui| {
+                    ui.set_max_width(ui.available_width() - theme::S4);
                     ui.label(theme::caption(ui, "Initial state"));
                     ui.horizontal_wrapped(|ui| {
                         ui.spacing_mut().item_spacing = Vec2::new(4.0, 4.0);
@@ -660,8 +623,8 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     // ---- quick style ------------------------------------------------------------------------
     if theme::section_header(ui, "sec-quick-style", "Quick style", true, |_| {}) {
         ui.add_space(2.0);
-        egui::Frame::NONE.inner_margin(egui::Margin { left: 10, right: 10, top: 0, bottom: 4 }).show(ui, |ui| {
-            essentials_card(ui, id, "quick-style", &mut w, &inherited_main);
+        egui::Frame::NONE.inner_margin(egui::Margin { left: theme::S4 as i8, right: theme::S4 as i8, top: 0, bottom: 4 }).show(ui, |ui| {
+            quick_style(ui, id, &mut w, &inherited_main);
         });
         ui.add_space(4.0);
     }
@@ -1044,7 +1007,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             for (sname, local) in &override_warnings {
                 ui.horizontal_wrapped(|ui| {
                     fields::warn_label(ui, &format!("Overrides shared style `{sname}`"));
-                    if ui.small_button("Use shared style").on_hover_text(format!("Remove local {} so `{sname}` shows through", local.join(", "))).clicked() {
+                    if ui.button("Use shared style").on_hover_text(format!("Remove local {} so `{sname}` shows through", local.join(", "))).clicked() {
                         use_shared = Some(local.clone());
                     }
                 });
@@ -1067,7 +1030,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         }
     });
     if add_ref {
-        let name = format!("style{}", cx.s.project.styles.len() + 1);
+        let name = crate::edit::free_name("style", |n| cx.s.project.style(n).is_some());
         match ops::style_from_widget(&mut cx.s.project, id, &name) {
             Ok(name) => {
                 if let Some(latest) = cx.s.project.find(id) {
@@ -1081,9 +1044,11 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     }
     let mut apply_shared: Option<String> = None;
     if open {
+        ui.add_space(theme::S2);
         ui.horizontal(|ui| {
             ui.add_space(theme::S4);
             ui.vertical(|ui| {
+                ui.set_max_width(ui.available_width() - theme::S4);
                 let mut remove = None;
                 for (i, r) in w.style_refs.iter().enumerate() {
                     ui.horizontal(|ui| {
@@ -1161,7 +1126,7 @@ fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
         ui.label(theme::heading(title));
         if !props.is_empty() {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                if ui.small_button("Reset").on_hover_text("Remove all local properties for this part/state").clicked() {
+                if ui.button("Reset").on_hover_text("Remove all local properties for this part/state").clicked() {
                     props.clear();
                 }
                 ui.add_space(8.0);
@@ -1257,11 +1222,7 @@ pub fn style_props_editor(ui: &mut Ui, salt: impl std::hash::Hash, props: &mut P
                 let set = props.contains_key(d.key);
                 let row_h = theme::TINY_ICON_HIT;
                 ui.spacing_mut().item_spacing.x = 4.0;
-                ui.allocate_ui_with_layout(Vec2::new(fields::LABEL_W - 4.0, row_h), Layout::left_to_right(Align::Center), |ui| {
-                    ui.set_min_size(Vec2::new(fields::LABEL_W - 4.0, row_h));
-                    let text = if set { theme::body_small_medium(d.label) } else { theme::body_small(d.label).color(p.text_dim) };
-                    ui.add(egui::Label::new(text).truncate()).on_hover_text(d.label);
-                });
+                style_label(ui, d.label, fields::LABEL_W - 4.0, set);
                 let shared = inherited.iter().rev().find_map(|(n, sp)| sp.get(d.key).map(|v| (n.as_str(), v)));
                 if set {
                     let mut v = props.get(d.key).cloned().unwrap_or(Value::Null);
@@ -1284,32 +1245,8 @@ pub fn style_props_editor(ui: &mut Ui, salt: impl std::hash::Hash, props: &mut P
                     if theme::tiny_icon(ui, icons::X, "Remove property", p.text_faint).clicked() {
                         props.remove(d.key);
                     }
-                } else {
-                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width() - (theme::TINY_ICON_HIT + 4.0), row_h), Sense::click());
-                    if resp.hovered() {
-                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                        ui.painter().rect(rect, 3.0, p.bg_raised, Stroke::new(1.0, p.border), egui::StrokeKind::Inside);
-                    }
-                    if let Some((sname, sval)) = shared {
-                        // not set locally, but a shared style provides it
-                        let g = ui.painter().layout_no_wrap(format!("{}: {}", sname, value_hint(sval)), FontId::proportional(theme::FS_CAPTION), p.guide);
-                        let pos = rect.left_center() + Vec2::new(6.0, -g.size().y / 2.0);
-                        let clip = egui::Rect::from_min_max(rect.min, egui::pos2((rect.right() - 38.0).max(rect.left()), rect.bottom()));
-                        ui.painter().with_clip_rect(clip).galley(pos, g, p.guide);
-                    } else {
-                        ui.painter().text(rect.left_center() + Vec2::new(6.0, 0.0), Align2::LEFT_CENTER, "—", FontId::proportional(theme::FS_BODY_SMALL), p.text_faint);
-                    }
-                    let set_color = if resp.hovered() { p.text } else { p.text_faint };
-                    ui.painter().text(
-                        rect.right_center() - Vec2::new(6.0, 0.0),
-                        Align2::RIGHT_CENTER,
-                        "+ Set",
-                        FontId::proportional(theme::FS_CAPTION),
-                        set_color,
-                    );
-                    if resp.clicked() {
-                        props.insert(d.key.to_string(), d.default_value());
-                    }
+                } else if unset_value(ui, ui.available_width() - (theme::TINY_ICON_HIT + 4.0), shared, "—") {
+                    props.insert(d.key.to_string(), d.default_value());
                 }
             });
             let rect = row.response.rect;
@@ -1429,7 +1366,7 @@ fn shared_style_editor(ui: &mut Ui, cx: &mut Cx, name: &str, refs: &Refs) {
             ui.label(theme::heading(format!("Style properties · {}", friendly_selector(&shared_selector))));
             if !props.is_empty() {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    if ui.small_button("Reset").on_hover_text("Remove all properties in this block").clicked() {
+                    if ui.button("Reset").on_hover_text("Remove all properties in this block").clicked() {
                         props.clear();
                     }
                     ui.add_space(8.0);
@@ -1811,7 +1748,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                                 }
                             });
                             ui.horizontal(|ui| {
-                                if ui.small_button(format!("{}  Insert value", icons::PLUS)).on_hover_text("Adds {value}, the place where the variable is shown").clicked() {
+                                if ui.button(format!("{}  Insert value", icons::PLUS)).on_hover_text("Adds {value}, the place where the variable is shown").clicked() {
                                     tpl.push_str("{value}");
                                     b.format = ops::template_to_format(&tpl, &vkind);
                                 }

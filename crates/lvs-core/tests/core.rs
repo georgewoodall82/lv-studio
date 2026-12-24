@@ -1958,3 +1958,13 @@ fn no_theme_keeps_the_display_backdrop_on_opaque_displays() {
     p.display.color_format = "ARGB8888".into();
     assert!(!c_of(&p, "ui.c").contains("ui_backdrop"));
 }
+
+#[test]
+fn an_edit_that_changes_nothing_does_not_name_the_next_one() {
+    let mut s = Session::new(templates::blank("t", 320, 240));
+    s.label_next_edit("Nudge");
+    s.sync(false);
+    s.project.name = "renamed".into();
+    s.sync(false);
+    assert_eq!(s.undo_label(), Some("Edit"));
+}
