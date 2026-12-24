@@ -148,6 +148,26 @@ fn float_variables_reach_c_in_thousandths() {
 }
 
 #[test]
+fn labels_follow_a_change_of_variable_type() {
+    use lvs_core::ops::fit_format;
+    assert_eq!(fit_format("%d°", "float"), "%g°");
+    assert_eq!(fit_format("%g°", "int"), "%d°");
+    assert_eq!(fit_format("%.1f of %ld", "int"), "%d of %ld");
+    assert_eq!(fit_format("%03d / %.2f", "float"), "%03d / %.2f", "hand-written precision is kept");
+    assert_eq!(fit_format("Now %d", "string"), "Now %s");
+    assert_eq!(fit_format("100%% %d", "float"), "100%% %g");
+
+    // the thermostat's label was bound while target_temp was an integer, so it stores "%d°"
+    let mut p = templates::thermostat();
+    let v = p.variables.iter_mut().find(|v| v.name == "target_temp").unwrap();
+    (v.kind, v.value) = ("float".into(), json!(21.5));
+    let all: String = codegen::generate(&p, None).unwrap().0.iter().filter(|f| f.path.ends_with(".c")).map(|f| f.as_str()).collect();
+    let bound: Vec<&str> = all.lines().filter(|l| l.contains("ui_label_bind_float(") && l.contains("ui_var_target_temp")).collect();
+    assert!(bound.iter().any(|l| l.contains("\"%g")), "{bound:?}");
+    assert!(!all.contains("%.0f"), "nothing rounds the value");
+}
+
+#[test]
 fn undo_redo_and_sync() {
     let mut s = Session::new(templates::blank("t", 320, 240));
     let sc = s.project.screens[0].id;

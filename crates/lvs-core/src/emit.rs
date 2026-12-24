@@ -822,7 +822,7 @@ impl<'a> Ctx<'a> {
             match (b.prop.as_str(), w.kind.as_str()) {
                 ("text", "label") => {
                     // an empty format means "show the variable as is"
-                    let fmt = if b.format.is_empty() { super::ops::default_text_format(&var_kind).to_string() } else { b.format.clone() };
+                    let fmt = if b.format.is_empty() { super::ops::default_text_format(&var_kind).to_string() } else { super::ops::fit_format(&b.format, &var_kind) };
                     let fmt = self.text(&fmt);
                     if float {
                         out.push(call("ui_label_bind_float", vec![o(), vref, s(&crate::float::label_format(&fmt))]));

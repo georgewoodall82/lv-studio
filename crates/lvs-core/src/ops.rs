@@ -1335,6 +1335,41 @@ pub fn default_text_format(kind: &str) -> &'static str {
     }
 }
 
+/// A label's binding format made to match a variable of `kind`. The format is stored when the binding is made and
+/// the variable's type can change afterwards: `%d` would round a float, and `%g` given an integer prints garbage.
+/// A plain conversion is what the editor shows as `{value}`, so it always shows the variable as it is; one with a
+/// width or precision (`%.1f`, `%03d`) was typed by hand and is kept where the type allows it.
+pub fn fit_format(fmt: &str, kind: &str) -> String {
+    let c: Vec<char> = fmt.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '%' && c.get(i + 1) == Some(&'%') {
+            out.push_str("%%");
+            i += 2;
+        } else if let Some(n) = (c[i] == '%').then(|| printf_spec_len(&c[i..])).flatten() {
+            let conversion = c[i + n - 1];
+            let plain = c[i + 1..i + n - 1].iter().all(|c| *c == 'l');
+            let fits = match kind {
+                "string" => conversion == 's',
+                // `float::label_format` turns hand-written integer conversions into float ones
+                "float" => !plain,
+                _ => matches!(conversion, 'd' | 'i' | 'u' | 'x' | 'X' | 'c'),
+            };
+            if fits {
+                out.extend(&c[i..i + n]);
+            } else {
+                out.push_str(default_text_format(kind));
+            }
+            i += n;
+        } else {
+            out.push(c[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// `Target: %d°C` -> `Target: {value}°C`. Conversions that are not plain `%d`/`%s` are kept verbatim.
 pub fn format_to_template(fmt: &str) -> String {
     let c: Vec<char> = fmt.chars().collect();
