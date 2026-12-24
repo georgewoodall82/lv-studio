@@ -400,6 +400,16 @@ pub fn context_menu(ui: &mut Ui, cx: &mut Cx, id: Id) {
             ui.close();
         }
         ui.separator();
+        // a widget far off the screen is easier to fetch than to find and drag
+        let stray = cx.pv.frame.as_ref().zip(cx.s.current_screen).is_some_and(|(f, screen)| crate::canvas::is_stray(&cx.s.project, &f.info.rects, screen, id));
+        if stray && theme::menu_item(ui, Some(icons::FOCUS), "Bring into view", None, !w.locked).clicked() {
+            cx.s.label_next_edit("Bring into view");
+            if let Some(m) = cx.s.project.find_mut(id) {
+                m.align = "center".into();
+                (m.x, m.y) = (0, 0);
+            }
+            ui.close();
+        }
         let lock_label = if w.locked { "Unlock" } else { "Lock position" };
         if theme::menu_item(ui, Some(icons::LOCK), lock_label, None, true).clicked() {
             if let Some(m) = cx.s.project.find_mut(id) {

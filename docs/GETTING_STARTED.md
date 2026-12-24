@@ -74,6 +74,7 @@ A few things that work everywhere:
 * **Zoom** with Ctrl+plus, Ctrl+minus, Ctrl+0 to fit and Ctrl+1 for 100%.
 * **Add a widget** by clicking it in **Widgets**, or drag it onto the canvas where you want it. Clicked widgets go into the selected container, or the screen if nothing container-like is selected.
 * **Put a widget inside a container** by dragging it onto the container: it is highlighted, and on release the widget moves into it where you dropped it. Dragging it off again moves it back out. Hold **Ctrl** (**⌘** on macOS) to place a widget over a container without putting it inside. A button only takes a label or an image this way.
+* **Get a lost widget back**: one that sits wholly off the screen, or outside the container it belongs to, is not drawn by LVGL, so the canvas shows its outline. Drag the outline back, or right-click the widget and choose **Bring into view** to centre it in its parent.
 * **Add a screen** with **+** next to the screen tabs or in the Hierarchy. Right-click a screen tab to rename, duplicate or delete it.
 * **Check for problems** from the status bar or **Project ▸ Check for problems**. Problems open the console at the bottom, which also shows export warnings and simulator messages (**View ▸ Console / problems**).
 

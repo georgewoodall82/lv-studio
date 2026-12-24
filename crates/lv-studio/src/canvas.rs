@@ -54,6 +54,33 @@ fn drop_target(cx: &Cx, kind: &str, pt: Pos2) -> Option<Id> {
     cx.s.current_screen
 }
 
+/// A widget that was put somewhere it cannot be seen: wholly outside its parent, which is in view itself. Children a
+/// layout or a widget such as a tab view places are left alone (they are out of view because it scrolls).
+pub(crate) fn is_stray(project: &Project, rects: &[lvs_sim::WidgetRect], screen: Id, id: Id) -> bool {
+    let Some(r) = rects.iter().find(|r| r.id == id && r.out_of_view) else { return false };
+    let (Some(w), Some(parent)) = (project.find(r.id), project.parent_of(r.id).and_then(|p| project.find(p))) else { return false };
+    let placed_freely = parent.layout.kind == "none" || w.flags.get("floating") == Some(&true);
+    let own_choice = registry::widget_def(&w.kind).is_some_and(|d| d.only_in.is_none());
+    placed_freely && own_choice && (parent.id == screen || rects.iter().any(|r| r.id == parent.id && !r.hidden))
+}
+
+/// The widget a press at `pt` (design coordinates) is meant for. `seen` is what is visibly drawn there. A selected widget
+/// is outlined wherever it is, so its whole outline takes hold of it; a stray is taken hold of by its outline too,
+/// unless something other than its own surroundings is in front of it.
+fn pick(project: &Project, rects: &[lvs_sim::WidgetRect], screen: Id, selection: &[Id], seen: Option<Id>, pt: Pos2) -> Option<Id> {
+    let (x, y) = (pt.x.floor() as i32, pt.y.floor() as i32);
+    let outlined = |r: &&lvs_sim::WidgetRect| r.rect.contains(x, y) && !r.clip.contains(x, y) && (r.out_of_view || !r.hidden);
+    if let Some(r) = rects.iter().rev().filter(outlined).find(|r| r.id != screen && selection.contains(&r.id)) {
+        return Some(r.id);
+    }
+    let around = |id: Id, stray: Id| std::iter::successors(project.parent_of(stray), |h| project.parent_of(*h)).any(|a| a == id);
+    let stray = rects.iter().rev().filter(|r| r.rect.contains(x, y)).find(|r| is_stray(project, rects, screen, r.id));
+    match stray {
+        Some(s) if seen.is_none_or(|v| around(v, s.id)) => Some(s.id),
+        _ => seen,
+    }
+}
+
 /// Whether dragging an existing widget onto `parent` should put it inside. Narrower than what a drop from the
 /// palette allows: a button takes a caption or an icon, not whatever happens to be moved across it.
 fn nests_on_drag(parent: &str, child: &str) -> bool {
@@ -377,11 +404,34 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         }
     }
 
+    // ---- widgets that cannot be seen -----------------------------------------------------------
+    if let (Some(f), Some(screen), false) = (&frame, current_screen, cx.ui.sim_active) {
+        for r in f.info.rects.iter().filter(|r| r.out_of_view && !selection.contains(&r.id)) {
+            if !is_stray(&cx.s.project, &f.info.rects, screen, r.id) {
+                continue;
+            }
+            let sr = Rect::from_min_size(to_scr(r.rect.x as f32, r.rect.y as f32), Vec2::new(r.rect.w as f32, r.rect.h as f32) * zoom);
+            dashed_rect(&painter, sr, Stroke::new(1.0, p.accent));
+            if let Some(w) = cx.s.project.find(r.id) {
+                badge(&painter, sr.left_top(), &w.name, "out of view", p.text_dim, p.bg_raised, &p, false);
+            }
+        }
+    }
+
     // ---- hover + hit tests --------------------------------------------------------------------
     let dragging = cx.ui.drag.is_some();
     let mut over_handle: Option<(i32, i32)> = None;
     let sel_single = if selection.len() == 1 && Some(selection[0]) != current_screen { Some(selection[0]) } else { None };
     let sel_rect_of = |id: Id| -> Option<Rect> { frame.as_ref().and_then(|f| f.rect_of(id)).map(|r| to_rect(&r.rect)) };
+    // the widget under a screen position, including ones that are off the screen or outside their parent
+    let picker = |project: &Project, selection: &[Id], f: &lvs_sim::Frame, at: Pos2| {
+        let d = to_design(at);
+        let seen = if img_rect.contains(at) { f.hit_test(d.x.floor() as i32, d.y.floor() as i32) } else { None };
+        match current_screen {
+            Some(screen) => pick(project, &f.info.rects, screen, selection, seen, d),
+            None => seen,
+        }
+    };
     if let (Some(pt), Some(id)) = (pointer_in, sel_single) {
         if !dragging && !space {
             if let Some(r) = sel_rect_of(id) {
@@ -399,10 +449,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     }
     if !dragging {
         cx.ui.hover = match (pointer_in, &frame) {
-            (Some(pt), Some(f)) if hovered && img_rect.contains(pt) && over_handle.is_none() => {
-                let d = to_design(pt);
-                f.hit_test(d.x.floor() as i32, d.y.floor() as i32)
-            }
+            (Some(pt), Some(f)) if hovered && over_handle.is_none() => picker(&cx.s.project, &selection, f, pt),
             _ => None,
         };
     }
@@ -465,7 +512,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
             }
             if !started {
                 let d = to_design(press);
-                let target = if img_rect.contains(press) { frame.as_ref().and_then(|f| f.hit_test(d.x.floor() as i32, d.y.floor() as i32)) } else { None };
+                let target = frame.as_ref().and_then(|f| picker(&cx.s.project, &cx.s.selection, f, press));
                 let shift = ui.input(|i| i.modifiers.shift);
                 // a click on a tab button of a tab view selects that tab
                 let target = target.map(|t| tab_bar_hit(cx, frame.as_deref(), t, d).unwrap_or(t));
@@ -514,8 +561,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     } else if resp.clicked_by(egui::PointerButton::Primary) && !space && ui.input(|i| !i.modifiers.shift) && cx.s.selection.len() > 1 {
         // plain click on a member of a multi-selection (or on something inside one) narrows the selection to what was hit
         if let (Some(pt), Some(f)) = (pointer_in, &frame) {
-            let d = to_design(pt);
-            if let Some(t) = f.hit_test(d.x.floor() as i32, d.y.floor() as i32) {
+            if let Some(t) = picker(&cx.s.project, &cx.s.selection, f, pt) {
                 if cx.s.selection.contains(&t) || in_multi_selection(&cx.s.project, &cx.s.selection, t) {
                     cx.s.select(t);
                 }
@@ -523,8 +569,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         }
     } else if resp.clicked_by(egui::PointerButton::Secondary) || resp.secondary_clicked() {
         if let (Some(pt), Some(f)) = (pointer_in, &frame) {
-            let d = to_design(pt);
-            if let Some(t) = f.hit_test(d.x.floor() as i32, d.y.floor() as i32) {
+            if let Some(t) = picker(&cx.s.project, &cx.s.selection, f, pt) {
                 if !cx.s.selection.contains(&t) {
                     cx.s.select(t);
                 }
@@ -1099,7 +1144,39 @@ mod tests {
 
     fn rect(id: Id, x: i32, y: i32, w: i32, h: i32) -> lvs_sim::WidgetRect {
         let rect = lvs_sim::Rect { x, y, w, h };
-        lvs_sim::WidgetRect { id, rect, clip: rect, hidden: false, origin: (x, y) }
+        lvs_sim::WidgetRect { id, rect, clip: rect, hidden: false, out_of_view: false, origin: (x, y) }
+    }
+
+    /// A rect the runtime does not draw because it is outside a parent.
+    fn lost(id: Id, x: i32, y: i32, w: i32, h: i32) -> lvs_sim::WidgetRect {
+        lvs_sim::WidgetRect { clip: lvs_sim::Rect::default(), hidden: true, out_of_view: true, ..rect(id, x, y, w, h) }
+    }
+
+    #[test]
+    fn widgets_outside_the_screen_or_their_parent_can_still_be_picked() {
+        let mut p = templates::blank("t", 480, 320);
+        let screen = p.screens[0].id;
+        let bx = ops::add_widget(&mut p, screen, "container", None).unwrap();
+        let inside = ops::add_widget(&mut p, bx, "label", None).unwrap();
+        let outside = ops::add_widget(&mut p, bx, "label", None).unwrap();
+        let off = ops::add_widget(&mut p, screen, "button", None).unwrap();
+        let other = ops::add_widget(&mut p, screen, "button", None).unwrap();
+        let rects = [rect(screen, 0, 0, 480, 320), rect(bx, 20, 20, 200, 200), rect(inside, 40, 40, 40, 20), lost(outside, 300, 40, 40, 20), lost(off, 600, 40, 80, 40), rect(other, 290, 30, 80, 40)];
+        assert!(is_stray(&p, &rects, screen, outside) && is_stray(&p, &rects, screen, off));
+        assert!(!is_stray(&p, &rects, screen, inside));
+        let at = |p: &Project, sel: &[Id], seen: Option<Id>, x: f32, y: f32| pick(p, &rects, screen, sel, seen, Pos2::new(x, y));
+        // off the screen nothing is drawn, the outline is all there is to take hold of
+        assert_eq!(at(&p, &[], None, 610.0, 50.0), Some(off));
+        // outside its container, with only the screen behind it
+        assert_eq!(at(&p, &[], Some(screen), 302.0, 62.0), Some(screen), "not on it");
+        assert_eq!(at(&p, &[], Some(screen), 302.0, 42.0), Some(outside));
+        // something else in front of it wins, until the stray is the one selected
+        assert_eq!(at(&p, &[], Some(other), 310.0, 45.0), Some(other));
+        assert_eq!(at(&p, &[outside], Some(other), 310.0, 45.0), Some(outside));
+
+        // a layout's overflow is scrolled out of view, not lost
+        p.find_mut(bx).unwrap().layout.kind = "flex".into();
+        assert!(!is_stray(&p, &rects, screen, outside));
     }
 
     #[test]

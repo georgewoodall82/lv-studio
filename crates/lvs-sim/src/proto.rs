@@ -73,6 +73,8 @@ pub struct WidgetRect {
     /// Where a child at position 0,0 goes: inside the padding and border, moved by the scroll position.
     #[serde(default)]
     pub origin: (i32, i32),
+    /// Entirely outside one of its parents (or the screen), so none of it is drawn although nothing hid it.
+    pub out_of_view: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
