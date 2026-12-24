@@ -549,13 +549,7 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                     layout_editor(ui, cx, id, &mut w);
                     if w.kind == "container" {
                         ui.add_space(4.0);
-                        if ui
-                            .button(format!("{}  Make transparent", icons::SQUARE_DASHED))
-                            .on_hover_text("Turn this container into an invisible layout box: no background, border, padding, radius or scrolling")
-                            .clicked()
-                        {
-                            cx.acts.push(Action::MakeTransparent(id));
-                        }
+                        transparent_checkbox(ui, cx, id, &w);
                     }
                 });
             });
@@ -980,6 +974,24 @@ fn style_block_rows(ui: &mut Ui, blocks: &[(String, usize)], current: &str, empt
         }
     });
     (select, remove)
+}
+
+/// Whether a container is invisible, as a switch.
+fn transparent_checkbox(ui: &mut Ui, cx: &mut Cx, id: Id, w: &Widget) {
+    let mut on = ops::is_transparent(&cx.s.project, w);
+    // without a theme, or through a shared style, it can be invisible with nothing of its own to remove
+    let fixed = on && {
+        let mut without = w.clone();
+        ops::clear_transparency(&mut without);
+        ops::is_transparent(&cx.s.project, &without)
+    };
+    let r = ui
+        .add_enabled(!fixed, egui::Checkbox::new(&mut on, "Transparent"))
+        .on_hover_text("An invisible layout box: no background, border, padding, radius or scrolling")
+        .on_disabled_hover_text("Invisible because of the theme or a shared style. Give it a background or border to show it.");
+    if r.changed() {
+        cx.acts.push(Action::SetTransparent(id, on));
+    }
 }
 
 fn style_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {

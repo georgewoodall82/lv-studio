@@ -889,9 +889,10 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
             cx.ui.cmd_query.clear();
             cx.ui.cmd_index = 0;
         }
-        Action::MakeTransparent(id) => {
-            cx.s.label_next_edit("Make transparent");
-            if let Err(e) = ops::make_transparent(&mut cx.s.project, id) {
+        Action::SetTransparent(id, on) => {
+            cx.s.label_next_edit(if on { "Make transparent" } else { "Remove transparency" });
+            let change = if on { ops::make_transparent } else { ops::remove_transparency };
+            if let Err(e) = change(&mut cx.s.project, id) {
                 cx.toast_err(e);
             }
         }

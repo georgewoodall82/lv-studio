@@ -168,6 +168,37 @@ fn labels_follow_a_change_of_variable_type() {
 }
 
 #[test]
+fn a_container_knows_whether_it_is_transparent() {
+    let mut p = templates::blank("t", 320, 240);
+    let screen = p.screens[0].id;
+    let id = ops::add_widget(&mut p, screen, "container", None).unwrap();
+    let on = |p: &lvs_core::model::Project| ops::is_transparent(p, p.find(id).unwrap());
+    assert!(!on(&p));
+    let before = p.find(id).unwrap().clone();
+    ops::make_transparent(&mut p, id).unwrap();
+    assert!(on(&p));
+    ops::remove_transparency(&mut p, id).unwrap();
+    assert_eq!(p.find(id).unwrap(), &before, "ticking and unticking leaves no trace");
+
+    // a value changed while transparent is kept
+    ops::make_transparent(&mut p, id).unwrap();
+    ops::patch_widget(&mut p, id, &json!({"style": {"pad_top": 8}})).unwrap();
+    ops::remove_transparency(&mut p, id).unwrap();
+    assert_eq!(p.find(id).unwrap().styles["main"].len(), 1);
+
+    // no background is not enough while the theme still draws a border
+    ops::patch_widget(&mut p, id, &json!({"style": {"bg_opa": 0}})).unwrap();
+    assert!(!on(&p));
+    p.theme.kind = "simple".into();
+    assert!(on(&p), "the simple theme has no border");
+    p.theme.kind = "none".into();
+    ops::remove_transparency(&mut p, id).unwrap();
+    assert!(on(&p), "without a theme there is nothing to draw");
+    ops::patch_widget(&mut p, id, &json!({"style": {"border_width": 2}})).unwrap();
+    assert!(!on(&p));
+}
+
+#[test]
 fn undo_redo_and_sync() {
     let mut s = Session::new(templates::blank("t", 320, 240));
     let sc = s.project.screens[0].id;

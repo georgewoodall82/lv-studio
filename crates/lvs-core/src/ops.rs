@@ -1442,21 +1442,53 @@ pub fn preview_template(template: &str, value: &Value) -> String {
 // Presets
 // ---------------------------------------------------------------------------------------------
 
+/// The main style properties that [`make_transparent`] sets to 0.
+const TRANSPARENT_ZEROES: [&str; 11] =
+    ["bg_opa", "border_width", "outline_width", "shadow_width", "radius", "pad_top", "pad_bottom", "pad_left", "pad_right", "pad_row", "pad_column"];
+
 /// Strip a container down to an invisible layout helper: no background, border, outline, shadow,
 /// padding, radius or scrolling.
 pub fn make_transparent(p: &mut Project, id: Id) -> Res<()> {
-    patch_widget(
-        p,
-        id,
-        &json!({
-            "flags": {"scrollable": false},
-            "style": {
-                "bg_opa": 0, "border_width": 0, "outline_width": 0, "shadow_width": 0, "radius": 0,
-                "pad_top": 0, "pad_bottom": 0, "pad_left": 0, "pad_right": 0, "pad_row": 0, "pad_column": 0
-            }
-        }),
-    )?;
+    let style: serde_json::Map<String, Value> = TRANSPARENT_ZEROES.iter().map(|k| (k.to_string(), json!(0))).collect();
+    patch_widget(p, id, &json!({"flags": {"scrollable": false}, "style": style}))?;
     Ok(())
+}
+
+/// Whether a container draws nothing of its own: no background, border, outline or shadow in its main style, going by
+/// its local styles, its shared styles and then what the theme gives a plain object. A background image does not count.
+pub fn is_transparent(p: &Project, w: &Widget) -> bool {
+    let value = |key: &str| -> Option<i64> {
+        let shared = w.style_refs.iter().rev().filter(|r| r.selector == "main").find_map(|r| p.style(&r.style)?.props.get(key));
+        w.styles.get("main").and_then(|m| m.get(key)).or(shared).and_then(Value::as_i64)
+    };
+    // the themes give a container an opaque background, and all but `simple` a border
+    let themed = p.theme.kind != "none";
+    let bordered = themed && p.theme.kind != "simple";
+    let drawn = |width: &str, opa: &str, by_theme: bool| value(width).map(|v| v > 0).unwrap_or(by_theme) && value(opa) != Some(0);
+    !value("bg_opa").map(|v| v > 0).unwrap_or(themed)
+        && !drawn("border_width", "border_opa", bordered)
+        && !drawn("outline_width", "outline_opa", false)
+        && !drawn("shadow_width", "shadow_opa", false)
+}
+
+/// Undo [`make_transparent`]: remove the zeroes it set, so the theme's look returns, and let the container scroll
+/// again. Values that were changed since are kept.
+pub fn remove_transparency(p: &mut Project, id: Id) -> Res<()> {
+    clear_transparency(p.find_mut(id).ok_or_else(|| format!("no widget with id {id}"))?);
+    Ok(())
+}
+
+/// [`remove_transparency`] on a widget that need not be in a project.
+pub fn clear_transparency(w: &mut Widget) {
+    if let Some(main) = w.styles.get_mut("main") {
+        main.retain(|key, value| !(TRANSPARENT_ZEROES.contains(&key.as_str()) && value.as_i64() == Some(0)));
+        if main.is_empty() {
+            w.styles.remove("main");
+        }
+    }
+    if w.flags.get("scrollable") == Some(&false) {
+        w.flags.remove("scrollable");
+    }
 }
 
 /// Turn a freshly added widget into the preset `id` (see [`registry::PRESETS`]).

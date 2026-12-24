@@ -347,7 +347,7 @@ pub enum Action {
     MakeComponent(Id),
     ToggleMcp,
     AddFromPalette { kind: String, parent: Option<Id>, at: Option<(i32, i32)> },
-    MakeTransparent(Id),
+    SetTransparent(Id, bool),
 }
 
 /// Everything a panel needs to draw itself and request changes.
