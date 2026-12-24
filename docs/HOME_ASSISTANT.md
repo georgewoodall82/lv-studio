@@ -10,28 +10,28 @@ LV Studio writes the Home Assistant side for you. A link lives on a **variable**
 
 ## How it works
 
-Set **Project ▸ Export settings ▸ Export as** to **ESPHome** (the first export asks and remembers), then export. You get:
+Set **Project ▸ Export settings ▸ Export as** to **ESPHome** (the first export asks and remembers), then export. You get one device file, named after the project (or the **Device name** in the export settings), and a hidden folder of the same name. Export into your ESPHome configuration folder: the dashboard then lists only your device file.
 
 | File | What it is |
 |---|---|
-| `ui.yaml` | The UI as an ESPHome package: `lvgl:` pages, styles and theme, `font:` entries, `image:` entries (`platform: file` with `assets/*.png`), `globals:` for variables, refresh scripts, and the Home Assistant sensors and send scripts for linked variables. Regenerated on every export |
-| `hardware.yaml` | Written for boards whose wiring LV Studio knows: PSRAM, backlight, display, touch and the `lvgl:` display / touch / idle wiring. Regenerated on every export |
-| `device.yaml` | Created once and yours: board, Wi-Fi, sensors and `api:`. Includes `ui.yaml` and, when generated, `hardware.yaml`. Never overwritten |
-| `preview.yaml` | Runs the UI in an SDL window on your computer: `esphome run preview.yaml` |
-| `preview-ui.yaml` | Written when any variable is linked: the same UI with the links removed, so the preview uses local values and opens no API port |
-| `ui_helpers.h`, `README.md` | Helpers for the YAML's lambdas, and a short generated README |
+| `<name>.yaml` | Created once and yours: board, Wi-Fi, sensors and `api:`. Includes `ui.yaml` and, when generated, `hardware.yaml`. Never overwritten |
+| `.<name>/ui.yaml` | The UI as an ESPHome package: `lvgl:` pages, styles and theme, `font:` entries, `image:` entries (`platform: file` with `assets/*.png`), `globals:` for variables, refresh scripts, and the Home Assistant sensors and send scripts for linked variables. Regenerated on every export |
+| `.<name>/hardware.yaml` | Written for boards whose wiring LV Studio knows: PSRAM, backlight, display, touch and the `lvgl:` display / touch / idle wiring. Regenerated on every export |
+| `.<name>/preview.yaml` | Runs the UI in an SDL window on your computer: `esphome run .<name>/preview.yaml` |
+| `.<name>/preview-ui.yaml` | The UI the preview runs: the same, with any links removed, so it uses local values and opens no API port |
+| `.<name>/assets/`, `ui_helpers.h`, `README.md` | Fonts and images, helpers for the YAML's lambdas, and a short generated README |
 
 A linked variable turns on ESPHome's [native API](https://esphome.io/components/api/) in `ui.yaml`, imports each entity with the `homeassistant` sensor platform (`sensor`, `text_sensor` or `binary_sensor`) and gives the variable a refresh script. Writable links get a send script that calls `homeassistant.action`.
 
 ## Set up the panel once
 
 1. Create or open a project and set **Export as** to **ESPHome**.
-2. Export. For a supported board (such as the Sunton ESP32-4848S040) the export also writes `hardware.yaml` with the display, touch, backlight and LVGL wiring; add Wi-Fi and `api:` in `device.yaml`. For any other board, describe the display and touch controller in `device.yaml` yourself. If you have a starter project, a working `device.yaml` is already there. Set **Display sleep (seconds)** under Export settings to turn the backlight off and pause LVGL after a period without touches; releasing a touch wakes it (`on_release`, so the wake tap does not click a widget).
-3. API encryption: the generated package enables the native API. To encrypt it, add the key to `api:` in `device.yaml` before installing (see ESPHome's [native API](https://esphome.io/components/api/) docs for the key format). Re-exports never touch `device.yaml`.
-4. Build and upload the panel from the export folder:
+2. Export. For a supported board (such as the Sunton ESP32-4848S040) the export also writes `hardware.yaml` with the display, touch, backlight and LVGL wiring; add Wi-Fi and `api:` in your device file, `<name>.yaml`. For any other board, describe the display and touch controller there yourself. Set **Display sleep (seconds)** under Export settings to turn the backlight off and pause LVGL after a period without touches; releasing a touch wakes it (`on_release`, so the wake tap does not click a widget).
+3. API encryption: the generated package enables the native API. To encrypt it, add the key to `api:` in your device file before installing (see ESPHome's [native API](https://esphome.io/components/api/) docs for the key format). Re-exports never touch it.
+4. Install it from the ESPHome dashboard, or build and upload from the export folder:
 
    ```bash
-   esphome run device.yaml
+   esphome run my-panel.yaml
    ```
 
 5. In Home Assistant, add the panel if it is not there yet: **Settings ▸ Devices & services ▸ Add integration ▸ ESPHome**, then enter the panel's host name or IP address.

@@ -122,6 +122,22 @@ fn code_generation_tools() {
 }
 
 #[test]
+fn esphome_export_keeps_the_device_name() {
+    let s = server();
+    let (err, text) = call(&s, "set_export", json!({"language": "esphome"}));
+    assert!(!err, "{text}");
+    let name = lvs_core::esphome::device_name(&s.session.lock().unwrap().project);
+    let dir = std::env::temp_dir().join(format!("lvs_mcp_esphome_{}", std::process::id()));
+    let (err, text) = call(&s, "export_code", json!({"out_dir": dir.to_string_lossy()}));
+    assert!(!err, "{text}");
+    s.session.lock().unwrap().project.name = "renamed".into();
+    let (err, text) = call(&s, "export_code", json!({"out_dir": dir.to_string_lossy()}));
+    assert!(!err, "{text}");
+    assert!(dir.join(format!("{name}.yaml")).exists() && !dir.join("renamed.yaml").exists(), "{text}");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
 fn open_requires_confirmation_when_dirty() {
     let s = server();
     call(&s, "add_widget", json!({"kind": "label"}));
@@ -178,8 +194,15 @@ fn export_language_selects_the_generator() {
     assert!(!err && text.contains("H.font(\"montserrat_"), "{text}");
     let (err, text) = call(&s, "set_export", json!({"language": "esphome"}));
     assert!(!err, "{text}");
-    let (err, text) = call(&s, "generate_code", json!({"file": "ui.yaml"}));
+    let (err, text) = call(&s, "set_export", json!({"esphome_name": "hall-panel"}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "generate_code", json!({"file": ".hall-panel/ui.yaml"}));
     assert!(!err && text.contains("lvgl:") && text.contains("pages:"), "{text}");
+    for bad in ["Hall Panel", "-hall", "secrets", "a-name-that-is-much-too-long-for-esphome"] {
+        let (err, text) = call(&s, "set_export", json!({"esphome_name": bad}));
+        assert!(err && text.contains("at most 31"), "{bad}: {text}");
+    }
+    assert_eq!(s.session.lock().unwrap().project.export.esphome_name, "hall-panel");
     // an explicit version wins over the one the language switch picks
     let (err, _) = call(&s, "set_export", json!({"language": "micropython", "lvgl_version": "9.4"}));
     assert!(!err);

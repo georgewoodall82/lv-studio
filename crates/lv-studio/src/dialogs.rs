@@ -204,7 +204,7 @@ fn export_summary(lang: &str) -> &'static str {
     match lang {
         "micropython" => "Produces ui.py, ui_helpers.py, ui_events.py and an assets folder for lv_micropython / lvgl_micropython.",
         "circuitpython" => "Produces the same Python files for CircuitPython firmware with the omnipython-lvgl lvgl module.",
-        "esphome" => "Produces an ESPHome LVGL package: ui.yaml, device.yaml, hardware.yaml for known boards and preview.yaml.",
+        "esphome" => "Produces a device file for the ESPHome dashboard, with the UI, hardware and assets in a hidden folder beside it.",
         _ => "Produces LVGL C sources (ui.c, ui.h, screens/) with a CMake or ESP-IDF build file.",
     }
 }
@@ -494,6 +494,16 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                             }
                             ui.add(egui::Label::new(theme::caption(ui, export_summary(&lang))).wrap());
                             if lang == "esphome" {
+                                let name = lvs_core::esphome::device_name(&cx.s.project);
+                                let default = lvs_core::esphome::device_name_from(&cx.s.project.name);
+                                crate::fields::row_hint(
+                                    ui,
+                                    "Device name",
+                                    |ui| {
+                                        ui.add_sized([ui.available_width() - 4.0, theme::H_MD], egui::TextEdit::singleline(&mut cx.s.project.export.esphome_name).hint_text(default));
+                                    },
+                                    &format!("Writes {name}.yaml, with everything else in the hidden folder .{name}/. Export into your ESPHome configuration folder. The first export saves the name, so renaming the project keeps it."),
+                                );
                                 crate::fields::row_hint(
                                     ui,
                                     "Sleep after",

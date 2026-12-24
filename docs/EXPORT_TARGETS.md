@@ -10,7 +10,7 @@ widget, a property or an action means the same thing everywhere. What differs is
 
 | | C | MicroPython | CircuitPython | ESPHome |
 |---|---|---|---|---|
-| Output | `ui.c/h`, one file per screen, helpers, build files | `ui.py`, `ui_helpers.py`, `ui_events.py`, `assets/` | the same files | `ui.yaml` (a package), `device.yaml`, optional `hardware.yaml`, `preview.yaml`, helper headers |
+| Output | `ui.c/h`, one file per screen, helpers, build files | `ui.py`, `ui_helpers.py`, `ui_events.py`, `assets/` | the same files | `<name>.yaml`, and in the hidden folder `.<name>/`: `ui.yaml` (a package), optional `hardware.yaml`, `preview.yaml`, assets, helper headers |
 | Runs on | any LVGL 9 build | [lv_micropython](https://github.com/lvgl/lv_micropython) or [lvgl_micropython](https://github.com/lvgl-micropython/lvgl_micropython) (`import lvgl`) | CircuitPython firmware with the `lvgl` module of [omnipython-lvgl](https://github.com/PyDevices/omnipython-lvgl) | ESPHome's [`lvgl:`](https://esphome.io/components/lvgl/) component |
 | LVGL version | 9.0 – 9.6, your choice | the one your firmware bundles (set it in the export settings; 9.3 for lv_micropython, 9.4 for lvgl_micropython) | 9.6 (what omnipython-lvgl bundles) | 9.6 (what ESPHome bundles) |
 | Custom fonts | TinyTTF, cut down to the used characters | TinyTTF if the firmware binds it, same subsetting | not bound: the default font is used (LVGL `.bin` fonts can be loaded) | ESPHome `font:` with only the used/declared glyphs the font has as `glyphs` (icon fonts are not given ASCII) |
@@ -97,23 +97,45 @@ Assistant connection. The editor simulator also uses the project's starting valu
 ```bash
 lv-studio export project.lvstudio -o esphome/ --language esphome
 cd esphome
-esphome run preview.yaml     # the UI in a window on your computer (SDL2 and a C++ compiler needed)
-esphome run device.yaml      # after describing your display and touch controller in it
+esphome run .my-panel/preview.yaml   # the UI in a window on your computer (SDL2 and a C++ compiler needed)
+esphome run my-panel.yaml            # after describing your display and touch controller in it
 ```
 
+The layout suits the ESPHome dashboard, which lists every YAML file at the top of its configuration folder, so export
+straight into that folder:
+
+```
+my-panel.yaml        yours: board, Wi-Fi, sensors. The only file the dashboard shows
+.my-panel/
+  ui.yaml  hardware.yaml  preview.yaml  preview-ui.yaml
+  assets/  ui_helpers.h  ui_events.h  README.md
+```
+
+`my-panel` is the **Device name** in the export settings (`export.esphome_name`); left empty it comes from the project's
+name. It is also the `esphome: name:`, so it is lowercase letters, digits and hyphens, at most 31 characters. The first
+export from the editor (or MCP `export_code`) saves the name into the project, so renaming the project later keeps the same
+files; `lv-studio export` never writes to the project file. Changing the device name starts a new device file and folder;
+copy your settings across. ESPHome resolves `file:` and `includes:` paths from the
+folder of the configuration being run, so `ui.yaml` names them as `.my-panel/...`; `preview-ui.yaml` is the same UI
+without that prefix for the preview, which runs from inside the folder.
+
+LV Studio 0.8.0 and older wrote every file at the top of the folder. The first export over such a folder copies your
+`device.yaml` to `<name>.yaml` (pointing it at the new packages) and your `ui_events.h` into the new folder, deletes
+nothing, and warns that the old files are no longer updated.
+
 * `ui.yaml` is a package: `lvgl:` (pages, styles, theme), `font:`, `image:` (entries with `platform: file` and
-  `assets/*.png` next to it), `globals:`, `script:`. It is regenerated on every export. Include it from your device
-  configuration with `packages: ui: !include ui.yaml`.
+  `assets/*.png` beside it), `globals:`, `script:`. It is regenerated on every export. Include it from your device
+  configuration with `packages: ui: !include .my-panel/ui.yaml`.
 * `hardware.yaml` is written for boards whose wiring LV Studio knows (the Sunton ESP32-4848S040 and similar ST7701S RGB
   panels with GT911 touch): PSRAM, the `backlight_output` / `display_backlight` light, `lcd_spi`, `touchscreen_bus`,
   `tft_display` and `tft_touch`, and the `lvgl:` display / touch keys. It is regenerated on every export from **Project ▸
-  Display & device ▸ Hardware**; keep a copy if you edit it yourself. The generated `device.yaml` includes it next to
+  Display & device ▸ Hardware**; keep a copy if you edit it yourself. The generated device file includes it next to
   `ui.yaml`. ESPHome merges the two `lvgl:` blocks, so the UI package stays free of hardware ids and still works in
   `preview.yaml`.
-* `device.yaml` is created once and is yours: board, Wi-Fi, sensors. It includes `ui.yaml` and, for a supported board,
+* `<name>.yaml`, the device file, is created once and is yours: board, Wi-Fi, sensors. It includes `ui.yaml` and, for a supported board,
   `hardware.yaml`. When there is no hardware description, LV Studio cannot know your wiring and the display and touch
-  blocks are commented examples. An existing `device.yaml` is never overwritten: add `hardware: !include hardware.yaml`
-  to it yourself when re-exporting an older project for such a board.
+  blocks are commented examples. An existing device file is never overwritten: add
+  `hardware: !include .my-panel/hardware.yaml` to it yourself if you choose such a board later.
 * Custom `font:` entries list only the characters the UI uses plus declared glyphs/`keep_chars`, filtered to the font's cmap; a font that maps printable ASCII (a text font) also keeps printable ASCII, while icon fonts get only their used/declared icons.
 * Icons inside ordinary text use `lv_font_t::fallback`. ESPHome has no YAML setting for it, so an `on_boot` lambda sets it on `ttf:` fonts and gives widgets that use a built-in Montserrat a copy with the fallback. In the Python exports `ui_helpers.with_fallback` copies the font; where the binding cannot load TrueType fonts (see above) icons do not show.
 * `preview.yaml` uses ESPHome's `host` platform and an SDL display; the mouse is the touch screen, so you can click through the UI.
@@ -239,5 +261,5 @@ and example code, like the C starters; each README says so and names the first n
   `make -C ports/unix VARIANT=lvgl` (remove `-Werror` from `ports/unix/Makefile` with a recent GCC; enable the built-in
   fonts you need in `user_modules/lv_binding_micropython/lv_conf.h`). The result is `ports/unix/build-lvgl/micropython`;
   run it with `-X heapsize=128M`.
-* ESPHome: `pipx install esphome`; `esphome compile preview.yaml` builds the host program (needs SDL2 development files),
+* ESPHome: `pipx install esphome`; `esphome compile .<name>/preview.yaml` builds the host program (needs SDL2 development files),
   run it under `xvfb-run` and take a screenshot with `import -window root`.

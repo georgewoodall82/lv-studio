@@ -179,7 +179,7 @@ The other targets write the same design in their own form:
 | Target | Files | To run it |
 |---|---|---|
 | MicroPython / CircuitPython | `ui.py`, `ui_helpers.py`, `ui_events.py`, `assets/` | copy them to your board and call `ui.init()` from your `main.py` / `code.py` |
-| ESPHome | `ui.yaml` (a package), `device.yaml` (yours), optional `hardware.yaml` for supported boards, `preview.yaml`, helper headers | `esphome run preview.yaml` on your computer, or `esphome run device.yaml` on the panel |
+| ESPHome | `<name>.yaml` (yours), and the hidden folder `.<name>/` with `ui.yaml` (a package), optional `hardware.yaml` for supported boards, `preview.yaml`, helper headers | export into your ESPHome folder and install from the dashboard; `esphome run .<name>/preview.yaml` previews on your computer |
 
 [Export targets](EXPORT_TARGETS.md) explains what maps to each language and what does not, and the [Home Assistant guide](HOME_ASSISTANT.md) covers the ESPHome connection in detail.
 

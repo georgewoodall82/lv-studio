@@ -782,18 +782,22 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 },
             };
             match codegen::generate(&cx.s.project, base.as_deref()) {
-                Ok((files, warnings)) => match codegen::write_files(&files, &dir) {
-                    Ok(written) => {
-                        cx.ui.console.push(format!("export · wrote {} files to {}", written.len(), dir.display()));
-                        for w in &warnings {
-                            cx.ui.console.push(format!("export · warning: {w}"));
+                Ok((mut files, mut warnings)) => {
+                    warnings.extend(lvs_core::esphome::adopt_old_layout(&mut files, &dir));
+                    match codegen::write_files(&files, &dir) {
+                        Ok(written) => {
+                            lvs_core::esphome::keep_device_name(&mut cx.s.project);
+                            cx.ui.console.push(format!("export · wrote {} files to {}", written.len(), dir.display()));
+                            for w in &warnings {
+                                cx.ui.console.push(format!("export · warning: {w}"));
+                            }
+                            cx.ui.last_export = Some(ExportSummary { files: written.len(), dir: Some(dir.clone()), warnings: warnings.clone() });
+                            cx.ui.export_warnings = warnings.clone();
+                            cx.toast(format!("Exported {} files to {}", written.len(), dir.display()));
                         }
-                        cx.ui.last_export = Some(ExportSummary { files: written.len(), dir: Some(dir.clone()), warnings: warnings.clone() });
-                        cx.ui.export_warnings = warnings.clone();
-                        cx.toast(format!("Exported {} files to {}", written.len(), dir.display()));
+                        Err(e) => cx.toast_err(e),
                     }
-                    Err(e) => cx.toast_err(e),
-                },
+                }
                 Err(e) => cx.toast_err(e),
             }
         }
@@ -988,6 +992,7 @@ fn web_export(cx: &mut Cx) {
             let list: Vec<(PathBuf, Vec<u8>)> = files.iter().map(|f| (PathBuf::from(&f.path), f.content.clone())).collect();
             match lvs_core::vfs::zip_files(std::path::Path::new(""), &list) {
                 Ok(zip) => {
+                    lvs_core::esphome::keep_device_name(&mut cx.s.project);
                     let name = format!("{}-ui.zip", ops::sanitize_name(&cx.s.project.name));
                     crate::web::download(&name, &zip, "application/zip");
                     cx.ui.console.push(format!("export · {} files in {name}", list.len()));

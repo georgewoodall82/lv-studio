@@ -13,9 +13,15 @@
 //!   refreshed by one `script` that actions run after changing the variable.
 //! * Widgets ESPHome does not have (chart, scale, calendar, message box) are left out with a warning.
 //!
-//! Output: `ui.yaml` (a package: `lvgl:`, fonts, images, variables, scripts), `device.yaml` (the part you fill in: board,
-//! Wi-Fi, sensors), `hardware.yaml` for boards whose wiring is known (display, touch, backlight, LVGL display/touch/idle
-//! wiring), `preview.yaml` (runs the UI in a window on your computer) and the helper headers.
+//! Output, laid out for an ESPHome dashboard (which lists every YAML file at the top of its folder): `<name>.yaml` (the
+//! part you fill in: board, Wi-Fi, sensors; see [`device_name`]) and a hidden folder `.<name>/` with `ui.yaml` (a package:
+//! `lvgl:`, fonts, images, variables, scripts), `hardware.yaml` for boards whose wiring is known (display, touch,
+//! backlight, LVGL display/touch/idle wiring), `preview.yaml` + `preview-ui.yaml` (runs the UI in a window on your
+//! computer), the assets and the helper headers.
+//!
+//! ESPHome resolves `file:` and `includes:` paths against the folder of the configuration being run, not of the package
+//! that names them. So `ui.yaml` says `.<name>/assets/...`, and the preview, which runs from inside the hidden folder,
+//! has its own copy without the prefix.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -1613,7 +1619,7 @@ fn init_yaml(seq: &[Vec<u8>]) -> Y {
 /// `device.yaml`.
 fn hardware_package(hw: &Hw, w: u32, h: u32, sleep_s: u32, warnings: &mut Vec<String>) -> Option<(String, bool)> {
     let unsupported = |what: &str, warnings: &mut Vec<String>| {
-        warnings.push(format!("no ESPHome hardware.yaml for {what}; describe it in device.yaml instead"));
+        warnings.push(format!("no ESPHome hardware.yaml for {what}; describe it in your device configuration instead"));
         None
     };
     if hw.display.driver != "st7701" {
@@ -1814,18 +1820,6 @@ fn ha_action_error(p: &Project) -> Option<String> {
     err
 }
 
-fn has_ha_actions(p: &Project) -> bool {
-    let mut any = false;
-    let mut check = |w: &Widget| any |= w.home_assistant_action.is_some();
-    for s in &p.screens {
-        s.walk(&mut |w, _| check(w));
-    }
-    for c in &p.components {
-        c.root.walk(&mut |w, _| check(w));
-    }
-    any
-}
-
 fn clear_ha_actions(p: &mut Project) {
     fn clear(w: &mut Widget) {
         w.home_assistant_action = None;
@@ -1850,23 +1844,103 @@ pub fn generate(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Generate
     if let Some(err) = ha_action_error(p) {
         return Err(err);
     }
-    let (mut files, warnings) = package(p, project_dir)?;
-    if p.variables.iter().any(|v| v.home_assistant.is_some()) || has_ha_actions(p) {
-        // The host preview must never send actions to a real home or open an API port.
-        let mut local = p.clone();
-        for v in &mut local.variables {
-            v.home_assistant = None;
-        }
-        clear_ha_actions(&mut local);
-        let (offline, _) = package(&local, project_dir)?;
-        let mut ui = offline.into_iter().find(|f| f.path == "ui.yaml").unwrap();
-        ui.path = "preview-ui.yaml".into();
-        files.push(ui);
+    let name = device_name(p);
+    let folder = format!(".{name}/");
+    let (mut files, device, warnings) = package(p, project_dir, &folder)?;
+
+    // The preview runs from inside the folder, and must never send actions to a real home or open an API port.
+    let mut local = p.clone();
+    for v in &mut local.variables {
+        v.home_assistant = None;
     }
+    clear_ha_actions(&mut local);
+    let (offline, _, _) = package(&local, project_dir, "")?;
+    let mut ui = offline.into_iter().find(|f| f.path == "ui.yaml").unwrap();
+    ui.path = "preview-ui.yaml".into();
+    files.push(ui);
+
+    for f in &mut files {
+        f.path.insert_str(0, &folder);
+    }
+    files.insert(0, device);
     Ok((files, warnings))
 }
 
-fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile>, Vec<String>), String> {
+/// The ESPHome device name: `export.esphome_name`, or the project's name. It names the device file (`<name>.yaml`),
+/// the folder beside it (`.<name>/`) and `esphome: name:`, which ESPHome limits to 31 characters.
+pub fn device_name(p: &Project) -> String {
+    let own = p.export.esphome_name.trim();
+    device_name_from(if own.is_empty() { &p.name } else { own })
+}
+
+/// `text` as an ESPHome device name.
+pub fn device_name_from(text: &str) -> String {
+    let mut name = slug(text);
+    name.truncate(31);
+    let name = name.trim_end_matches('-');
+    // `secrets.yaml` is ESPHome's own file
+    if name == "secrets" {
+        "secrets-ui".into()
+    } else {
+        name.into()
+    }
+}
+
+/// Call after an ESPHome export: an unset device name is stored in the project, so that renaming the project later
+/// does not start a new device file without the user's settings. Returns whether the project changed.
+pub fn keep_device_name(p: &mut Project) -> bool {
+    let unset = p.export.language == "esphome" && p.export.esphome_name.trim().is_empty();
+    if unset {
+        p.export.esphome_name = device_name(p);
+    }
+    unset
+}
+
+/// Exports made by LV Studio 0.8.0 and older put every file at the top of the folder. Call before writing `files` to
+/// `out_dir`: the user's own settings (`device.yaml`, `ui_events.h`) are carried into the new layout, and the returned
+/// notes say what is left over. Nothing is deleted. Does nothing for other export targets.
+pub fn adopt_old_layout(files: &mut [GeneratedFile], out_dir: &Path) -> Vec<String> {
+    let Some(folder) = files.iter().find_map(|f| f.path.strip_suffix("/ui.yaml").filter(|d| d.starts_with('.'))).map(str::to_string) else {
+        return vec![];
+    };
+    let name = folder[1..].to_string();
+    let device = format!("{name}.yaml");
+    let read = |file: &str| crate::vfs::read(&out_dir.join(file)).ok().and_then(|b| String::from_utf8(b).ok());
+    let old = read("ui.yaml").is_some_and(|y| y.starts_with("# ui.yaml\n# Generated by "));
+    let mut notes = vec![];
+    match read(&device) {
+        Some(yaml) if !yaml.contains(&format!("{folder}/ui.yaml")) => {
+            notes.push(format!("`{device}` is yours and was left alone, but it does not include the UI: add `ui: !include {folder}/ui.yaml` under its `packages:`"));
+        }
+        Some(_) => {}
+        None => {
+            let carried = old.then(|| read("device.yaml")).flatten().filter(|y| y.starts_with("# device.yaml\n# Created once by "));
+            if let (Some(yaml), Some(f)) = (carried, files.iter_mut().find(|f| f.path == device)) {
+                let mut yaml = yaml.replacen("# device.yaml\n", &format!("# {device}\n"), 1);
+                for package in ["ui.yaml", "hardware.yaml"] {
+                    yaml = yaml.replace(&format!("!include {package}"), &format!("!include {folder}/{package}"));
+                }
+                f.content = yaml.into_bytes();
+                notes.push(format!("your settings from `device.yaml` were copied to `{device}`"));
+            }
+        }
+    }
+    if old {
+        let events = format!("{folder}/ui_events.h");
+        if let (None, Some(code)) = (read(&events), read("ui_events.h")) {
+            if let Some(f) = files.iter_mut().find(|f| f.path == events) {
+                f.content = code.into_bytes();
+                notes.push(format!("your `ui_events.h` was copied to `{events}`"));
+            }
+        }
+        notes.push(format!("the export now lives in `{device}` and `{folder}/`. The files of the old layout in this folder (`device.yaml`, `ui.yaml`, `hardware.yaml`, `preview*.yaml`, `ui_*.h`, `assets/`) are no longer updated: delete them when `{device}` works"));
+    }
+    notes
+}
+
+/// One `.<name>/` folder's worth of files (paths without the folder) and the device file beside it. `refs` is what
+/// the YAML puts in front of the files it names.
+fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<GeneratedFile>, GeneratedFile, Vec<String>), String> {
     let prog = build_program(p);
     let mut files: Vec<GeneratedFile> = vec![];
     let mut g = Gen {
@@ -2204,7 +2278,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
                 }
                 let glyphs: String = glyph_chars.into_iter().collect();
                 emitted.insert(var.clone());
-                font_yaml.push(m(vec![("file", Y::S(file)), ("id", Y::P(var.clone())), ("size", num(fd.px)), ("glyphs", Y::S(glyphs))]));
+                font_yaml.push(m(vec![("file", Y::S(format!("{refs}{file}"))), ("id", Y::P(var.clone())), ("size", num(fd.px)), ("glyphs", Y::S(glyphs))]));
             }
             Err(e) => g.warnings.push(format!("font asset `{}`: {}: {e}", a.name, path.display())),
         }
@@ -2228,7 +2302,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
                     "rgb565" | "rgb565a8" => "RGB565",
                     _ => "RGB",
                 };
-                let mut e = vec![("platform", Y::P("file".into())), ("file", Y::S(file)), ("id", Y::P(format!("{}_img_{}", prog.prefix, a.name))), ("type", Y::P(ty.into()))];
+                let mut e = vec![("platform", Y::P("file".into())), ("file", Y::S(format!("{refs}{file}"))), ("id", Y::P(format!("{}_img_{}", prog.prefix, a.name))), ("type", Y::P(ty.into()))];
                 if alpha {
                     e.push(("transparency", Y::P("alpha_channel".into())));
                 }
@@ -2275,10 +2349,10 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     // esphome: includes for lambda helpers and user functions
     let mut includes: Vec<Y> = vec![];
     if g.has_lambda_helpers {
-        includes.push(Y::P("ui_helpers.h".into()));
+        includes.push(Y::P(format!("{refs}ui_helpers.h")));
     }
     if !g.user_fns.is_empty() {
-        includes.push(Y::P("ui_events.h".into()));
+        includes.push(Y::P(format!("{refs}ui_events.h")));
     }
     let mut esphome_block: Vec<(String, Y)> = vec![];
     if !includes.is_empty() {
@@ -2288,7 +2362,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         esphome_block.push(("on_boot".into(), m(vec![("priority", num(-10)), ("then", Y::L(boot_scripts))])));
     }
     let mut ui = header("ui.yaml");
-    let _ = writeln!(ui, "# The UI of `{}` as an ESPHome package. Include it from your device configuration:\n#\n#   packages:\n#     ui: !include ui.yaml\n", p.name);
+    let _ = writeln!(ui, "# The UI of `{}` as an ESPHome package. Include it from your device configuration:\n#\n#   packages:\n#     ui: !include {refs}ui.yaml\n", p.name);
     if !esphome_block.is_empty() {
         let mut s = String::new();
         emit_map(&[("esphome".to_string(), Y::M(esphome_block))], 0, &mut s);
@@ -2318,7 +2392,9 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     }
 
     // ---- the hardware package, the device configuration and the preview ---------------------------
-    let name = slug(&p.name);
+    let name = device_name(p);
+    let folder = format!(".{name}/");
+    let device_file = format!("{name}.yaml");
     let (w, h) = (p.display.width, p.display.height);
     let hw = crate::boards::effective_hw(&p.display);
     let (board, framework) = match &hw {
@@ -2334,7 +2410,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     }
     let mut dev = format!(
         "{}esphome:\n  name: {name}\n\nesp32:\n  board: {board}\n  framework:\n    type: {framework}\n\nlogger:\n\n",
-        format!("# device.yaml\n# Created once by {GENERATOR} {}. This file is yours: it is never overwritten.\n\n", env!("CARGO_PKG_VERSION"))
+        format!("# {device_file}\n# Created once by {GENERATOR} {}. This file is yours: it is never overwritten.\n\n", env!("CARGO_PKG_VERSION"))
     );
     if hardware.is_some() {
         dev.push_str("# The display, touchscreen, backlight and their LVGL wiring come from hardware.yaml, generated from\n# the board settings in LV Studio. Add Wi-Fi, `api:` and your own settings here.\n\n");
@@ -2345,16 +2421,16 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         let _ = writeln!(dev, "#       width: {w}\n#       height: {h}");
         dev.push_str("#     # pins, init sequence ...\n#\n# touchscreen:\n#   - platform: gt911         # or ft63x6, cst816, xpt2046, ...\n#     id: my_touch\n#     # pins ...\n#\n# lvgl:\n#   touchscreens:\n#     - my_touch\n#\n# (the `lvgl:` block itself comes from ui.yaml; add `displays:` there if you have more than one display)\n\n");
     }
-    dev.push_str("packages:\n  ui: !include ui.yaml\n");
+    let _ = writeln!(dev, "packages:\n  ui: !include {folder}ui.yaml");
     if hardware.is_some() {
-        dev.push_str("  hardware: !include hardware.yaml\n");
+        let _ = writeln!(dev, "  hardware: !include {folder}hardware.yaml");
     }
-    files.push(GeneratedFile { path: "device.yaml".into(), content: dev.into_bytes(), overwrite: false });
+    let device = GeneratedFile { path: device_file.clone(), content: dev.into_bytes(), overwrite: false };
+    let preview_name = name[..name.len().min(23)].trim_end_matches('-');
     let prev = format!(
-        "{}# Runs the UI in a window on your computer: `esphome run preview.yaml` (needs SDL2 and a C++ compiler).\n# The mouse acts as the touch screen.\nesphome:\n  name: {name}-preview\n\nhost:\n\nlogger:\n\ndisplay:\n  - platform: sdl\n    id: preview_display\n    dimensions:\n      width: {w}\n      height: {h}\n\ntouchscreen:\n  - platform: sdl\n    id: preview_touch\n\nlvgl:\n  touchscreens:\n    - preview_touch\n\npackages:\n  ui: !include ui.yaml\n",
+        "{}# Runs the UI in a window on your computer: `esphome run {folder}preview.yaml` (needs SDL2 and a C++ compiler).\n# The mouse acts as the touch screen.\nesphome:\n  name: {preview_name}-preview\n\nhost:\n\nlogger:\n\ndisplay:\n  - platform: sdl\n    id: preview_display\n    dimensions:\n      width: {w}\n      height: {h}\n\ntouchscreen:\n  - platform: sdl\n    id: preview_touch\n\nlvgl:\n  touchscreens:\n    - preview_touch\n\npackages:\n  ui: !include preview-ui.yaml\n",
         header("preview.yaml")
     );
-    let prev = if g.links.is_empty() && !saw_action { prev } else { prev.replace("!include ui.yaml", "!include preview-ui.yaml") };
     files.push(GeneratedFile::text("preview.yaml", prev));
 
     // ---- README ---------------------------------------------------------------------------------------
@@ -2366,18 +2442,15 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         env!("CARGO_PKG_VERSION")
     );
     if !g.links.is_empty() {
-        readme.push_str("## Home Assistant\n\nUse ui.yaml on the panel. Configure networking and native API encryption in device.yaml, then add the panel to Home Assistant. For writable variables, allow the device to perform Home Assistant actions in the ESPHome integration. Labels show -- until a valid value arrives. preview.yaml uses preview-ui.yaml with local values only.\n\n");
+        readme.push_str("## Home Assistant\n\nConfigure networking and native API encryption in your device file, then add the panel to Home Assistant. For writable variables, allow the device to perform Home Assistant actions in the ESPHome integration. Labels show -- until a valid value arrives. The preview uses local values only.\n\n");
     }
-    let _ = writeln!(readme, "## Files\n\n- `ui.yaml`: the UI (`lvgl:`, fonts, images, variables) as an ESPHome package. Regenerated on every export.");
+    let _ = writeln!(readme, "Export into your ESPHome configuration folder. The dashboard lists only `{device_file}`; it does not look into this hidden `{folder}` folder.\n");
+    let _ = writeln!(readme, "## Files\n\n- `../{device_file}`: the part that is yours (board, Wi-Fi, sensors). Created once, never overwritten; it includes `ui.yaml{}`.", if hardware.is_some() { " and `hardware.yaml`" } else { "" });
+    let _ = writeln!(readme, "- `ui.yaml`: the UI (`lvgl:`, fonts, images, variables) as an ESPHome package. Regenerated on every export.");
     if hardware.is_some() {
         let _ = writeln!(readme, "- `hardware.yaml`: the board's display, touch, backlight and LVGL wiring, generated from the board settings in LV Studio. Regenerated on every export; edit the settings in LV Studio or copy the file into your own config.");
     }
-    let _ = writeln!(readme, "- `preview.yaml`: runs the UI in a window on your computer with the SDL display: `esphome run preview.yaml`.");
-    let _ = writeln!(
-        readme,
-        "- `device.yaml`: the part that is yours (board, Wi-Fi, sensors). Created once, never overwritten; it includes `ui.yaml{}`.",
-        if hardware.is_some() { " and `hardware.yaml`" } else { "" }
-    );
+    let _ = writeln!(readme, "- `preview.yaml`: and `preview-ui.yaml` run the UI in a window on your computer with the SDL display: `esphome run {folder}preview.yaml`.");
     if g.has_lambda_helpers {
         let _ = writeln!(readme, "- `ui_helpers.h`: C++ helpers for the animations and toggles in `ui.yaml`.");
     }
@@ -2385,9 +2458,9 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         let _ = writeln!(readme, "- `ui_events.h`: the functions your `Call function` actions run. Yours, never overwritten.");
     }
     if hardware.is_some() {
-        let _ = writeln!(readme, "\n## Use it\n\n1. Add Wi-Fi, `api:` and any other settings to `device.yaml`.\n2. `esphome run device.yaml`.\n3. In your own configuration, include both packages: `ui: !include ui.yaml` and `hardware: !include hardware.yaml`.\n");
+        let _ = writeln!(readme, "\n## Use it\n\n1. Add Wi-Fi, `api:` and any other settings to `{device_file}`.\n2. Install it from the dashboard, or `esphome run {device_file}`.\n3. In a configuration of your own, include both packages: `ui: !include {folder}ui.yaml` and `hardware: !include {folder}hardware.yaml`.\n");
     } else {
-        let _ = writeln!(readme, "\n## Use it\n\n1. Describe your display and touch controller in `device.yaml`.\n2. `esphome run device.yaml`.\n");
+        let _ = writeln!(readme, "\n## Use it\n\n1. Describe your display and touch controller in `{device_file}`.\n2. Install it from the dashboard, or `esphome run {device_file}`.\n");
     }
     if p.export.esphome_sleep_s > 0 {
         let _ = writeln!(
@@ -2401,5 +2474,5 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     }
     files.push(GeneratedFile::text("README.md", readme));
 
-    Ok((files, g.warnings))
+    Ok((files, device, g.warnings))
 }

@@ -342,8 +342,20 @@ impl McpServer {
                     Some(d) => PathBuf::from(d),
                     None => p.export.resolved_dir(base.as_deref()).ok_or("the project has no file yet: pass an absolute `out_dir`")?,
                 };
-                let (files, warnings) = codegen::generate(&p, base.as_deref())?;
+                let (mut files, mut warnings) = codegen::generate(&p, base.as_deref())?;
+                warnings.extend(lvs_core::esphome::adopt_old_layout(&mut files, &out_dir));
                 let written = codegen::write_files(&files, &out_dir)?;
+                let kept = {
+                    let mut s = self.lock();
+                    let kept = s.edit("keep ESPHome device name", |p| Ok(lvs_core::esphome::keep_device_name(p)))?;
+                    if kept && self.autosave && s.path.is_some() {
+                        let _ = s.save();
+                    }
+                    kept
+                };
+                if kept {
+                    (self.notify)();
+                }
                 Ok(ToolOutput::json(&json!({"out_dir": out_dir.to_string_lossy(), "files_written": written.len(), "files": written, "warnings": warnings})))
             }
             "export_theme" => {

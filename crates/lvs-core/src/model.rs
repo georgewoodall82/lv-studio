@@ -232,6 +232,10 @@ pub struct ExportCfg {
     /// ESPHome only: seconds without a touch before the backlight goes off and LVGL pauses. `0` keeps the display on.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub esphome_sleep_s: u32,
+    /// ESPHome only: the device name, which names the device file (`<name>.yaml`) and the hidden folder beside it
+    /// (`.<name>/`). Empty = the project's name.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub esphome_name: String,
 }
 /// The LVGL release the lv_micropython builds bundle (at the time of writing).
 pub const MICROPYTHON_LVGL: &str = "9.3";
@@ -336,6 +340,7 @@ impl Default for ExportCfg {
             language: default_language(),
             language_chosen: false,
             esphome_sleep_s: 0,
+            esphome_name: String::new(),
         }
     }
 }

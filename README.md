@@ -277,11 +277,12 @@ If your thermostat lacks `hvac_action`, clear **Attribute** on `status` to show 
 
 ### Set up the panel once
 
-- Keep your working board and network configuration in `device.yaml`. Use the generated
+- Export into your ESPHome configuration folder. Only your device file, `<name>.yaml`, sits
+  at the top; the rest goes in the hidden folder `.<name>/`, so the dashboard shows one device.
+- Keep your working board and network configuration in the device file. Use the generated
   `ui.yaml` package and, for a supported board, `hardware.yaml` (display, touch, backlight
   and LVGL wiring). On a new panel the device file is a starting point and needs Wi-Fi and
-  `api:` setup. Re-export leaves an existing `device.yaml` untouched, so add
-  `hardware: !include hardware.yaml` to an older one yourself.
+  `api:` setup. Re-export leaves an existing device file untouched.
 - Linked variables enable the [ESPHome native API](https://esphome.io/components/api/) in the
   package. Configure API encryption in the device file before installation. Add the panel
   through the [ESPHome integration](https://www.home-assistant.io/integrations/esphome/).
@@ -304,7 +305,7 @@ If your thermostat lacks `hvac_action`, clear **Attribute** on `status` to show 
 2. Open **Interactions** and tick **Expose tap to Home Assistant**. Export and upload the updated
    firmware using your working panel configuration. The panel needs networking, the ESPHome native
    API (`api:`) and the [ESPHome integration](https://www.home-assistant.io/integrations/esphome/).
-   LV Studio regenerates `ui.yaml` and leaves an existing `device.yaml` alone.
+   LV Studio regenerates `ui.yaml` and leaves your device file alone.
 3. In Home Assistant, find **desk_lamp tap** under the panel. Tap twice and check that the
    [event entity](https://www.home-assistant.io/integrations/event/) timestamp updates each time.
 4. Create an automation with the **Event received** entity trigger, select **desk_lamp tap** and

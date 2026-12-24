@@ -28,7 +28,7 @@ fn examples() -> Vec<(String, Project)> {
 }
 
 fn text(files: &[codegen::GeneratedFile], path: &str) -> String {
-    files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("no file {path}: {:?}", files.iter().map(|f| &f.path).collect::<Vec<_>>())).as_str()
+    files.iter().find(|f| f.path == path).or_else(|| in_folder(files, path)).unwrap_or_else(|| panic!("no file {path}: {:?}", files.iter().map(|f| &f.path).collect::<Vec<_>>())).as_str()
 }
 
 fn scratch(name: &str) -> PathBuf {
@@ -36,6 +36,11 @@ fn scratch(name: &str) -> PathBuf {
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
+}
+
+/// An ESPHome export's file by the name it has inside the hidden device folder.
+fn in_folder<'a>(files: &'a [codegen::GeneratedFile], path: &str) -> Option<&'a codegen::GeneratedFile> {
+    files.iter().find(|f| f.path.split_once('/').is_some_and(|(dir, rest)| dir.starts_with('.') && rest == path))
 }
 
 /// Trimmed lines nested inside the first `<key>:` block in `yaml`.
@@ -287,10 +292,10 @@ fn esphome_button_taps_are_opt_in_and_keep_local_actions() {
         assert!(ui.contains("btn_plus tap") && ui.contains("event_type: tap"));
         let dir = scratch("tap");
         write_files(&after, &dir).unwrap();
-        std::fs::write(dir.join("device.yaml"), "api:\n").unwrap();
+        std::fs::write(dir.join("thermostat.yaml"), "api:\n").unwrap();
         write_files(&before, &dir).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("device.yaml")).unwrap(), "api:\n");
-        assert_eq!(std::fs::read_to_string(dir.join("ui.yaml")).unwrap(), old);
+        assert_eq!(std::fs::read_to_string(dir.join("thermostat.yaml")).unwrap(), "api:\n");
+        assert_eq!(std::fs::read_to_string(dir.join(".thermostat/ui.yaml")).unwrap(), old);
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
@@ -300,9 +305,11 @@ fn esphome_files_and_structure() {
     let p = with_language(templates::thermostat(), "esphome", "9.6");
     let (files, warnings) = generate(&p, None).unwrap();
     let names: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
-    for f in ["ui.yaml", "device.yaml", "preview.yaml", "README.md", "ui_helpers.h"] {
+    for f in ["thermostat.yaml", ".thermostat/ui.yaml", ".thermostat/preview.yaml", ".thermostat/preview-ui.yaml", ".thermostat/README.md", ".thermostat/ui_helpers.h"] {
         assert!(names.contains(&f), "{f} missing in {names:?}");
     }
+    // the ESPHome dashboard lists every YAML file at the top of its folder: only the device file may be there
+    assert_eq!(names.iter().filter(|n| !n.starts_with(".thermostat/")).collect::<Vec<_>>(), [&"thermostat.yaml"]);
     let ui = text(&files, "ui.yaml");
     assert!(ui.contains("\nlvgl:\n"));
     assert!(ui.contains("  pages:\n    - id: ui_home\n"));
@@ -313,9 +320,12 @@ fn esphome_files_and_structure() {
     assert!(!ui.contains("LV_"), "every constant is translated:\n{ui}");
     assert!(warnings.is_empty(), "{warnings:?}");
     // the device file belongs to the user
-    assert!(!files.iter().find(|f| f.path == "device.yaml").unwrap().overwrite);
+    assert!(!files.iter().find(|f| f.path == "thermostat.yaml").unwrap().overwrite);
     assert!(text(&files, "preview.yaml").contains("platform: sdl"));
-    assert!(text(&files, "device.yaml").contains("!include ui.yaml"));
+    assert!(text(&files, "thermostat.yaml").contains("!include .thermostat/ui.yaml"));
+    // paths are relative to the folder of the configuration being run
+    assert!(ui.contains("- .thermostat/ui_helpers.h"), "{ui}");
+    assert!(text(&files, "preview-ui.yaml").contains("- ui_helpers.h"));
 }
 
 fn board_4848(sleep_s: u32) -> Project {
@@ -350,7 +360,9 @@ fn esphome_images_use_the_file_image_platform() {
     let p = esphome_image_project(&dir);
     let (files, warnings) = generate(&p, Some(&dir)).unwrap();
     assert!(warnings.is_empty(), "{warnings:?}");
-    let ui = text(&files, "ui.yaml");
+    let ui = text(&files, "preview-ui.yaml");
+    let folder = lvs_core::esphome::device_name(&p);
+    assert!(text(&files, "ui.yaml").contains(&format!("file: \".{folder}/assets/alpha.png\"")), "the panel's package names files from the folder above");
     assert!(
         ui.contains("image:\n  - platform: file\n    file: \"assets/alpha.png\"\n    id: ui_img_alpha\n    type: RGB565\n    transparency: alpha_channel\n  - platform: file\n    file: \"assets/opaque.png\"\n    id: ui_img_opaque\n    type: RGB565\n"),
         "image entries do not use platform: file:\n{ui}"
@@ -360,7 +372,7 @@ fn esphome_images_use_the_file_image_platform() {
     assert!(!ui.contains("- file:"), "old image list-item shape without platform:\n{ui}");
     for name in ["opaque", "alpha"] {
         let path = format!("assets/{name}.png");
-        let emitted = files.iter().find(|f| f.path == path).unwrap_or_else(|| panic!("{path} not emitted"));
+        let emitted = in_folder(&files, &path).unwrap_or_else(|| panic!("{path} not emitted"));
         assert_eq!(emitted.content, std::fs::read(dir.join(&path)).unwrap());
     }
     let _ = std::fs::remove_dir_all(dir);
@@ -487,10 +499,12 @@ fn esphome_hardware_package_and_sleep() {
     for absent in ["on_idle", "lvgl.pause", "lvgl.is_paused", "lvgl.resume", "lvgl.widget.redraw", "light.turn_on", "light.turn_off"] {
         assert!(!hw.contains(absent), "sleep is off but hardware.yaml has `{absent}`:\n{hw}");
     }
-    assert!(files.iter().find(|f| f.path == "hardware.yaml").unwrap().overwrite, "hardware.yaml follows the board settings on every export");
-    let dev = text(&files, "device.yaml");
-    assert!(dev.contains("  ui: !include ui.yaml\n  hardware: !include hardware.yaml\n"), "{dev}");
-    assert!(!files.iter().find(|f| f.path == "device.yaml").unwrap().overwrite);
+    assert!(in_folder(&files, "hardware.yaml").unwrap().overwrite, "hardware.yaml follows the board settings on every export");
+    let device = &files[0];
+    let folder = format!(".{}", device.path.strip_suffix(".yaml").unwrap());
+    let dev = device.as_str();
+    assert!(dev.contains(&format!("  ui: !include {folder}/ui.yaml\n  hardware: !include {folder}/hardware.yaml\n")), "{dev}");
+    assert!(!device.overwrite);
     let ui = text(&files, "ui.yaml");
     assert!(ui.contains("\nlvgl:\n") && !ui.contains("tft_display"), "the UI package stays hardware free:\n{ui}");
     let prev = text(&files, "preview.yaml");
@@ -534,7 +548,7 @@ fn esphome_sleep_without_hardware_never_references_missing_ids() {
     let mut p = with_language(templates::blank("No board", 320, 240), "esphome", "9.6");
     p.export.esphome_sleep_s = 5;
     let (files, warnings) = generate(&p, None).unwrap();
-    assert!(!files.iter().any(|f| f.path == "hardware.yaml"), "no hardware description, no hardware.yaml");
+    assert!(in_folder(&files, "hardware.yaml").is_none(), "no hardware description, no hardware.yaml");
     assert!(warnings.iter().any(|w| w.contains("sleep")), "the user is told why sleep is off: {warnings:?}");
     for f in &files {
         let text = f.as_str();
@@ -542,7 +556,7 @@ fn esphome_sleep_without_hardware_never_references_missing_ids() {
             assert!(!text.contains(absent), "{} has a dangling `{absent}`:\n{text}", f.path);
         }
     }
-    assert!(!text(&files, "device.yaml").contains("hardware.yaml"));
+    assert!(!text(&files, "no-board.yaml").contains("hardware.yaml"));
 }
 
 #[test]
@@ -613,7 +627,7 @@ fn esphome_icon_font_gets_only_used_glyphs_and_keeps_its_cmap() {
     let glyphs = glyphs_line.split('"').nth(1).unwrap_or_else(|| panic!("no quoted glyph list: {glyphs_line}"));
     assert_eq!(glyphs, "ł", "icon font must get only its used/declared glyphs: {glyphs_line}");
     assert!(ui.contains("text: \"ł\""), "named glyph is resolved in YAML: {ui}");
-    let ttf = files.iter().find(|f| f.path == "assets/icons.ttf").unwrap();
+    let ttf = in_folder(&files, "assets/icons.ttf").unwrap();
     assert!(fontsub::has_cmap(&ttf.content), "subset font lost its cmap");
     let _ = std::fs::remove_dir_all(dir);
 }
@@ -661,6 +675,73 @@ fn c_stays_the_default_and_unchanged() {
     let (files, _) = generate(&p, None).unwrap();
     assert!(files.iter().any(|f| f.path == "ui.c"));
     assert!(codegen::generate_c(&p, None).unwrap().0.len() == files.len());
+}
+
+#[test]
+fn esphome_device_name_can_be_chosen() {
+    let mut p = with_language(templates::blank("My Living Room: thermostat panel by the door", 320, 240), "esphome", "9.6");
+    assert_eq!(esphome::device_name(&p), "my-living-room--thermostat-pane", "ESPHome allows 31 characters");
+    assert!(!p.to_json().contains("esphome_name"), "unset is left out of the file");
+    p.export.esphome_name = "Hall Panel".into();
+    let p = Project::from_json(&p.to_json()).unwrap();
+    let (files, _) = generate(&p, None).unwrap();
+    assert_eq!(files[0].path, "hall-panel.yaml");
+    assert!(files[1..].iter().all(|f| f.path.starts_with(".hall-panel/")));
+    assert!(files[0].as_str().contains("name: hall-panel\n"));
+    let mut secrets = p.clone();
+    secrets.export.esphome_name = "secrets".into();
+    assert_eq!(esphome::device_name(&secrets), "secrets-ui", "secrets.yaml is ESPHome's own");
+}
+
+#[test]
+fn esphome_device_name_survives_a_project_rename() {
+    let mut p = with_language(templates::thermostat(), "esphome", "9.6");
+    assert!(esphome::keep_device_name(&mut p));
+    p.name = "Bedroom".into();
+    assert!(!esphome::keep_device_name(&mut p), "a stored name is not replaced");
+    let (files, _) = generate(&Project::from_json(&p.to_json()).unwrap(), None).unwrap();
+    assert_eq!(files[0].path, "thermostat.yaml");
+    let mut c = templates::thermostat();
+    assert!(!esphome::keep_device_name(&mut c) && c.export.esphome_name.is_empty(), "other targets are left alone");
+}
+
+#[test]
+fn esphome_old_flat_export_is_carried_over() {
+    let p = with_language(templates::thermostat(), "esphome", "9.6");
+    let dir = scratch("old-layout");
+    let old_device = "# device.yaml\n# Created once by LV Studio 0.8.0. This file is yours: it is never overwritten.\n\nwifi:\n  ssid: home\n\npackages:\n  ui: !include ui.yaml\n  hardware: !include hardware.yaml\n";
+    std::fs::write(dir.join("device.yaml"), old_device).unwrap();
+    std::fs::write(dir.join("ui.yaml"), "# ui.yaml\n# Generated by LV Studio 0.8.0.\n").unwrap();
+    std::fs::write(dir.join("ui_events.h"), "// mine\n").unwrap();
+    let export = || {
+        let (mut files, _) = generate(&p, None).unwrap();
+        // as if a `Call function` action had asked for it
+        files.push(codegen::GeneratedFile { path: ".thermostat/ui_events.h".into(), content: b"// stub\n".to_vec(), overwrite: false });
+        let notes = esphome::adopt_old_layout(&mut files, &dir);
+        write_files(&files, &dir).unwrap();
+        notes
+    };
+    let notes = export().join("\n");
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    let new = read("thermostat.yaml");
+    assert!(new.contains("ssid: home") && new.contains("!include .thermostat/ui.yaml") && new.contains("!include .thermostat/hardware.yaml"), "{new}");
+    assert_eq!(read(".thermostat/ui_events.h"), "// mine\n");
+    assert_eq!(read("device.yaml"), old_device, "nothing of the user's is changed");
+    assert!(notes.contains("copied to `thermostat.yaml`") && notes.contains("no longer updated"), "{notes}");
+
+    // a device file of the user's own is left alone, with a note saying what to add
+    std::fs::write(dir.join("thermostat.yaml"), "wifi:\n").unwrap();
+    std::fs::remove_file(dir.join("ui.yaml")).unwrap();
+    let notes = export().join("\n");
+    assert_eq!(read("thermostat.yaml"), "wifi:\n");
+    assert!(notes.contains("does not include the UI") && !notes.contains("no longer updated"), "{notes}");
+    // and once it does, there is nothing to say
+    std::fs::write(dir.join("thermostat.yaml"), "packages:\n  ui: !include .thermostat/ui.yaml\n").unwrap();
+    assert!(export().is_empty());
+    // other targets are not looked at
+    let (mut c, _) = generate(&templates::thermostat(), None).unwrap();
+    assert!(esphome::adopt_old_layout(&mut c, &dir).is_empty());
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1273,20 +1354,20 @@ fn esphome_packages_validate() {
         let (files, _) = generate(&p, project_dir.as_deref()).unwrap();
         let dir = work.join(&name);
         write_files(&files, &dir).unwrap();
-        // Also validate the live package with the same SDL host hardware fixture.
-        let mut configs = vec!["preview.yaml"];
-        if files.iter().any(|f| f.path == "hardware.yaml") {
-            configs.push("device.yaml");
+        let device = files[0].path.clone();
+        let folder = format!(".{}", device.strip_suffix(".yaml").unwrap());
+        let mut configs = vec![format!("{folder}/preview.yaml")];
+        if in_folder(&files, "hardware.yaml").is_some() {
+            configs.push(device);
         }
-        if files.iter().any(|f| f.path == "preview-ui.yaml") {
-            let live = text(&files, "preview.yaml").replace("!include preview-ui.yaml", "!include ui.yaml");
-            std::fs::write(dir.join("live.yaml"), live).unwrap();
-            configs.push("live.yaml");
-        }
+        // Also validate the live package (the panel's, run from the top folder) with the SDL host hardware fixture.
+        let live = text(&files, "preview.yaml").replace("!include preview-ui.yaml", &format!("!include {folder}/ui.yaml"));
+        std::fs::write(dir.join("live.yaml"), live).unwrap();
+        configs.push("live.yaml".into());
         for config in configs {
-            let out = Command::new("esphome").current_dir(&dir).args(["config", config]).output().expect("run esphome");
+            let out = Command::new("esphome").current_dir(&dir).args(["config", &config]).output().expect("run esphome");
             let log = String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
-            assert!(out.status.success() && log.contains("Configuration is valid"), "{name}: esphome rejected the package:\n{}", log.lines().rev().take(40).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
+            assert!(out.status.success() && log.contains("Configuration is valid"), "{name}/{config}: esphome rejected the package:\n{}", log.lines().rev().take(40).collect::<Vec<_>>().into_iter().rev().collect::<Vec<_>>().join("\n"));
         }
     }
     let _ = std::fs::remove_dir_all(work);
@@ -1339,11 +1420,11 @@ fn home_assistant_is_shared_and_only_local_edits_write() {
     }
     let dir = scratch("panel-reexport");
     write_files(&files, &dir).unwrap();
-    std::fs::write(dir.join("device.yaml"), "# panel settings").unwrap();
+    std::fs::write(dir.join("panel.yaml"), "# panel settings").unwrap();
     let (plain, _) = generate(&local, None).unwrap();
     write_files(&plain, &dir).unwrap();
-    assert_eq!(std::fs::read_to_string(dir.join("device.yaml")).unwrap(), "# panel settings");
-    assert_eq!(std::fs::read_to_string(dir.join("ui.yaml")).unwrap(), text(&files, "preview-ui.yaml"));
+    assert_eq!(std::fs::read_to_string(dir.join("panel.yaml")).unwrap(), "# panel settings");
+    assert_eq!(std::fs::read_to_string(dir.join(".panel/ui.yaml")).unwrap(), text(&plain, "ui.yaml"));
     std::fs::remove_dir_all(dir).unwrap();
     for lang in ["c", "micropython", "circuitpython"] {
         let export = |q| generate(&with_language(q, lang, "9.6"), None).unwrap().0;

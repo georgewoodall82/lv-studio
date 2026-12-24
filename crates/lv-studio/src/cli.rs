@@ -145,7 +145,8 @@ fn cmd_export(mut args: Vec<String>) -> Result<i32, String> {
         Some(o) => PathBuf::from(o),
         None => s.project.export.resolved_dir(Some(&base.clone().unwrap_or_default())).unwrap_or_default(),
     };
-    let (files, warnings) = codegen::generate(&s.project, base.as_deref())?;
+    let (mut files, mut warnings) = codegen::generate(&s.project, base.as_deref())?;
+    warnings.extend(lvs_core::esphome::adopt_old_layout(&mut files, &out_dir));
     let written = codegen::write_files(&files, &out_dir)?;
     for w in warnings {
         eprintln!("warning: {w}");
