@@ -6,7 +6,7 @@ LV Studio writes the Home Assistant side for you. A link lives on a **variable**
 
 ![The thermostat example's home screen](screenshots/thermo-home.png)
 
-*The bundled thermostat example: `target_temp` drives the arc and readout, `status` shows the mode, and the − / + buttons change the same variables.*
+*The bundled thermostat example: `target_temp` drives the arc and readout, `status` shows the mode, and the − / + buttons and presets change the same variables.*
 
 ## How it works
 
@@ -118,7 +118,7 @@ How it works:
 1. Open the bundled thermostat example: **File ▸ Open example ▸ Thermostat**. It has `target_temp` (Integer) driving the arc and readout, `status` (String) on the status label, and − / + buttons that increment `target_temp`. In your own project you need unlinked variables with those two names and types.
 2. Set **Export as** to **ESPHome**. Under **Data & animation ▸ Variables**, open **Connect thermostat**.
 3. Enter your climate entity, for example `climate.study`, and click **Link setpoint and status**.
-4. This links `target_temp` to `climate.study`'s `temperature` attribute with **Send changes** on, and `status` to its `hvac_action` attribute read-only. The arc and − / + buttons now change one setpoint and send `climate.set_temperature`. The status label shows what the thermostat is doing.
+4. This links `target_temp` to `climate.study`'s `temperature` attribute with **Send changes** on, and `status` to its `hvac_action` attribute read-only. The arc, − / + buttons and presets now change one setpoint and send `climate.set_temperature`. The status label shows what the thermostat is doing.
 5. Use a single-setpoint thermostat and match its range and units. The example uses 10 to 30 in whole degrees. If your thermostat has no `hvac_action` attribute, clear **Attribute** on `status` to show its mode instead.
 6. Configure the panel's permission as above, export and upload.
 

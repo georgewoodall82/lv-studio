@@ -175,7 +175,7 @@ fn micropython_files_and_names() {
     assert!(!names.iter().any(|n| n.ends_with(".c") || n.ends_with(".h")), "no C in a MicroPython export");
     let ui = text(&files, "ui.py");
     assert!(ui.contains("ui_temp_arc.set_range(10, 30)"), "{ui}");
-    assert!(ui.contains("lv.color_hex(0x14171C)"));
+    assert!(ui.contains("lv.color_hex(0x0A0C11)"));
     assert!(ui.contains("H.bind_text(ui_temp_label, ui_var_target_temp, \"%d°\")"));
     assert!(ui.contains("ui_var_target_temp.inc(-1)"));
     assert!(ui.contains("lv.SYMBOL.WIFI"), "symbols are lv.SYMBOL.*");
@@ -1381,7 +1381,8 @@ fn home_assistant_validates_before_writing_and_defaults_to_read_only() {
     let ui = text(&files, "ui.yaml");
     assert!(ui.contains("attribute: \"temperature\"") && ui.contains("attribute: \"hvac_action\""));
     assert_eq!(ui.matches("action: climate.set_temperature").count(), 1);
-    assert_eq!(ui.matches("script.execute: ui_send_target_temp").count(), 3);
+    // the arc, the − and + buttons and the three presets
+    assert_eq!(ui.matches("script.execute: ui_send_target_temp").count(), 6);
 }
 
 fn linked_switch(entity: &str, kind: &str, write: bool) -> Project {

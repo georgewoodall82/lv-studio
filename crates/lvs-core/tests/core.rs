@@ -77,7 +77,7 @@ fn move_and_duplicate() {
     let mut p = project();
     let foot = p.find_by_name("footer").unwrap().id;
     let top = p.find_by_name("top_bar").unwrap().id;
-    let b = p.find_by_name("btn_mode").unwrap().id;
+    let b = p.find_by_name("btn_comfort").unwrap().id;
     ops::move_widget(&mut p, b, top, Some(0)).unwrap();
     assert_eq!(p.parent_of(b), Some(top));
     assert!(ops::move_widget(&mut p, top, b, None).is_err(), "cannot move into own descendant");
@@ -96,7 +96,7 @@ fn components_expand_and_detach() {
     let prog = emit::build_program(&p);
     assert!(prog.warnings.is_empty(), "{:?}", prog.warnings);
     // component children are generated under the instance name
-    assert!(prog.screens[0].widgets.iter().any(|w| w.name == "footer_btn_mode"));
+    assert!(prog.screens[0].widgets.iter().any(|w| w.name == "footer_btn_comfort"));
     ops::detach_component(&mut p, foot).unwrap();
     assert_eq!(p.find(foot).unwrap().children.len(), 3);
     assert!(p.find(foot).unwrap().component.is_none());

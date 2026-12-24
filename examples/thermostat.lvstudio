@@ -7,12 +7,13 @@
     "round": false,
     "dpi": 130,
     "color_format": "RGB565",
-    "device": "Generic 480 × 320"
+    "device": "Generic 480 × 320",
+    "board": ""
   },
   "theme": {
     "kind": "default",
     "dark": true,
-    "primary": "#F2A33A",
+    "primary": "#FF8A3D",
     "secondary": "#4FC3F7",
     "font": "montserrat_14"
   },
@@ -23,11 +24,17 @@
     "image_mode": "c_array",
     "file_prefix": "",
     "split_screens": true,
-    "example_main": false
+    "example_main": false,
+    "event_stubs": true,
+    "build_system": "cmake",
+    "lvgl_component": "lvgl__lvgl",
+    "lvgl_version": "9.6",
+    "language": "c",
+    "language_chosen": false
   },
   "screens": [
     {
-      "id": 6,
+      "id": 7,
       "name": "home",
       "kind": "screen",
       "x": 0,
@@ -36,25 +43,26 @@
       "h": 320,
       "styles": {
         "main": {
-          "bg_color": "#14171C"
+          "bg_color": "#0A0C11"
         }
       },
       "children": [
         {
-          "id": 8,
+          "id": 9,
           "name": "top_bar",
           "kind": "container",
           "x": 0,
           "y": 0,
           "w": "100%",
-          "h": 44,
+          "h": 52,
           "styles": {
             "main": {
               "bg_opa": 0,
               "border_width": 0,
               "pad_bottom": 0,
-              "pad_left": 18,
-              "pad_right": 18,
+              "pad_column": 16,
+              "pad_left": 20,
+              "pad_right": 16,
               "pad_top": 0
             }
           },
@@ -64,9 +72,9 @@
           "layout": {
             "kind": "flex",
             "flow": "row",
-            "main": "space_between",
+            "main": "start",
             "cross": "center",
-            "track": "start",
+            "track": "auto",
             "cols": [],
             "rows": [],
             "grid_col_align": "start",
@@ -74,7 +82,7 @@
           },
           "children": [
             {
-              "id": 9,
+              "id": 10,
               "name": "room_label",
               "kind": "label",
               "x": 0,
@@ -87,13 +95,22 @@
               },
               "styles": {
                 "main": {
-                  "text_color": "#E8EBEF",
-                  "text_font": "montserrat_18"
+                  "text_color": "#F5F7FB",
+                  "text_font": "montserrat_20"
                 }
+              },
+              "cell": {
+                "grow": 1,
+                "col": 0,
+                "row": 0,
+                "col_span": 1,
+                "row_span": 1,
+                "x_align": "start",
+                "y_align": "start"
               }
             },
             {
-              "id": 10,
+              "id": 11,
               "name": "status_icons",
               "kind": "label",
               "x": 0,
@@ -102,334 +119,28 @@
               "h": "content",
               "props": {
                 "long_mode": "wrap",
-                "text": "    "
+                "text": "   14:32"
               },
               "styles": {
                 "main": {
-                  "text_color": "#8A93A1"
+                  "text_color": "#7A8497"
                 }
               }
-            }
-          ]
-        },
-        {
-          "id": 11,
-          "name": "temp_arc",
-          "kind": "arc",
-          "x": 0,
-          "y": 6,
-          "w": 210,
-          "h": 210,
-          "align": "center",
-          "props": {
-            "bg_end": 45,
-            "bg_start": 135,
-            "max": 30,
-            "min": 10,
-            "mode": "normal",
-            "rotation": 0,
-            "value": 21
-          },
-          "styles": {
-            "indicator": {
-              "arc_color": "#F2A33A",
-              "arc_rounded": true,
-              "arc_width": 14
-            },
-            "knob": {
-              "bg_color": "#FFFFFF",
-              "pad_bottom": 2,
-              "pad_left": 2,
-              "pad_right": 2,
-              "pad_top": 2
-            },
-            "main": {
-              "arc_color": "#262B33",
-              "arc_rounded": true,
-              "arc_width": 14
-            }
-          },
-          "bindings": [
-            {
-              "prop": "value",
-              "variable": "target_temp",
-              "format": "",
-              "value": 0
-            }
-          ]
-        },
-        {
-          "id": 12,
-          "name": "temp_label",
-          "kind": "label",
-          "x": 0,
-          "y": -6,
-          "w": "content",
-          "h": "content",
-          "align": "center",
-          "props": {
-            "long_mode": "wrap",
-            "text": "21"
-          },
-          "styles": {
-            "main": {
-              "text_color": "#FFFFFF",
-              "text_font": "montserrat_48"
-            }
-          },
-          "bindings": [
-            {
-              "prop": "text",
-              "variable": "target_temp",
-              "format": "%d°",
-              "value": 0
-            }
-          ]
-        },
-        {
-          "id": 13,
-          "name": "status_label",
-          "kind": "label",
-          "x": 0,
-          "y": 40,
-          "w": "content",
-          "h": "content",
-          "align": "center",
-          "props": {
-            "long_mode": "wrap",
-            "text": "Heating"
-          },
-          "styles": {
-            "main": {
-              "text_color": "#F2A33A",
-              "text_font": "montserrat_14"
-            }
-          },
-          "bindings": [
-            {
-              "prop": "text",
-              "variable": "status",
-              "format": "",
-              "value": 0
-            }
-          ]
-        },
-        {
-          "id": 14,
-          "name": "btn_minus",
-          "kind": "button",
-          "x": 40,
-          "y": 8,
-          "w": 56,
-          "h": 56,
-          "align": "left_mid",
-          "styles": {
-            "main": {
-              "bg_color": "#2A2F38",
-              "radius": 32767,
-              "shadow_width": 0
-            }
-          },
-          "events": [
-            {
-              "trigger": "clicked",
-              "action": "increment_variable",
-              "args": {
-                "delta": -1,
-                "variable": "target_temp"
-              }
-            }
-          ],
-          "children": [
-            {
-              "id": 15,
-              "name": "minus_label",
-              "kind": "label",
-              "x": 0,
-              "y": 0,
-              "w": "content",
-              "h": "content",
-              "align": "center",
-              "props": {
-                "long_mode": "wrap",
-                "text": ""
-              }
-            }
-          ]
-        },
-        {
-          "id": 16,
-          "name": "btn_plus",
-          "kind": "button",
-          "x": -40,
-          "y": 8,
-          "w": 56,
-          "h": 56,
-          "align": "right_mid",
-          "styles": {
-            "main": {
-              "bg_color": "#2A2F38",
-              "radius": 32767,
-              "shadow_width": 0
-            }
-          },
-          "events": [
-            {
-              "trigger": "clicked",
-              "action": "increment_variable",
-              "args": {
-                "delta": 1,
-                "variable": "target_temp"
-              }
-            }
-          ],
-          "children": [
-            {
-              "id": 17,
-              "name": "plus_label",
-              "kind": "label",
-              "x": 0,
-              "y": 0,
-              "w": "content",
-              "h": "content",
-              "align": "center",
-              "props": {
-                "long_mode": "wrap",
-                "text": ""
-              }
-            }
-          ]
-        },
-        {
-          "id": 18,
-          "name": "footer",
-          "kind": "container",
-          "x": 0,
-          "y": 0,
-          "w": "100%",
-          "h": 56,
-          "align": "bottom_mid",
-          "styles": {
-            "main": {
-              "bg_opa": 0,
-              "border_width": 0,
-              "pad_bottom": 6,
-              "pad_top": 0
-            }
-          },
-          "flags": {
-            "scrollable": false
-          },
-          "layout": {
-            "kind": "flex",
-            "flow": "row",
-            "main": "space_evenly",
-            "cross": "center",
-            "track": "start",
-            "cols": [],
-            "rows": [],
-            "grid_col_align": "start",
-            "grid_row_align": "start"
-          },
-          "children": [
-            {
-              "id": 19,
-              "name": "btn_mode",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 120,
-              "h": 38,
-              "styles": {
-                "main": {
-                  "bg_color": "#2A2F38",
-                  "radius": 19,
-                  "shadow_width": 0
-                },
-                "main:pressed": {
-                  "bg_color": "#F2A33A"
-                }
-              },
-              "children": [
-                {
-                  "id": 20,
-                  "name": "btn_mode_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "Mode"
-                  },
-                  "styles": {
-                    "main": {
-                      "text_color": "#D5DAE1"
-                    }
-                  }
-                }
-              ]
             },
             {
-              "id": 21,
-              "name": "btn_schedule",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 120,
-              "h": 38,
-              "styles": {
-                "main": {
-                  "bg_color": "#2A2F38",
-                  "radius": 19,
-                  "shadow_width": 0
-                },
-                "main:pressed": {
-                  "bg_color": "#F2A33A"
-                }
-              },
-              "children": [
-                {
-                  "id": 22,
-                  "name": "btn_schedule_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "Schedule"
-                  },
-                  "styles": {
-                    "main": {
-                      "text_color": "#D5DAE1"
-                    }
-                  }
-                }
-              ]
-            },
-            {
-              "id": 23,
+              "id": 12,
               "name": "btn_settings",
               "kind": "button",
               "x": 0,
               "y": 0,
-              "w": 120,
-              "h": 38,
-              "styles": {
-                "main": {
-                  "bg_color": "#2A2F38",
-                  "radius": 19,
-                  "shadow_width": 0
-                },
-                "main:pressed": {
-                  "bg_color": "#F2A33A"
+              "w": 36,
+              "h": 36,
+              "style_refs": [
+                {
+                  "style": "key",
+                  "selector": "main"
                 }
-              },
+              ],
               "events": [
                 {
                   "trigger": "clicked",
@@ -444,7 +155,7 @@
               ],
               "children": [
                 {
-                  "id": 24,
+                  "id": 13,
                   "name": "btn_settings_label",
                   "kind": "label",
                   "x": 0,
@@ -454,11 +165,721 @@
                   "align": "center",
                   "props": {
                     "long_mode": "wrap",
-                    "text": "Settings"
+                    "text": ""
                   },
                   "styles": {
                     "main": {
-                      "text_color": "#D5DAE1"
+                      "text_color": "#F5F7FB"
+                    }
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": 14,
+          "name": "dial_glow",
+          "kind": "container",
+          "x": 56,
+          "y": 96,
+          "w": 160,
+          "h": 160,
+          "styles": {
+            "main": {
+              "bg_color": "#161519",
+              "border_width": 0,
+              "radius": 32767,
+              "shadow_color": "#7A3B1C",
+              "shadow_opa": 255,
+              "shadow_spread": 4,
+              "shadow_width": 56
+            }
+          },
+          "flags": {
+            "clickable": false,
+            "scrollable": false
+          }
+        },
+        {
+          "id": 15,
+          "name": "temp_arc",
+          "kind": "arc",
+          "x": 18,
+          "y": 58,
+          "w": 236,
+          "h": 236,
+          "props": {
+            "bg_end": 45,
+            "bg_start": 135,
+            "display_only": false,
+            "max": 30,
+            "min": 10,
+            "mode": "normal",
+            "rotation": 0,
+            "show_indicator": true,
+            "value": 21
+          },
+          "styles": {
+            "indicator": {
+              "arc_color": "#FF8A3D",
+              "arc_rounded": true,
+              "arc_width": 14
+            },
+            "knob": {
+              "bg_color": "#FFFFFF",
+              "border_color": "#FF8A3D",
+              "border_width": 3,
+              "pad_bottom": 3,
+              "pad_left": 3,
+              "pad_right": 3,
+              "pad_top": 3,
+              "shadow_color": "#FF8A3D",
+              "shadow_opa": 150,
+              "shadow_width": 16
+            },
+            "main": {
+              "arc_color": "#1D2330",
+              "arc_rounded": true,
+              "arc_width": 14
+            }
+          },
+          "bindings": [
+            {
+              "prop": "value",
+              "variable": "target_temp",
+              "format": "",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "id": 16,
+          "name": "target_caption",
+          "kind": "label",
+          "x": -104,
+          "y": -24,
+          "w": "content",
+          "h": "content",
+          "align": "center",
+          "props": {
+            "long_mode": "wrap",
+            "text": "SET TO"
+          },
+          "style_refs": [
+            {
+              "style": "caption",
+              "selector": "main"
+            }
+          ]
+        },
+        {
+          "id": 17,
+          "name": "temp_label",
+          "kind": "label",
+          "x": -104,
+          "y": 12,
+          "w": "content",
+          "h": "content",
+          "align": "center",
+          "props": {
+            "long_mode": "wrap",
+            "text": "21"
+          },
+          "styles": {
+            "main": {
+              "text_color": "#F5F7FB",
+              "text_font": "montserrat_48"
+            }
+          },
+          "bindings": [
+            {
+              "prop": "text",
+              "variable": "target_temp",
+              "format": "%d°",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "id": 18,
+          "name": "status_label",
+          "kind": "label",
+          "x": -104,
+          "y": 50,
+          "w": "content",
+          "h": "content",
+          "align": "center",
+          "props": {
+            "long_mode": "wrap",
+            "text": "Heating"
+          },
+          "styles": {
+            "main": {
+              "text_color": "#FF8A3D",
+              "text_font": "montserrat_14"
+            }
+          },
+          "bindings": [
+            {
+              "prop": "text",
+              "variable": "status",
+              "format": "",
+              "value": 0
+            }
+          ]
+        },
+        {
+          "id": 19,
+          "name": "btn_minus",
+          "kind": "button",
+          "x": 83,
+          "y": 260,
+          "w": 46,
+          "h": 46,
+          "style_refs": [
+            {
+              "style": "key",
+              "selector": "main"
+            }
+          ],
+          "events": [
+            {
+              "trigger": "clicked",
+              "action": "increment_variable",
+              "args": {
+                "delta": -1,
+                "variable": "target_temp"
+              }
+            }
+          ],
+          "children": [
+            {
+              "id": 20,
+              "name": "minus_label",
+              "kind": "label",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "align": "center",
+              "props": {
+                "long_mode": "wrap",
+                "text": ""
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#F5F7FB"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 21,
+          "name": "btn_plus",
+          "kind": "button",
+          "x": 143,
+          "y": 260,
+          "w": 46,
+          "h": 46,
+          "styles": {
+            "main": {
+              "bg_color": "#FF8A3D",
+              "bg_grad_color": "#FF5A5F",
+              "bg_grad_dir": "ver",
+              "radius": 32767,
+              "shadow_color": "#FF8A3D",
+              "shadow_offset_y": 4,
+              "shadow_opa": 100,
+              "shadow_width": 18
+            }
+          },
+          "events": [
+            {
+              "trigger": "clicked",
+              "action": "increment_variable",
+              "args": {
+                "delta": 1,
+                "variable": "target_temp"
+              }
+            }
+          ],
+          "children": [
+            {
+              "id": 22,
+              "name": "plus_label",
+              "kind": "label",
+              "x": 0,
+              "y": 0,
+              "w": "content",
+              "h": "content",
+              "align": "center",
+              "props": {
+                "long_mode": "wrap",
+                "text": ""
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#FFFFFF"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 23,
+          "name": "climate_card",
+          "kind": "container",
+          "x": 268,
+          "y": 60,
+          "w": 196,
+          "h": 92,
+          "style_refs": [
+            {
+              "style": "card",
+              "selector": "main"
+            }
+          ],
+          "flags": {
+            "scrollable": false
+          },
+          "children": [
+            {
+              "id": 24,
+              "name": "indoor_caption",
+              "kind": "label",
+              "x": 16,
+              "y": 14,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "long_mode": "wrap",
+                "text": "INSIDE"
+              },
+              "style_refs": [
+                {
+                  "style": "caption",
+                  "selector": "main"
+                }
+              ]
+            },
+            {
+              "id": 25,
+              "name": "indoor_value",
+              "kind": "label",
+              "x": 16,
+              "y": 34,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "long_mode": "wrap",
+                "text": "19.5°"
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#F5F7FB",
+                  "text_font": "montserrat_26"
+                }
+              }
+            },
+            {
+              "id": 26,
+              "name": "humidity_caption",
+              "kind": "label",
+              "x": 106,
+              "y": 14,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "long_mode": "wrap",
+                "text": "HUMIDITY"
+              },
+              "style_refs": [
+                {
+                  "style": "caption",
+                  "selector": "main"
+                }
+              ]
+            },
+            {
+              "id": 27,
+              "name": "humidity_value",
+              "kind": "label",
+              "x": 106,
+              "y": 34,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "long_mode": "wrap",
+                "text": "46%"
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#F5F7FB",
+                  "text_font": "montserrat_26"
+                }
+              }
+            },
+            {
+              "id": 28,
+              "name": "humidity_bar",
+              "kind": "bar",
+              "x": 16,
+              "y": 72,
+              "w": 162,
+              "h": 4,
+              "props": {
+                "max": 100,
+                "min": 0,
+                "mode": "normal",
+                "orientation": "auto",
+                "start_value": 0,
+                "value": 46
+              },
+              "styles": {
+                "indicator": {
+                  "bg_color": "#4FC3F7"
+                },
+                "main": {
+                  "bg_color": "#1D2330",
+                  "bg_opa": 255
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 29,
+          "name": "outside_card",
+          "kind": "container",
+          "x": 268,
+          "y": 160,
+          "w": 196,
+          "h": 66,
+          "style_refs": [
+            {
+              "style": "card",
+              "selector": "main"
+            }
+          ],
+          "flags": {
+            "scrollable": false
+          },
+          "children": [
+            {
+              "id": 30,
+              "name": "outside_caption",
+              "kind": "label",
+              "x": 16,
+              "y": 12,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "long_mode": "wrap",
+                "text": "OUTSIDE"
+              },
+              "style_refs": [
+                {
+                  "style": "caption",
+                  "selector": "main"
+                }
+              ]
+            },
+            {
+              "id": 31,
+              "name": "outside_value",
+              "kind": "label",
+              "x": 16,
+              "y": 31,
+              "w": "content",
+              "h": "content",
+              "props": {
+                "long_mode": "wrap",
+                "text": "8°"
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#F5F7FB",
+                  "text_font": "montserrat_22"
+                }
+              }
+            },
+            {
+              "id": 32,
+              "name": "outside_sky",
+              "kind": "label",
+              "x": -16,
+              "y": -12,
+              "w": "content",
+              "h": "content",
+              "align": "bottom_right",
+              "props": {
+                "long_mode": "wrap",
+                "text": "Light rain"
+              },
+              "styles": {
+                "main": {
+                  "text_color": "#4FC3F7"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": 33,
+          "name": "footer",
+          "kind": "container",
+          "x": 268,
+          "y": 234,
+          "w": 196,
+          "h": 72,
+          "styles": {
+            "main": {
+              "bg_opa": 0,
+              "border_width": 0,
+              "pad_bottom": 0,
+              "pad_left": 0,
+              "pad_right": 0,
+              "pad_top": 0,
+              "radius": 0
+            }
+          },
+          "flags": {
+            "scrollable": false
+          },
+          "layout": {
+            "kind": "flex",
+            "flow": "row",
+            "main": "space_between",
+            "cross": "center",
+            "track": "auto",
+            "cols": [],
+            "rows": [],
+            "grid_col_align": "start",
+            "grid_row_align": "start"
+          },
+          "children": [
+            {
+              "id": 34,
+              "name": "btn_comfort",
+              "kind": "button",
+              "x": 0,
+              "y": 0,
+              "w": 60,
+              "h": 72,
+              "styles": {
+                "main": {
+                  "radius": 18
+                },
+                "main:pressed": {
+                  "bg_color": "#FF8A3D"
+                }
+              },
+              "style_refs": [
+                {
+                  "style": "key",
+                  "selector": "main"
+                }
+              ],
+              "events": [
+                {
+                  "trigger": "clicked",
+                  "action": "set_variable",
+                  "args": {
+                    "value": "22",
+                    "variable": "target_temp"
+                  }
+                }
+              ],
+              "children": [
+                {
+                  "id": 35,
+                  "name": "btn_comfort_value",
+                  "kind": "label",
+                  "x": 0,
+                  "y": -10,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "22°"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#F5F7FB",
+                      "text_font": "montserrat_20"
+                    }
+                  }
+                },
+                {
+                  "id": 36,
+                  "name": "btn_comfort_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 17,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Home"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#7A8497",
+                      "text_font": "montserrat_12"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 37,
+              "name": "btn_eco",
+              "kind": "button",
+              "x": 0,
+              "y": 0,
+              "w": 60,
+              "h": 72,
+              "styles": {
+                "main": {
+                  "radius": 18
+                },
+                "main:pressed": {
+                  "bg_color": "#FF8A3D"
+                }
+              },
+              "style_refs": [
+                {
+                  "style": "key",
+                  "selector": "main"
+                }
+              ],
+              "events": [
+                {
+                  "trigger": "clicked",
+                  "action": "set_variable",
+                  "args": {
+                    "value": "18",
+                    "variable": "target_temp"
+                  }
+                }
+              ],
+              "children": [
+                {
+                  "id": 38,
+                  "name": "btn_eco_value",
+                  "kind": "label",
+                  "x": 0,
+                  "y": -10,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "18°"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#F5F7FB",
+                      "text_font": "montserrat_20"
+                    }
+                  }
+                },
+                {
+                  "id": 39,
+                  "name": "btn_eco_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 17,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Eco"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#7A8497",
+                      "text_font": "montserrat_12"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 40,
+              "name": "btn_away",
+              "kind": "button",
+              "x": 0,
+              "y": 0,
+              "w": 60,
+              "h": 72,
+              "styles": {
+                "main": {
+                  "radius": 18
+                },
+                "main:pressed": {
+                  "bg_color": "#FF8A3D"
+                }
+              },
+              "style_refs": [
+                {
+                  "style": "key",
+                  "selector": "main"
+                }
+              ],
+              "events": [
+                {
+                  "trigger": "clicked",
+                  "action": "set_variable",
+                  "args": {
+                    "value": "15",
+                    "variable": "target_temp"
+                  }
+                }
+              ],
+              "children": [
+                {
+                  "id": 41,
+                  "name": "btn_away_value",
+                  "kind": "label",
+                  "x": 0,
+                  "y": -10,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "15°"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#F5F7FB",
+                      "text_font": "montserrat_20"
+                    }
+                  }
+                },
+                {
+                  "id": 42,
+                  "name": "btn_away_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 17,
+                  "w": "content",
+                  "h": "content",
+                  "align": "center",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Away"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#7A8497",
+                      "text_font": "montserrat_12"
                     }
                   }
                 }
@@ -469,7 +890,7 @@
       ]
     },
     {
-      "id": 7,
+      "id": 8,
       "name": "settings",
       "kind": "screen",
       "x": 0,
@@ -478,257 +899,24 @@
       "h": 320,
       "styles": {
         "main": {
-          "bg_color": "#14171C"
+          "bg_color": "#0A0C11"
         }
       },
       "children": [
         {
-          "id": 25,
-          "name": "settings_title",
-          "kind": "label",
-          "x": 20,
-          "y": 14,
-          "w": "content",
-          "h": "content",
-          "props": {
-            "long_mode": "wrap",
-            "text": "Settings"
-          },
-          "styles": {
-            "main": {
-              "text_color": "#FFFFFF",
-              "text_font": "montserrat_24"
-            }
-          }
-        },
-        {
-          "id": 26,
-          "name": "settings_list",
-          "kind": "container",
-          "x": 20,
-          "y": 56,
-          "w": 440,
-          "h": 190,
-          "styles": {
-            "main": {
-              "bg_opa": 0,
-              "border_width": 0,
-              "pad_left": 0,
-              "pad_right": 0,
-              "pad_row": 8,
-              "pad_top": 0
-            }
-          },
-          "layout": {
-            "kind": "flex",
-            "flow": "column",
-            "main": "start",
-            "cross": "start",
-            "track": "start",
-            "cols": [],
-            "rows": [],
-            "grid_col_align": "start",
-            "grid_row_align": "start"
-          },
-          "children": [
-            {
-              "id": 27,
-              "name": "row_eco",
-              "kind": "container",
-              "x": 0,
-              "y": 0,
-              "w": "100%",
-              "h": 48,
-              "style_refs": [
-                {
-                  "style": "card",
-                  "selector": "main"
-                }
-              ],
-              "flags": {
-                "scrollable": false
-              },
-              "layout": {
-                "kind": "flex",
-                "flow": "row",
-                "main": "space_between",
-                "cross": "center",
-                "track": "start",
-                "cols": [],
-                "rows": [],
-                "grid_col_align": "start",
-                "grid_row_align": "start"
-              },
-              "children": [
-                {
-                  "id": 28,
-                  "name": "eco_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "Eco mode"
-                  }
-                },
-                {
-                  "id": 29,
-                  "name": "eco_switch",
-                  "kind": "switch",
-                  "x": 0,
-                  "y": 0,
-                  "w": 48,
-                  "h": 26,
-                  "props": {
-                    "orientation": "auto"
-                  },
-                  "states": [
-                    "checked"
-                  ]
-                }
-              ]
-            },
-            {
-              "id": 30,
-              "name": "row_fan",
-              "kind": "container",
-              "x": 0,
-              "y": 0,
-              "w": "100%",
-              "h": 48,
-              "style_refs": [
-                {
-                  "style": "card",
-                  "selector": "main"
-                }
-              ],
-              "flags": {
-                "scrollable": false
-              },
-              "layout": {
-                "kind": "flex",
-                "flow": "row",
-                "main": "space_between",
-                "cross": "center",
-                "track": "start",
-                "cols": [],
-                "rows": [],
-                "grid_col_align": "start",
-                "grid_row_align": "start"
-              },
-              "children": [
-                {
-                  "id": 31,
-                  "name": "fan_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "Fan speed"
-                  }
-                },
-                {
-                  "id": 32,
-                  "name": "fan_dropdown",
-                  "kind": "dropdown",
-                  "x": 0,
-                  "y": 0,
-                  "w": 130,
-                  "h": "content",
-                  "props": {
-                    "dir": "bottom",
-                    "highlight": true,
-                    "options": "Auto\nLow\nMedium\nHigh",
-                    "selected": 0,
-                    "text": ""
-                  }
-                }
-              ]
-            },
-            {
-              "id": 33,
-              "name": "row_brightness",
-              "kind": "container",
-              "x": 0,
-              "y": 0,
-              "w": "100%",
-              "h": 48,
-              "style_refs": [
-                {
-                  "style": "card",
-                  "selector": "main"
-                }
-              ],
-              "flags": {
-                "scrollable": false
-              },
-              "layout": {
-                "kind": "flex",
-                "flow": "row",
-                "main": "space_between",
-                "cross": "center",
-                "track": "start",
-                "cols": [],
-                "rows": [],
-                "grid_col_align": "start",
-                "grid_row_align": "start"
-              },
-              "children": [
-                {
-                  "id": 34,
-                  "name": "brightness_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "Brightness"
-                  }
-                },
-                {
-                  "id": 35,
-                  "name": "brightness_slider",
-                  "kind": "slider",
-                  "x": 0,
-                  "y": 0,
-                  "w": 200,
-                  "h": 8,
-                  "props": {
-                    "left_value": 0,
-                    "max": 100,
-                    "min": 0,
-                    "mode": "normal",
-                    "orientation": "auto",
-                    "value": 70
-                  }
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": 36,
+          "id": 43,
           "name": "btn_back",
           "kind": "button",
-          "x": 20,
-          "y": -18,
-          "w": 110,
-          "h": 40,
-          "align": "bottom_left",
-          "styles": {
-            "main": {
-              "bg_color": "#2A2F38",
-              "radius": 20,
-              "shadow_width": 0
+          "x": 16,
+          "y": 8,
+          "w": 36,
+          "h": 36,
+          "style_refs": [
+            {
+              "style": "key",
+              "selector": "main"
             }
-          },
+          ],
           "events": [
             {
               "trigger": "clicked",
@@ -743,7 +931,7 @@
           ],
           "children": [
             {
-              "id": 37,
+              "id": 44,
               "name": "back_label",
               "kind": "label",
               "x": 0,
@@ -753,13 +941,498 @@
               "align": "center",
               "props": {
                 "long_mode": "wrap",
-                "text": "  Back"
+                "text": ""
               },
               "styles": {
                 "main": {
-                  "text_color": "#D5DAE1"
+                  "text_color": "#F5F7FB"
                 }
               }
+            }
+          ]
+        },
+        {
+          "id": 45,
+          "name": "settings_title",
+          "kind": "label",
+          "x": 66,
+          "y": 15,
+          "w": "content",
+          "h": "content",
+          "props": {
+            "long_mode": "wrap",
+            "text": "Settings"
+          },
+          "styles": {
+            "main": {
+              "text_color": "#F5F7FB",
+              "text_font": "montserrat_20"
+            }
+          }
+        },
+        {
+          "id": 46,
+          "name": "settings_list",
+          "kind": "container",
+          "x": 16,
+          "y": 56,
+          "w": 448,
+          "h": 252,
+          "styles": {
+            "main": {
+              "bg_opa": 0,
+              "border_width": 0,
+              "pad_bottom": 0,
+              "pad_left": 0,
+              "pad_right": 0,
+              "pad_row": 8,
+              "pad_top": 0,
+              "radius": 0
+            }
+          },
+          "flags": {
+            "scrollable": false
+          },
+          "layout": {
+            "kind": "flex",
+            "flow": "column",
+            "main": "start",
+            "cross": "start",
+            "track": "auto",
+            "cols": [],
+            "rows": [],
+            "grid_col_align": "start",
+            "grid_row_align": "start"
+          },
+          "children": [
+            {
+              "id": 47,
+              "name": "row_eco",
+              "kind": "container",
+              "x": 0,
+              "y": 0,
+              "w": "100%",
+              "h": 57,
+              "styles": {
+                "main": {
+                  "pad_column": 14,
+                  "pad_left": 14,
+                  "pad_right": 18
+                }
+              },
+              "style_refs": [
+                {
+                  "style": "card",
+                  "selector": "main"
+                }
+              ],
+              "flags": {
+                "scrollable": false
+              },
+              "layout": {
+                "kind": "flex",
+                "flow": "row",
+                "main": "start",
+                "cross": "center",
+                "track": "auto",
+                "cols": [],
+                "rows": [],
+                "grid_col_align": "start",
+                "grid_row_align": "start"
+              },
+              "children": [
+                {
+                  "id": 48,
+                  "name": "eco_icon",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": 32,
+                  "h": 32,
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": ""
+                  },
+                  "style_refs": [
+                    {
+                      "style": "badge",
+                      "selector": "main"
+                    }
+                  ]
+                },
+                {
+                  "id": 49,
+                  "name": "eco_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Eco mode"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#F5F7FB",
+                      "text_font": "montserrat_16"
+                    }
+                  },
+                  "cell": {
+                    "grow": 1,
+                    "col": 0,
+                    "row": 0,
+                    "col_span": 1,
+                    "row_span": 1,
+                    "x_align": "start",
+                    "y_align": "start"
+                  }
+                },
+                {
+                  "id": 50,
+                  "name": "eco_switch",
+                  "kind": "switch",
+                  "x": 0,
+                  "y": 0,
+                  "w": 52,
+                  "h": 28,
+                  "props": {
+                    "orientation": "auto"
+                  },
+                  "styles": {
+                    "main": {
+                      "bg_color": "#1D2330"
+                    }
+                  },
+                  "states": [
+                    "checked"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": 51,
+              "name": "row_fan",
+              "kind": "container",
+              "x": 0,
+              "y": 0,
+              "w": "100%",
+              "h": 57,
+              "styles": {
+                "main": {
+                  "pad_column": 14,
+                  "pad_left": 14,
+                  "pad_right": 18
+                }
+              },
+              "style_refs": [
+                {
+                  "style": "card",
+                  "selector": "main"
+                }
+              ],
+              "flags": {
+                "scrollable": false
+              },
+              "layout": {
+                "kind": "flex",
+                "flow": "row",
+                "main": "start",
+                "cross": "center",
+                "track": "auto",
+                "cols": [],
+                "rows": [],
+                "grid_col_align": "start",
+                "grid_row_align": "start"
+              },
+              "children": [
+                {
+                  "id": 52,
+                  "name": "fan_icon",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": 32,
+                  "h": 32,
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": ""
+                  },
+                  "style_refs": [
+                    {
+                      "style": "badge",
+                      "selector": "main"
+                    }
+                  ]
+                },
+                {
+                  "id": 53,
+                  "name": "fan_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Fan speed"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#F5F7FB",
+                      "text_font": "montserrat_16"
+                    }
+                  },
+                  "cell": {
+                    "grow": 1,
+                    "col": 0,
+                    "row": 0,
+                    "col_span": 1,
+                    "row_span": 1,
+                    "x_align": "start",
+                    "y_align": "start"
+                  }
+                },
+                {
+                  "id": 54,
+                  "name": "fan_dropdown",
+                  "kind": "dropdown",
+                  "x": 0,
+                  "y": 0,
+                  "w": 130,
+                  "h": "content",
+                  "props": {
+                    "dir": "bottom",
+                    "highlight": true,
+                    "options": "Auto\nLow\nMedium\nHigh",
+                    "selected": 0,
+                    "text": ""
+                  },
+                  "styles": {
+                    "main": {
+                      "bg_color": "#1D2330",
+                      "border_color": "#232A38",
+                      "pad_bottom": 8,
+                      "pad_top": 8,
+                      "radius": 12,
+                      "text_color": "#F5F7FB"
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 55,
+              "name": "row_brightness",
+              "kind": "container",
+              "x": 0,
+              "y": 0,
+              "w": "100%",
+              "h": 57,
+              "styles": {
+                "main": {
+                  "pad_column": 14,
+                  "pad_left": 14,
+                  "pad_right": 18
+                }
+              },
+              "style_refs": [
+                {
+                  "style": "card",
+                  "selector": "main"
+                }
+              ],
+              "flags": {
+                "scrollable": false
+              },
+              "layout": {
+                "kind": "flex",
+                "flow": "row",
+                "main": "start",
+                "cross": "center",
+                "track": "auto",
+                "cols": [],
+                "rows": [],
+                "grid_col_align": "start",
+                "grid_row_align": "start"
+              },
+              "children": [
+                {
+                  "id": 56,
+                  "name": "brightness_icon",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": 32,
+                  "h": 32,
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": ""
+                  },
+                  "style_refs": [
+                    {
+                      "style": "badge",
+                      "selector": "main"
+                    }
+                  ]
+                },
+                {
+                  "id": 57,
+                  "name": "brightness_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Brightness"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#F5F7FB",
+                      "text_font": "montserrat_16"
+                    }
+                  },
+                  "cell": {
+                    "grow": 1,
+                    "col": 0,
+                    "row": 0,
+                    "col_span": 1,
+                    "row_span": 1,
+                    "x_align": "start",
+                    "y_align": "start"
+                  }
+                },
+                {
+                  "id": 58,
+                  "name": "brightness_slider",
+                  "kind": "slider",
+                  "x": 0,
+                  "y": 0,
+                  "w": 180,
+                  "h": 6,
+                  "props": {
+                    "left_value": 0,
+                    "max": 100,
+                    "min": 0,
+                    "mode": "normal",
+                    "orientation": "auto",
+                    "value": 70
+                  },
+                  "styles": {
+                    "knob": {
+                      "bg_color": "#FFFFFF"
+                    },
+                    "main": {
+                      "bg_color": "#1D2330",
+                      "bg_opa": 255
+                    }
+                  }
+                }
+              ]
+            },
+            {
+              "id": 59,
+              "name": "row_alerts",
+              "kind": "container",
+              "x": 0,
+              "y": 0,
+              "w": "100%",
+              "h": 57,
+              "styles": {
+                "main": {
+                  "pad_column": 14,
+                  "pad_left": 14,
+                  "pad_right": 18
+                }
+              },
+              "style_refs": [
+                {
+                  "style": "card",
+                  "selector": "main"
+                }
+              ],
+              "flags": {
+                "scrollable": false
+              },
+              "layout": {
+                "kind": "flex",
+                "flow": "row",
+                "main": "start",
+                "cross": "center",
+                "track": "auto",
+                "cols": [],
+                "rows": [],
+                "grid_col_align": "start",
+                "grid_row_align": "start"
+              },
+              "children": [
+                {
+                  "id": 60,
+                  "name": "alerts_icon",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": 32,
+                  "h": 32,
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": ""
+                  },
+                  "style_refs": [
+                    {
+                      "style": "badge",
+                      "selector": "main"
+                    }
+                  ]
+                },
+                {
+                  "id": 61,
+                  "name": "alerts_label",
+                  "kind": "label",
+                  "x": 0,
+                  "y": 0,
+                  "w": "content",
+                  "h": "content",
+                  "props": {
+                    "long_mode": "wrap",
+                    "text": "Open window alerts"
+                  },
+                  "styles": {
+                    "main": {
+                      "text_color": "#F5F7FB",
+                      "text_font": "montserrat_16"
+                    }
+                  },
+                  "cell": {
+                    "grow": 1,
+                    "col": 0,
+                    "row": 0,
+                    "col_span": 1,
+                    "row_span": 1,
+                    "x_align": "start",
+                    "y_align": "start"
+                  }
+                },
+                {
+                  "id": 62,
+                  "name": "alerts_switch",
+                  "kind": "switch",
+                  "x": 0,
+                  "y": 0,
+                  "w": 52,
+                  "h": 28,
+                  "props": {
+                    "orientation": "auto"
+                  },
+                  "styles": {
+                    "main": {
+                      "bg_color": "#1D2330"
+                    }
+                  }
+                }
+              ]
             }
           ]
         }
@@ -772,32 +1445,47 @@
       "id": 3,
       "name": "card",
       "props": {
-        "bg_color": "#20242B",
+        "bg_color": "#141821",
         "bg_opa": 255,
-        "border_color": "#2E343E",
+        "border_color": "#232A38",
         "border_width": 1,
-        "pad_bottom": 12,
-        "pad_left": 14,
-        "pad_right": 14,
-        "pad_top": 12,
-        "radius": 14
+        "pad_bottom": 0,
+        "pad_left": 0,
+        "pad_right": 0,
+        "pad_top": 0,
+        "radius": 18
       }
     },
     {
       "id": 4,
-      "name": "pill",
+      "name": "key",
       "props": {
-        "bg_color": "#2A2F38",
-        "border_width": 0,
+        "bg_color": "#141821",
+        "border_color": "#232A38",
+        "border_width": 1,
         "radius": 32767,
-        "text_color": "#D5DAE1"
+        "shadow_width": 0
       }
     },
     {
       "id": 5,
-      "name": "muted",
+      "name": "caption",
       "props": {
-        "text_color": "#8A93A1"
+        "text_color": "#7A8497",
+        "text_font": "montserrat_12",
+        "text_letter_space": 1
+      }
+    },
+    {
+      "id": 6,
+      "name": "badge",
+      "props": {
+        "bg_color": "#FF8A3D",
+        "bg_opa": 38,
+        "pad_top": 8,
+        "radius": 10,
+        "text_align": "center",
+        "text_color": "#FF8A3D"
       }
     }
   ],
@@ -818,14 +1506,14 @@
   ],
   "animations": [
     {
-      "id": 38,
+      "id": 63,
       "name": "pulse_status",
       "steps": [
         {
           "target": "status_label",
           "prop": "opacity",
           "from": 255,
-          "to": 90,
+          "to": 110,
           "duration": 900,
           "delay": 0,
           "easing": "ease_in_out",
@@ -836,5 +1524,5 @@
       "on_screen_load": "home"
     }
   ],
-  "next_id": 39
+  "next_id": 64
 }
