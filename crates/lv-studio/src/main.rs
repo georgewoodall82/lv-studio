@@ -14,6 +14,7 @@ mod codeview;
 mod dialogs;
 mod edit;
 mod fields;
+mod glyphfont;
 #[cfg(not(target_arch = "wasm32"))]
 mod gui;
 mod hwedit;

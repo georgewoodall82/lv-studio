@@ -7,6 +7,7 @@ use lvs_core::model::Project;
 use lvs_core::palette::{self, parse_color};
 use lvs_core::registry::{self, PropKind};
 
+use crate::glyphfont::{GlyphChoice, GlyphFont};
 use crate::icons;
 use crate::theme::{self, pal};
 
@@ -27,12 +28,13 @@ pub struct Refs {
     pub variables: Vec<(String, String)>,
     pub images: Vec<String>,
     pub fonts: Vec<String>,
+    pub glyphs: Vec<GlyphChoice>,
     pub animations: Vec<String>,
     pub styles: Vec<String>,
 }
 
 impl Refs {
-    pub fn from_project(p: &Project) -> Refs {
+    pub fn from_project(p: &Project, dir: Option<&std::path::Path>) -> Refs {
         let mut widgets = vec![];
         for s in &p.screens {
             s.walk(&mut |w, _| widgets.push(w.name.clone()));
@@ -43,10 +45,25 @@ impl Refs {
             variables: p.variables.iter().map(|v| (v.name.clone(), v.kind.clone())).collect(),
             images: p.assets.iter().filter(|a| a.kind == "image").map(|a| a.name.clone()).collect(),
             fonts: p.assets.iter().filter(|a| a.kind == "font").map(|a| a.name.clone()).collect(),
+            glyphs: glyph_choices(p, dir),
             animations: p.animations.iter().map(|a| a.name.clone()).collect(),
             styles: p.styles.iter().map(|s| s.name.clone()).collect(),
         }
     }
+}
+
+/// The named glyphs of the font assets, one per name (the first definition wins, as in the export).
+fn glyph_choices(p: &Project, dir: Option<&std::path::Path>) -> Vec<GlyphChoice> {
+    let mut map = p.glyph_map();
+    let mut out = vec![];
+    for a in p.assets.iter().filter(|a| a.kind == "font") {
+        for g in &a.glyphs {
+            if let Some(ch) = map.remove(&g.name) {
+                out.push(GlyphChoice { name: g.name.clone(), ch, font: lvs_core::assets::resolve_path(dir, &a.path) });
+            }
+        }
+    }
+    out
 }
 
 /// Label on the left, editor on the right (one label column and row height for every form).
@@ -154,20 +171,144 @@ pub fn flags_edit(ui: &mut Ui, enum_name: &str, value: &mut Vec<String>) -> bool
     changed
 }
 
-pub fn text_edit(ui: &mut Ui, v: &mut String, multiline: bool) -> bool {
+/// The `\N` or `\N{par` just before `cursor` (a character index): where it starts and the part of the name typed.
+fn glyph_query(text: &str, cursor: usize) -> Option<(usize, String)> {
+    let chars: Vec<char> = text.chars().take(cursor).collect();
+    let start = (0..chars.len().saturating_sub(1)).rev().find(|&i| chars[i] == '\\' && chars[i + 1] == 'N')?;
+    // `\\N` is a literal backslash followed by an N
+    if chars[..start].iter().rev().take_while(|c| **c == '\\').count() % 2 == 1 {
+        return None;
+    }
+    let rest = &chars[start + 2..];
+    let name: String = match rest.first() {
+        None => String::new(),
+        Some('{') => rest[1..].iter().collect(),
+        Some(_) => return None,
+    };
+    name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-').then_some((start, name))
+}
+
+/// Replace the query at `start..cursor` with `\N{name}`; returns the new text and cursor.
+fn insert_glyph(text: &str, start: usize, cursor: usize, name: &str) -> (String, usize) {
+    let token = format!("\\N{{{name}}}");
+    let mut out: String = text.chars().take(start).collect();
+    out.push_str(&token);
+    let mut rest = text.chars().skip(cursor).peekable();
+    // the brace is there already when the cursor was inside `\N{}`
+    if text.chars().skip(start).nth(2) == Some('{') {
+        rest.next_if_eq(&'}');
+    }
+    out.extend(rest);
+    (out, start + token.chars().count())
+}
+
+#[derive(Clone, Default)]
+struct Picker {
+    start: usize,
+    cursor: usize,
+    name: String,
+    selected: usize,
+    hovered: bool,
+}
+
+pub fn text_edit(ui: &mut Ui, salt: impl std::hash::Hash, v: &mut String, multiline: bool, glyphs: &[GlyphChoice]) -> bool {
     let mut shown = palette::symbols_to_tokens(v);
     let w = fill_width(ui);
-    let r = if multiline {
-        ui.add_sized([w, 54.0], TextEdit::multiline(&mut shown).desired_rows(3).font(egui::TextStyle::Body))
-    } else {
-        ui.add_sized([w, theme::H_MD], TextEdit::singleline(&mut shown))
+    let id = sid(&salt).with("text-edit");
+    let picker_id = id.with("glyphs");
+    let mut picker: Option<Picker> = ui.ctx().data(|d| d.get_temp(picker_id));
+    let matches = |name: &str| -> Vec<&GlyphChoice> {
+        let name = name.to_lowercase();
+        glyphs.iter().filter(|g| g.name.to_lowercase().contains(&name)).collect()
     };
-    if r.changed() {
-        *v = palette::tokens_to_symbols(&shown);
-        true
-    } else {
-        false
+
+    // the list takes the arrows and Enter before the text field sees them
+    let mut chosen: Option<GlyphChoice> = None;
+    if let Some(pk) = picker.as_mut().filter(|_| ui.ctx().memory(|m| m.has_focus(id))) {
+        let found = matches(&pk.name);
+        if !found.is_empty() {
+            ui.input_mut(|i| {
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown) {
+                    pk.selected = (pk.selected + 1) % found.len();
+                }
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp) {
+                    pk.selected = (pk.selected + found.len() - 1) % found.len();
+                }
+                if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+                    chosen = found.get(pk.selected).map(|g| (*g).clone());
+                }
+            });
+        }
     }
+
+    let edit = if multiline { TextEdit::multiline(&mut shown).desired_rows(3).font(egui::TextStyle::Body) } else { TextEdit::singleline(&mut shown) };
+    let r = ui.add_sized([w, if multiline { 54.0 } else { theme::H_MD }], edit.id(id));
+    let mut changed = r.changed();
+
+    // where the cursor is now decides whether the list is open
+    if r.has_focus() {
+        let cursor = TextEdit::load_state(ui.ctx(), id).and_then(|s| s.cursor.char_range()).map(|c| c.primary.index.0);
+        picker = cursor.and_then(|cursor| {
+            let (start, name) = glyph_query(&shown, cursor)?;
+            let selected = picker.as_ref().filter(|p| p.start == start && p.name == name).map_or(0, |p| p.selected);
+            Some(Picker { start, cursor, name, selected, hovered: false })
+        });
+    } else if !picker.as_ref().is_some_and(|p| p.hovered) {
+        // a click in the list takes the focus away: keep it open while the pointer is on it
+        picker = None;
+    }
+
+    if let Some(pk) = picker.as_mut() {
+        let found = matches(&pk.name);
+        let shown_list = egui::Popup::from_response(&r).id(picker_id.with("popup")).open(true).close_behavior(egui::PopupCloseBehavior::IgnoreClicks).show(|ui| {
+            ui.set_min_width(w);
+            if found.is_empty() {
+                let text = if glyphs.is_empty() { "Name glyphs under a font in Assets to pick them here" } else { "No glyph with that name" };
+                ui.label(theme::muted(ui, text));
+            }
+            egui::ScrollArea::vertical().max_height(180.0).show(ui, |ui| {
+                for (n, g) in found.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        let color = pal(ui).text;
+                        match GlyphFont::load(ui.ctx(), &g.font) {
+                            Some(f) => {
+                                f.show(ui, g.ch, 18.0, color);
+                            }
+                            None => {
+                                ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                            }
+                        }
+                        if ui.selectable_label(n == pk.selected, &g.name).clicked() {
+                            chosen = Some((*g).clone());
+                        }
+                    });
+                }
+            });
+        });
+        pk.hovered = shown_list.is_some_and(|s| ui.input(|i| i.pointer.latest_pos()).is_some_and(|p| s.response.rect.contains(p)));
+    }
+
+    if let (Some(g), Some(pk)) = (chosen, picker.as_ref()) {
+        let (text, cursor) = insert_glyph(&shown, pk.start, pk.cursor, &g.name);
+        shown = text;
+        changed = true;
+        let mut state = TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+        state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(cursor))));
+        TextEdit::store_state(ui.ctx(), id, state);
+        ui.ctx().memory_mut(|m| m.request_focus(id));
+        picker = None;
+    }
+    ui.ctx().data_mut(|d| match picker {
+        Some(pk) => {
+            d.insert_temp(picker_id, pk);
+        }
+        None => d.remove::<Picker>(picker_id),
+    });
+
+    if changed {
+        *v = palette::tokens_to_symbols(&shown);
+    }
+    changed
 }
 
 /// A single-line rename field with a persistent draft, kept per `key` in egui's temp data so
@@ -419,7 +560,7 @@ pub fn edit_kind(ui: &mut Ui, salt: impl std::hash::Hash + Copy, kind: &PropKind
         }
         PropKind::Text | PropKind::Multiline => {
             let mut s = value.as_str().unwrap_or("").to_string();
-            if text_edit(ui, &mut s, matches!(kind, PropKind::Multiline)) {
+            if text_edit(ui, salt, &mut s, matches!(kind, PropKind::Multiline), &refs.glyphs) {
                 *value = json!(s);
                 changed = true;
             }
@@ -546,4 +687,50 @@ pub fn warn_label(ui: &mut Ui, s: &str) -> Response {
         egui::Label::new(RichText::new(format!("{}  {}", icons::TRIANGLE_ALERT, s)).color(p.warn).size(theme::FS_BODY_SMALL))
             .wrap(),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn glyph_query_before_the_cursor() {
+        let q = |t: &str| glyph_query(t, t.chars().count());
+        assert_eq!(q("a \\N"), Some((2, String::new())));
+        assert_eq!(q("\\N{la"), Some((0, "la".into())));
+        assert_eq!(q("\\N{lamp} \\N{"), Some((9, String::new())));
+        for no in ["N", "\\n", "\\N{lamp}", "\\N ", "\\Nx", "\\\\N"] {
+            assert_eq!(q(no), None, "{no}");
+        }
+        assert_eq!(insert_glyph("x \\N{la} y", 2, 7, "lamp"), ("x \\N{lamp} y".to_string(), 10));
+        assert_eq!(insert_glyph("\\N", 0, 2, "lamp"), ("\\N{lamp}".to_string(), 8));
+        // the braces of a glyph named like an LVGL symbol are not a `{home}` token
+        assert_eq!(palette::tokens_to_symbols("\\N{home}"), "\\N{home}");
+    }
+
+    /// Typing `\N`, then Enter, puts the first glyph into the text.
+    #[test]
+    fn enter_picks_a_glyph() {
+        let ctx = egui::Context::default();
+        crate::theme::install_fonts(&ctx);
+        let glyphs = vec![GlyphChoice { name: "lamp".into(), ch: '\u{e1c1}', font: "missing.ttf".into() }];
+        let mut v = String::new();
+        let mut frame = |events: Vec<egui::Event>, focus: bool| {
+            let input = egui::RawInput { events, ..Default::default() };
+            let mut out = ctx.run_ui(input, |ui| {
+                if focus {
+                    ui.ctx().memory_mut(|m| m.request_focus(sid(&"t").with("text-edit")));
+                }
+                text_edit(ui, "t", &mut v, true, &glyphs);
+            });
+            out.textures_delta.clear();
+        };
+        let key = |key| egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+        frame(vec![], true);
+        frame(vec![], false);
+        frame(vec![egui::Event::Text("\\N".into())], false);
+        frame(vec![], false);
+        frame(vec![key(egui::Key::Enter)], false);
+        assert_eq!(v, "\\N{lamp}");
+    }
 }

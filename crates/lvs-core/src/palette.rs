@@ -128,13 +128,13 @@ pub fn symbols_to_tokens(s: &str) -> String {
     out
 }
 
-/// Inverse of [`symbols_to_tokens`]: `{home}` becomes the glyph.
+/// Inverse of [`symbols_to_tokens`]: `{home}` becomes the glyph. The braces of a named glyph (`\N{home}`) stay.
 pub fn tokens_to_symbols(s: &str) -> String {
     let mut out = String::new();
     let chars: Vec<char> = s.chars().collect();
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == '{' {
+        if chars[i] == '{' && !(i >= 2 && chars[i - 2] == '\\' && chars[i - 1] == 'N') {
             if let Some(end) = chars[i + 1..].iter().position(|c| *c == '}') {
                 let name: String = chars[i + 1..i + 1 + end].iter().collect();
                 if let Some(c) = symbol_char(&name) {

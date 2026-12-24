@@ -40,6 +40,15 @@ fn check_version(version: &str) {
     p.assets.push(Asset::new(aid, "logo", "image", &png.to_string_lossy(), "auto"));
     let fid = p.alloc_id();
     p.assets.push(Asset::new(fid, "inter", "font", &root.join("assets/fonts/Inter.ttf").to_string_lossy(), "auto"));
+    // an icon font: text fonts get it as their fallback
+    let iid = p.alloc_id();
+    let mut icons = Asset::new(iid, "icons", "font", &root.join("crates/lv-studio/assets/fonts/lucide.ttf").to_string_lossy(), "auto");
+    icons.glyphs.push(model::FontGlyph { name: "lamp".into(), code: "U+E1C1".into() });
+    p.assets.push(icons);
+    for style in [json!({}), json!({"text_font": "ttf:inter:20"})] {
+        let l = ops::add_widget(&mut p, home, "label", None).unwrap();
+        ops::patch_widget(&mut p, l, &json!({"props": {"text": "\\N{lamp} lamp"}, "style": style})).unwrap();
+    }
     let img = ops::add_widget(&mut p, home, "image", None).unwrap();
     ops::patch_widget(&mut p, img, &json!({"props": {"src": "logo"}, "x": 300, "y": 60})).unwrap();
     let rl = p.find_by_name("room_label").unwrap().id;

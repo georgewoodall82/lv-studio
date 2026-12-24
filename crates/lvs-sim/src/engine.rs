@@ -174,6 +174,8 @@ struct Scene {
     logs: Vec<String>,
     live: bool,
     ttf_fonts: Vec<*mut lv::lv_font_t>,
+    /// Writable copies of built-in fonts, so that they can have a fallback.
+    font_copies: Vec<Box<lv::lv_font_t>>,
 }
 
 impl Drop for Scene {
@@ -656,6 +658,7 @@ impl Engine {
             logs: vec![],
             live: spec.live,
             ttf_fonts: vec![],
+            font_copies: vec![],
         });
         unsafe {
             sc.disp = lv::lv_display_create(w as i32, h as i32);
@@ -725,16 +728,35 @@ impl Engine {
                 _ => {}
             }
         }
+        let mut by_var: HashMap<&str, *mut lv::lv_font_t> = HashMap::new();
         for f in &prog.fonts {
             if let Some(d) = sc.font_data.get(&f.asset) {
                 let p = unsafe { lv::lv_tiny_ttf_create_data(d.as_ptr() as *const c_void, d.len(), f.px as i32) };
                 if p.is_null() {
                     sc.logs.push(format!("error: could not load font `{}`", f.asset));
                 } else {
-                    sc.fonts.insert(format!("ttf:{}:{}", f.asset, f.px), p as usize);
+                    if !f.icon_fallback {
+                        sc.fonts.insert(format!("ttf:{}:{}", f.asset, f.px), p as usize);
+                    }
+                    by_var.insert(&f.var, p);
                     sc.ttf_fonts.push(p);
                 }
             }
+        }
+        for f in &prog.fonts {
+            if let (Some(&font), Some(&next)) = (by_var.get(f.var.as_str()), f.fallback.as_deref().and_then(|v| by_var.get(v))) {
+                unsafe { (*font).fallback = next };
+            }
+        }
+        for f in &prog.font_copies {
+            let Some(original) = lv::static_ptr(&format!("lv_font_{}", f.name)) else { continue };
+            // SAFETY: `original` is one of LVGL's `lv_font_t` statics; the copy shares its (static) glyph data
+            let mut copy = Box::new(unsafe { std::ptr::read(original as *const lv::lv_font_t) });
+            if let Some(&next) = by_var.get(f.fallback.as_str()) {
+                copy.fallback = next;
+            }
+            sc.fonts.insert(f.name.clone(), &*copy as *const lv::lv_font_t as usize);
+            sc.font_copies.push(copy);
         }
 
         // ---- theme, subjects, styles ----------------------------------------------------------

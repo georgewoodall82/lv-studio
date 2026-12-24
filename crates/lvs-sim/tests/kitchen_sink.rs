@@ -386,3 +386,38 @@ fn subset_font_renders_like_the_full_font() {
     assert!(whole != gone, "removing glyphs from the subset changed nothing");
     std::fs::remove_dir_all(&tmp).ok();
 }
+
+#[test]
+fn icons_in_text_come_from_the_icon_font() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let lucide = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../lv-studio/assets/fonts/lucide.ttf");
+    let render = |theme: &str, text: &str, font: &str, names: &[&str], icons: bool| {
+        let mut p = templates::blank("t", 200, 80);
+        p.theme.kind = theme.into();
+        if icons {
+            let id = p.alloc_id();
+            let mut a = Asset::new(id, "icons", "font", &lucide.to_string_lossy(), "auto");
+            a.glyphs = names.iter().map(|n| model::FontGlyph { name: n.to_string(), code: "U+E1C1".into() }).collect();
+            p.assets.push(a);
+        }
+        let s = p.screens[0].id;
+        // without a theme the screen has no background of its own
+        ops::patch_widget(&mut p, s, &json!({"style": {"bg_color": "#FFFFFF", "bg_opa": 255}})).unwrap();
+        let l = ops::add_widget(&mut p, s, "label", None).unwrap();
+        ops::patch_widget(&mut p, l, &json!({"props": {"text": text}, "style": {"text_font": font}, "x": 5, "y": 20})).unwrap();
+        let f = Engine::new().render(&SceneSpec::from_project(&p, None, None, false)).unwrap();
+        assert!(f.info.logs.iter().all(|l| !l.starts_with("error")), "{:?}", f.info.logs);
+        f.rgba
+    };
+    for theme in ["default", "simple", "none"] {
+        for font in ["montserrat_14", "montserrat_28"] {
+            let missing = render(theme, "\\N{lamp} Lamps", font, &[], false);
+            let named = render(theme, "\\N{lamp} Lamps", font, &["lamp"], true);
+            let by_code = render(theme, "\\U0000E1C1 Lamps", font, &[], true);
+            let literal = render(theme, "\u{e1c1} Lamps", font, &["lamp"], true);
+            assert!(named != missing, "{theme} {font}: the icon is not drawn");
+            let diff = |a: &[u8], b: &[u8]| a.chunks(4).zip(b.chunks(4)).enumerate().filter(|(_, (x, y))| x != y).map(|(i, _)| (i % 200, i / 200)).collect::<Vec<_>>();
+            assert!(named == by_code && named == literal, "{theme} {font}: by code {:?} literal {:?}", diff(&named, &by_code), diff(&named, &literal));
+        }
+    }
+}

@@ -359,7 +359,7 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                             form_row(ui, "Secondary", |ui| {
                                 crate::fields::color_edit(ui, "theme-secondary", &mut t.secondary);
                             });
-                            let refs = crate::fields::Refs::from_project(&cx.s.project);
+                            let refs = crate::fields::Refs::from_project(&cx.s.project, cx.s.project_dir().as_deref());
                             let t = &mut cx.s.project.theme;
                             form_row(ui, "Default font", |ui| {
                                 crate::fields::font_edit(ui, "theme-font", &mut t.font, &refs);

@@ -263,6 +263,8 @@ struct Gen<'a> {
     /// var -> list of (widget var, binding)
     binds: BTreeMap<String, Vec<(String, Bind)>>,
     fonts: BTreeMap<String, String>,
+    /// Built-in fonts the YAML names.
+    builtin_fonts: BTreeSet<String>,
     images: BTreeSet<String>,
     has_lambda_helpers: bool,
     user_fns: BTreeSet<String>,
@@ -311,6 +313,7 @@ impl<'a> Gen<'a> {
             };
         }
         if r.starts_with("unscii") || r.starts_with("montserrat") {
+            self.builtin_fonts.insert(r.to_string());
             Y::P(r.to_string())
         } else {
             self.warn(format!("font `{r}` is not built into ESPHome, using montserrat_14"));
@@ -1464,6 +1467,36 @@ inline void ui_state_toggle(lv_obj_t * obj, lv_state_t state)
     else lv_obj_add_state(obj, state);
 }
 
+/* Characters `font` lacks (icons) are drawn with `next`. */
+inline void ui_font_fallback(const lv_font_t * font, const lv_font_t * next)
+{
+    const_cast<lv_font_t *>(font)->fallback = next;
+}
+
+typedef struct {
+    const lv_font_t * from;
+    const lv_font_t * to;
+} ui_font_swap_t;
+
+inline lv_obj_tree_walk_res_t ui_font_swap(lv_obj_t * obj, void * user_data)
+{
+    const ui_font_swap_t * swap = (const ui_font_swap_t *)user_data;
+    const lv_part_t parts[] = {LV_PART_MAIN, LV_PART_INDICATOR, LV_PART_SELECTED, LV_PART_ITEMS};
+    for(const lv_part_t part : parts) {
+        if(lv_obj_get_style_text_font(obj, part) == swap->from) lv_obj_set_style_text_font(obj, swap->to, part);
+    }
+    return LV_OBJ_TREE_WALK_NEXT;
+}
+
+/* LVGL's built-in fonts are const: `copy` becomes one with a fallback and takes the original's place on every widget. */
+inline void ui_font_replace(lv_font_t * copy, const lv_font_t * original, const lv_font_t * next)
+{
+    *copy = *original;
+    copy->fallback = next;
+    ui_font_swap_t swap = {original, copy};
+    lv_obj_tree_walk(NULL, ui_font_swap, &swap);
+}
+
 /* LVGL has no baseline alignment for flex rows: raise every label by the difference between its font's baseline
  * offset and the largest one in the row. */
 inline int32_t ui_baseline_of(lv_obj_t * o)
@@ -1844,6 +1877,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
         warnings: prog.warnings.clone(),
         binds: BTreeMap::new(),
         fonts: BTreeMap::new(),
+        builtin_fonts: BTreeSet::new(),
         images: BTreeSet::new(),
         has_lambda_helpers: false,
         user_fns: BTreeSet::new(),
@@ -1992,6 +2026,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     };
     let dark = prog.theme.iter().any(|c| c.func == "lv_theme_default_init" && matches!(c.args.get(3), Some(Arg::Bool(true))));
     let mut lvgl: Vec<(String, Y)> = vec![];
+    g.builtin_fonts.insert(default_font.clone());
     lvgl.push(("default_font".into(), Y::P(default_font)));
     if dark || p.theme.kind == "default" {
         let mut theme = vec![("dark_mode".to_string(), Y::P(dark.to_string()))];
@@ -2092,8 +2127,11 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     let mut font_yaml: Vec<Y> = vec![];
     let mut asset_files: Vec<GeneratedFile> = vec![];
     let used = prog.used_chars();
-    for (var, reference) in g.fonts.clone() {
-        let Some(fd) = prog.font_var(&reference) else { continue };
+    let mut emitted: BTreeSet<String> = BTreeSet::new();
+    let mut font_vars: Vec<String> = g.fonts.keys().cloned().collect();
+    font_vars.extend(prog.fonts.iter().filter(|f| f.icon_fallback).map(|f| f.var.clone()));
+    for var in font_vars {
+        let Some(fd) = prog.fonts.iter().find(|f| f.var == var) else { continue };
         let Some(a) = p.asset(&fd.asset) else { continue };
         let path = assets::asset_file(p, project_dir, a);
         match crate::vfs::read(&path) {
@@ -2165,6 +2203,7 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
                     asset_files.push(GeneratedFile { path: file.clone(), content: bytes, overwrite: true });
                 }
                 let glyphs: String = glyph_chars.into_iter().collect();
+                emitted.insert(var.clone());
                 font_yaml.push(m(vec![("file", Y::S(file)), ("id", Y::P(var.clone())), ("size", num(fd.px)), ("glyphs", Y::S(glyphs))]));
             }
             Err(e) => g.warnings.push(format!("font asset `{}`: {}: {e}", a.name, path.display())),
@@ -2200,6 +2239,37 @@ fn package(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<GeneratedFile
     }
     if !image_yaml.is_empty() {
         top.push(("image".into(), Y::L(image_yaml)));
+    }
+
+    // Icons in text: ESPHome has no setting for `lv_font_t::fallback`, so a boot lambda wires it up
+    let mut code = String::new();
+    let lv_font = |var: &str| format!("id({var})->get_lv_font()");
+    for f in prog.fonts.iter().filter(|f| emitted.contains(&f.var)) {
+        if let Some(next) = f.fallback.as_ref().filter(|n| emitted.contains(*n)) {
+            let _ = writeln!(code, "ui_font_fallback({}, {});", lv_font(&f.var), lv_font(next));
+        }
+    }
+    for f in prog.font_copies.iter().filter(|f| g.builtin_fonts.contains(&f.name) && emitted.contains(&f.fallback)) {
+        let _ = writeln!(code, "static lv_font_t {};", f.var);
+        let _ = writeln!(code, "ui_font_replace(&{}, &lv_font_{}, {});", f.var, f.name, lv_font(&f.fallback));
+    }
+    if !code.is_empty() {
+        g.has_lambda_helpers = true;
+        boot_scripts.insert(0, act(code.trim_end().to_string()));
+        // ESPHome only builds a font for LVGL when the `lvgl:` block names it
+        let refs: Vec<Y> = prog
+            .fonts
+            .iter()
+            .filter(|f| f.icon_fallback && emitted.contains(&f.var))
+            .map(|f| m(vec![("id", Y::P(format!("{}_ref", f.var))), ("text_font", Y::P(f.var.clone()))]))
+            .collect();
+        match lvgl.iter_mut().find(|(k, _)| k == "style_definitions") {
+            Some((_, Y::L(list))) => list.extend(refs),
+            _ => {
+                let at = lvgl.iter().position(|(k, _)| k == "pages").unwrap_or(lvgl.len());
+                lvgl.insert(at, ("style_definitions".into(), Y::L(refs)));
+            }
+        }
     }
 
     // esphome: includes for lambda helpers and user functions

@@ -205,7 +205,10 @@ impl<'a> Py<'a> {
             self.prog.font_var(r).map(|f| f.var.clone()).unwrap_or_else(|| "None".into())
         } else {
             // a build only has the sizes its lv_conf.h enabled: the helper falls back to a font file or the nearest size
-            format!("H.font(\"{r}\")")
+            match self.prog.font_copy(r) {
+                Some(copy) => copy.var.clone(),
+                None => format!("H.font(\"{r}\")"),
+            }
         }
     }
 
@@ -635,6 +638,18 @@ def ttf(path, px):
         return lv.tiny_ttf_create_data(data, px)
 
 
+def with_fallback(base, fallback):
+    """A copy of `base` that draws the characters it lacks (icons) with `fallback`. Built-in fonts are read-only."""
+    try:
+        f = lv.font_t(base)
+        f.fallback = fallback
+    except Exception:
+        print("ui_helpers: this lvgl build cannot set a font fallback, icons in text will not show")
+        return base
+    _keep.append(f)
+    return f
+
+
 def image(path, w, h, cf, stride):
     """An image descriptor from a raw pixel file exported next to the UI."""
     data = _read(path)
@@ -801,6 +816,7 @@ pub fn generate(p: &Project, project_dir: Option<&Path>, flavor: Flavor) -> Resu
     for f in &prog.fonts {
         late.push(f.var.clone());
     }
+    late.extend(prog.font_copies.iter().map(|f| f.var.clone()));
     for name in images.keys() {
         late.push(format!("{prefix}_img_{name}"));
     }
@@ -821,6 +837,16 @@ pub fn generate(p: &Project, project_dir: Option<&Path>, flavor: Flavor) -> Resu
     }
     for f in &prog.fonts {
         let _ = writeln!(ui, "    {} = H.ttf(\"assets/{}.ttf\", {})", f.var, f.asset, f.px);
+    }
+    // characters a font lacks (icons) come from its fallback; `with_fallback` returns a new font, so link from the
+    // end of each chain
+    for f in prog.fonts.iter().rev().filter(|f| f.icon_fallback).chain(prog.fonts.iter().filter(|f| !f.icon_fallback)) {
+        if let Some(next) = &f.fallback {
+            let _ = writeln!(ui, "    {} = H.with_fallback({}, {next})", f.var, f.var);
+        }
+    }
+    for f in &prog.font_copies {
+        let _ = writeln!(ui, "    {} = H.with_fallback(H.font(\"{}\"), {})", f.var, f.name, f.fallback);
     }
     for (name, (file, w, h, cf, stride)) in &images {
         let _ = writeln!(ui, "    {prefix}_img_{name} = H.image(\"{file}\", {w}, {h}, \"{cf}\", {stride})");

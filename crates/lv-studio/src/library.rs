@@ -8,6 +8,7 @@ use serde_json::json;
 use lvs_core::model::*;
 use lvs_core::{assets, ops, registry};
 
+use crate::glyphfont::GlyphFont;
 use crate::fields::{self, Refs};
 use crate::icons;
 use crate::outline::kind_icon;
@@ -225,7 +226,9 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                                 .filter(|(j, _)| *j != idx)
                                 .flat_map(|(_, a)| a.glyphs.clone())
                                 .collect();
-                            font_glyphs_editor(ui, aid, &mut cx.s.project.assets[idx].glyphs, &other_glyphs);
+                            let path = assets::resolve_path(cx.s.project_dir().as_deref(), &cx.s.project.assets[idx].path);
+                            let font = GlyphFont::load(ui.ctx(), &path);
+                            font_glyphs_editor(ui, aid, &mut cx.s.project.assets[idx].glyphs, &other_glyphs, font.as_ref());
                         }
                         ui.horizontal(|ui| {
                             let aid = cx.s.project.assets[idx].id;
@@ -255,10 +258,13 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
     });
 }
 
+fn glyph_draft_ids(aid: Id, gi: usize) -> (egui::Id, egui::Id) {
+    (fields::sid(&("font-glyph-name", aid, gi)), fields::sid(&("font-glyph-code", aid, gi)))
+}
+
 fn clear_glyph_drafts(ui: &mut Ui, aid: Id, count: usize) {
     for i in 0..count {
-        let name_id = fields::sid(&("font-glyph-name", aid, i));
-        let code_id = fields::sid(&("font-glyph-code", aid, i));
+        let (name_id, code_id) = glyph_draft_ids(aid, i);
         ui.ctx().data_mut(|d| {
             d.remove::<String>(name_id);
             d.remove::<String>(code_id);
@@ -266,105 +272,84 @@ fn clear_glyph_drafts(ui: &mut Ui, aid: Id, count: usize) {
     }
 }
 
-/// The font asset's named glyphs. Drafts live in egui temp data while a field is being edited
-/// (a local String would be reset every frame); a valid draft commits on Enter or when the
-/// field loses focus, an invalid one stays in the buffer and is shown in red.
-fn font_glyphs_editor(ui: &mut Ui, aid: Id, glyphs: &mut Vec<FontGlyph>, others: &[FontGlyph]) {
+/// A text field over a stored value. What was typed stays in egui temp data until it is committed
+/// (by leaving the field, if `commit` accepts it) or thrown away with Escape.
+fn draft_field(ui: &mut Ui, id: egui::Id, stored: &mut String, width: f32, hint: &str, commit: impl FnOnce(&str) -> Option<String>) -> String {
+    let mut draft = ui.ctx().data(|d| d.get_temp::<String>(id)).unwrap_or_else(|| stored.clone());
+    let r = ui.add_sized([width, theme::H_MD], egui::TextEdit::singleline(&mut draft).id(id).hint_text(hint));
+    if r.changed() {
+        ui.ctx().data_mut(|d| d.insert_temp(id, draft.clone()));
+    }
+    if r.lost_focus() {
+        let done = if ui.input(|i| i.key_pressed(egui::Key::Escape)) { Some(stored.clone()) } else { commit(&draft) };
+        if let Some(value) = done {
+            *stored = value.clone();
+            draft = value;
+            ui.ctx().data_mut(|d| d.remove::<String>(id));
+        }
+    }
+    draft
+}
+
+/// The font asset's named glyphs. Name and code are committed one by one, each as soon as it is
+/// valid, so that a new row keeps its name while the code is still empty.
+fn font_glyphs_editor(ui: &mut Ui, aid: Id, glyphs: &mut Vec<FontGlyph>, others: &[FontGlyph], font: Option<&GlyphFont>) {
     let p = pal(ui);
     ui.add_space(4.0);
     ui.label(theme::heading("Glyphs"));
-    fields::hint_text(ui, "Name a glyph and its code, then use \\N{name} or \\U000F0643 in a label.");
+    fields::hint_text(ui, "Give a glyph a name and its code, then type \\N in a label to pick it, or write the code as \\U000F0643.");
     let mut remove: Option<usize> = None;
     let mut add = false;
     let n = glyphs.len();
     for gi in 0..n {
-        let cur_name = glyphs[gi].name.clone();
-        let cur_code = glyphs[gi].code.clone();
-        let name_id = fields::sid(&("font-glyph-name", aid, gi));
-        let code_id = fields::sid(&("font-glyph-code", aid, gi));
-        let name_focused = ui.ctx().memory(|m| m.has_focus(name_id));
-        let code_focused = ui.ctx().memory(|m| m.has_focus(code_id));
-        let mut draft_name: String = if name_focused {
-            ui.ctx().data(|d| d.get_temp::<String>(name_id)).unwrap_or_else(|| cur_name.clone())
-        } else {
-            cur_name.clone()
+        let (name_id, code_id) = glyph_draft_ids(aid, gi);
+        let taken: Vec<String> = others.iter().chain(glyphs.iter().enumerate().filter(|(j, _)| *j != gi).map(|(_, g)| g)).map(|g| g.name.clone()).collect();
+        let name_problem = |name: &str| {
+            if !lvs_core::glyphs::is_valid_name(name) {
+                Some("Name: use letters, digits, _ or -".to_string())
+            } else if taken.iter().any(|t| t == name) {
+                Some("Name: used by another glyph".to_string())
+            } else {
+                None
+            }
         };
-        let mut draft_code: String = if code_focused {
-            ui.ctx().data(|d| d.get_temp::<String>(code_id)).unwrap_or_else(|| cur_code.clone())
-        } else {
-            cur_code.clone()
-        };
-        let mut commit_name = false;
-        let mut commit_code: Option<char> = None;
-        let mut remove_this = false;
+        let glyph = &mut glyphs[gi];
+        let mut draft_name = String::new();
+        let mut draft_code = String::new();
         ui.horizontal(|ui| {
             ui.add_space(8.0);
-            let w = ((ui.available_width() - 80.0) / 2.0).max(50.0);
-            let rn = ui.add_sized(
-                [w, theme::H_MD],
-                egui::TextEdit::singleline(&mut draft_name).id(name_id).hint_text("e.g. lightbulb"),
-            );
-            if rn.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                draft_name = cur_name.clone();
-                rn.surrender_focus();
-            } else {
-                if rn.changed() {
-                    ui.ctx().data_mut(|d| d.insert_temp(name_id, draft_name.clone()));
+            let preview = theme::H_MD;
+            let w = ((ui.available_width() - 80.0 - preview) / 2.0).max(50.0);
+            draft_name = draft_field(ui, name_id, &mut glyph.name, w, "name", |d| name_problem(d.trim()).is_none().then(|| d.trim().to_string()));
+            draft_code = draft_field(ui, code_id, &mut glyph.code, w, "U+F0643", |d| {
+                lvs_core::glyphs::parse_codepoint(d).ok().map(lvs_core::glyphs::format_codepoint)
+            });
+            match (font, lvs_core::glyphs::parse_codepoint(&draft_code)) {
+                (Some(f), Ok(c)) => {
+                    f.show(ui, c, preview, p.text);
                 }
-                if rn.lost_focus() && draft_name.trim() != cur_name {
-                    commit_name = true;
-                }
-            }
-            let rc = ui.add_sized(
-                [w, theme::H_MD],
-                egui::TextEdit::singleline(&mut draft_code).id(code_id).hint_text("e.g. U+F0643"),
-            );
-            if rc.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                draft_code = cur_code.clone();
-                rc.surrender_focus();
-            } else {
-                if rc.changed() {
-                    ui.ctx().data_mut(|d| d.insert_temp(code_id, draft_code.clone()));
-                }
-                if rc.lost_focus() && draft_code.trim() != cur_code {
-                    commit_code = lvs_core::glyphs::parse_codepoint(&draft_code).ok();
+                _ => {
+                    ui.allocate_exact_size(egui::Vec2::splat(preview), egui::Sense::hover());
                 }
             }
             if theme::tiny_icon(ui, icons::X, "Remove glyph", p.text_faint).clicked() {
-                remove_this = true;
+                remove = Some(gi);
             }
         });
-        let mut problem: Option<String> = None;
-        if draft_name.trim().is_empty() || !lvs_core::glyphs::is_valid_name(draft_name.trim()) {
-            problem = Some("Name: use letters, digits, _ or -".into());
-        } else if others.iter().any(|o| o.name == draft_name.trim())
-            || glyphs.iter().enumerate().any(|(j, g)| j != gi && g.name == draft_name.trim())
-        {
-            problem = Some("Name: used by another glyph".into());
+        // a row nothing was typed into yet is not an error
+        if draft_name.is_empty() && draft_code.is_empty() {
+            continue;
         }
-        if problem.is_none() {
-            if let Err(e) = lvs_core::glyphs::parse_codepoint(&draft_code) {
-                problem = Some(format!("Code: {e}"));
-            }
-        }
-        if let Some(msg) = &problem {
+        let code = lvs_core::glyphs::parse_codepoint(&draft_code);
+        let problem = name_problem(draft_name.trim()).or_else(|| match &code {
+            Err(e) => Some(format!("Code: {e}")),
+            Ok(c) => font.filter(|f| !f.has(*c)).map(|_| "This font has no glyph with that code".to_string()),
+        });
+        if let Some(msg) = problem {
             ui.horizontal(|ui| {
                 ui.add_space(8.0);
-                fields::warn_label(ui, msg);
+                fields::warn_label(ui, &msg);
             });
-        }
-        if remove_this {
-            remove = Some(gi);
-        } else {
-            if commit_name && problem.is_none() {
-                glyphs[gi].name = draft_name.trim().to_string();
-            }
-            if let Some(c) = commit_code {
-                // only commit a valid code; invalid drafts stay in the buffer above
-                if lvs_core::glyphs::parse_codepoint(&draft_code).is_ok() {
-                    glyphs[gi].code = lvs_core::glyphs::format_codepoint(c);
-                }
-            }
         }
     }
     ui.horizontal(|ui| {
@@ -655,7 +640,7 @@ fn thermostat_preset(ui: &mut Ui, cx: &mut Cx) {
 }
 
 fn data_tab(ui: &mut Ui, cx: &mut Cx) {
-    let refs = Refs::from_project(&cx.s.project);
+    let refs = Refs::from_project(&cx.s.project, cx.s.project_dir().as_deref());
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("data-scroll").show(ui, |ui| {
         // ---- variables --------------------------------------------------------------------
         let add = |ui: &mut Ui| {
@@ -1105,4 +1090,37 @@ fn components_tab(ui: &mut Ui, cx: &mut Cx) {
             });
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A new row's name survives leaving the field while its code is still empty.
+    #[test]
+    fn name_then_code_are_both_kept() {
+        let ctx = egui::Context::default();
+        theme::install_fonts(&ctx);
+        let aid: Id = 7;
+        let mut glyphs = vec![FontGlyph { name: String::new(), code: String::new() }];
+        let (name_id, code_id) = glyph_draft_ids(aid, 0);
+        let mut frame = |focus: Option<egui::Id>, text: Option<&str>| {
+            let events = text.map(|t| egui::Event::Text(t.into())).into_iter().collect();
+            let mut out = ctx.run_ui(egui::RawInput { events, ..Default::default() }, |ui| {
+                if let Some(id) = focus {
+                    ui.ctx().memory_mut(|m| m.request_focus(id));
+                }
+                font_glyphs_editor(ui, aid, &mut glyphs, &[], None);
+            });
+            out.textures_delta.clear();
+        };
+        frame(Some(name_id), None);
+        frame(None, Some("lightbulb"));
+        frame(Some(code_id), None);
+        frame(None, None);
+        frame(None, Some("f0643"));
+        frame(Some(egui::Id::new("elsewhere")), None);
+        frame(None, None);
+        assert_eq!(glyphs, vec![FontGlyph { name: "lightbulb".into(), code: "U+F0643".into() }]);
+    }
 }

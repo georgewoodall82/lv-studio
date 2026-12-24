@@ -115,6 +115,7 @@ esphome run device.yaml      # after describing your display and touch controlle
   blocks are commented examples. An existing `device.yaml` is never overwritten: add `hardware: !include hardware.yaml`
   to it yourself when re-exporting an older project for such a board.
 * Custom `font:` entries list only the characters the UI uses plus declared glyphs/`keep_chars`, filtered to the font's cmap; a font that maps printable ASCII (a text font) also keeps printable ASCII, while icon fonts get only their used/declared icons.
+* Icons inside ordinary text use `lv_font_t::fallback`. ESPHome has no YAML setting for it, so an `on_boot` lambda sets it on `ttf:` fonts and gives widgets that use a built-in Montserrat a copy with the fallback. In the Python exports `ui_helpers.with_fallback` copies the font; where the binding cannot load TrueType fonts (see above) icons do not show.
 * `preview.yaml` uses ESPHome's `host` platform and an SDL display; the mouse is the touch screen, so you can click through the UI.
   It is also the quickest way to see what ESPHome makes of it, and needs none of the hardware ids.
 

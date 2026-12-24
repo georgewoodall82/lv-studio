@@ -137,6 +137,21 @@ pub struct FontDecl {
     pub var: String,
     pub asset: String,
     pub px: u32,
+    /// Variable of the font to search for characters this one lacks (`lv_font_t::fallback`).
+    #[serde(default)]
+    pub fallback: Option<String>,
+    /// Only ever used as a fallback: no [`Arg::Font`] refers to it.
+    #[serde(default)]
+    pub icon_fallback: bool,
+}
+
+/// A writable copy of a built-in font, used in its place so that it can have a fallback (the originals are `const`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct FontCopy {
+    pub var: String,
+    /// The built-in font, e.g. `montserrat_14`.
+    pub name: String,
+    pub fallback: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -148,6 +163,9 @@ pub struct Program {
     pub dpi: u32,
     pub theme: Vec<Call>,
     pub fonts: Vec<FontDecl>,
+    /// Built-in fonts that need an icon fallback.
+    #[serde(default)]
+    pub font_copies: Vec<FontCopy>,
     pub subjects: Vec<SubjectDecl>,
     pub styles: Vec<StyleDecl>,
     /// Emitted style identifier -> name of the shared style it was generated from (selector blocks
@@ -194,7 +212,10 @@ impl Program {
         out
     }
     pub fn font_var(&self, reference: &str) -> Option<&FontDecl> {
-        self.fonts.iter().find(|f| format!("ttf:{}:{}", f.asset, f.px) == reference)
+        self.fonts.iter().find(|f| !f.icon_fallback && format!("ttf:{}:{}", f.asset, f.px) == reference)
+    }
+    pub fn font_copy(&self, name: &str) -> Option<&FontCopy> {
+        self.font_copies.iter().find(|f| f.name == name)
     }
 }
 

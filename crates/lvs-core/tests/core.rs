@@ -1903,3 +1903,43 @@ fn supplementary_glyph_string_escapes() {
     assert_eq!(mpy::py_string(sp), "\"\\U000f0643\"");
     assert_eq!(mpy::py_string("\u{F643}"), "\"\\uf643\"");
 }
+
+#[test]
+fn text_fonts_get_the_icon_font_as_fallback() {
+    use lvs_core::ir::{self, Arg};
+    use lvs_core::model::{Asset, FontGlyph};
+    let mut p = templates::blank("t", 320, 240);
+    let id = p.alloc_id();
+    let mut icons = Asset::new(id, "mdi", "font", "mdi.ttf", "auto");
+    icons.glyphs.push(FontGlyph { name: "home".into(), code: "U+F02DC".into() });
+    p.assets.push(icons);
+    let s = p.screens[0].id;
+    let l = ops::add_widget(&mut p, s, "label", None).unwrap();
+
+    // nothing uses an icon: the built-in fonts stay as they are
+    ops::patch_widget(&mut p, l, &json!({"props": {"text": "{wifi} plain"}})).unwrap();
+    let prog = emit::build_program(&p);
+    assert!(prog.fonts.is_empty() && prog.font_copies.is_empty());
+
+    // the braces of a glyph named like an LVGL symbol are kept
+    ops::patch_widget(&mut p, l, &json!({"props": {"text": "\\N{home} Home"}, "style": {"text_font": "montserrat_24"}})).unwrap();
+    assert_eq!(p.find(l).unwrap().props["text"], json!("\\N{home} Home"));
+    let prog = emit::build_program(&p);
+    let mut names: Vec<&str> = prog.font_copies.iter().map(|f| f.name.as_str()).collect();
+    names.sort();
+    assert_eq!(names, ["montserrat_14", "montserrat_24"]);
+    for copy in &prog.font_copies {
+        assert!(prog.fonts.iter().any(|f| f.icon_fallback && f.var == copy.fallback && f.asset == "mdi"));
+    }
+    let c = c_of(&p, "ui.c");
+    assert!(c.contains("ui_fontcopy_montserrat_24 = lv_font_montserrat_24;"), "{c}");
+    assert!(c.contains("ui_fontcopy_montserrat_24.fallback = ui_fontfb_mdi_24;"), "{c}");
+
+    // without a theme that sets a font, screens are given one
+    p.theme.kind = "none".into();
+    let prog = emit::build_program(&p);
+    let sets_screen_font = prog.screens[0].stmts.iter().any(|st| {
+        matches!(st, ir::Stmt::Call(c) if c.func == "lv_obj_set_style_text_font" && c.args[0] == Arg::Obj(prog.screens[0].var.clone()))
+    });
+    assert!(sets_screen_font);
+}

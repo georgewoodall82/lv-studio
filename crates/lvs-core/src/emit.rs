@@ -243,7 +243,7 @@ pub fn build_program(p: &Project) -> Program {
     }
 
     let fonts = cx.fonts.values().cloned().collect();
-    Program {
+    let mut prog = Program {
         project_name: p.name.clone(),
         prefix,
         width: p.display.width,
@@ -251,13 +251,16 @@ pub fn build_program(p: &Project) -> Program {
         dpi: p.display.dpi,
         theme,
         fonts,
+        font_copies: vec![],
         subjects,
         styles,
         style_sources,
         screens,
         user_functions: cx.user_fns.into_iter().collect(),
         warnings: cx.warnings,
-    }
+    };
+    crate::fontfallback::apply(p, &mut prog);
+    prog
 }
 
 pub fn style_c_name(key: &str) -> &str {
@@ -307,7 +310,7 @@ impl<'a> Ctx<'a> {
                 return Arg::Font("montserrat_14".into());
             }
             let key = format!("ttf:{asset}:{px}");
-            self.fonts.entry(key.clone()).or_insert_with(|| FontDecl { var: format!("{}_font_{}_{}", self.prefix, asset, px), asset, px });
+            self.fonts.entry(key.clone()).or_insert_with(|| FontDecl { var: format!("{}_font_{}_{}", self.prefix, asset, px), asset, px, fallback: None, icon_fallback: false });
             return Arg::Font(key);
         }
         if registry::BUILTIN_FONTS.contains(&reference) {

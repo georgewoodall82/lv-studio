@@ -102,7 +102,10 @@ impl<'a> Printer<'a> {
         if r.starts_with("ttf:") {
             self.prog.font_var(r).map(|f| f.var.clone()).unwrap_or_else(|| "NULL".into())
         } else {
-            format!("&lv_font_{r}")
+            match self.prog.font_copy(r) {
+                Some(copy) => format!("&{}", copy.var),
+                None => format!("&lv_font_{r}"),
+            }
         }
     }
 
@@ -360,7 +363,13 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
             let _ = writeln!(h, "/* Fonts */");
             for f in &prog.fonts {
                 let _ = writeln!(h, "extern lv_font_t * {};", f.var);
-                let _ = writeln!(h, "extern const uint8_t {}_font_data_{}[];\nextern const size_t {}_font_data_{}_len;", prefix, f.asset, prefix, f.asset);
+            }
+            for f in &prog.font_copies {
+                let _ = writeln!(h, "extern lv_font_t {};", f.var);
+            }
+            // several sizes share one blob
+            for asset in prog.fonts.iter().map(|f| &f.asset).collect::<BTreeSet<_>>() {
+                let _ = writeln!(h, "extern const uint8_t {prefix}_font_data_{asset}[];\nextern const size_t {prefix}_font_data_{asset}_len;");
             }
             h.push('\n');
         }
@@ -388,6 +397,9 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
         for f in &prog.fonts {
             let _ = writeln!(c, "lv_font_t * {} = NULL;", f.var);
         }
+        for f in &prog.font_copies {
+            let _ = writeln!(c, "lv_font_t {};", f.var);
+        }
         c.push('\n');
         let _ = writeln!(c, "void {prefix}_init(void)\n{{");
         let ind = "    ";
@@ -395,6 +407,17 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
             let _ = writeln!(c, "{ind}/* Fonts */");
             for f in &prog.fonts {
                 let _ = writeln!(c, "{ind}{} = lv_tiny_ttf_create_data({}_font_data_{}, {}_font_data_{}_len, {});", f.var, prefix, f.asset, prefix, f.asset, f.px);
+            }
+            if prog.fonts.iter().any(|f| f.fallback.is_some()) {
+                let _ = writeln!(c, "{ind}/* Characters a font lacks (icons) come from its fallback */");
+            }
+            for f in &prog.fonts {
+                if let Some(next) = &f.fallback {
+                    let _ = writeln!(c, "{ind}{}->fallback = {next};", f.var);
+                }
+            }
+            for f in &prog.font_copies {
+                let _ = writeln!(c, "{ind}{} = lv_font_{};\n{ind}{}.fallback = {};", f.var, f.name, f.var, f.fallback);
             }
             c.push('\n');
         }

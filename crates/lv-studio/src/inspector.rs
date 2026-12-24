@@ -17,7 +17,7 @@ use crate::state::*;
 use crate::theme::{self, pal};
 
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
-    let refs = Refs::from_project(&cx.s.project);
+    let refs = Refs::from_project(&cx.s.project, cx.s.project_dir().as_deref());
     if let Some(name) = cx.ui.inspect_style.clone() {
         if cx.s.project.style(&name).is_some() {
             shared_style_editor(ui, cx, &name, &refs);

@@ -379,7 +379,7 @@ Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path
 | `keep_chars` | string | Fonts: extra characters to keep for text your own code sets at run time |
 | `glyphs` | array | Fonts: named glyphs `[{name, code}]` (code e.g. `U+F0643`), used in labels as `\N{name}` |
 
-A font is cut down on export to the characters in the project's text (plus declared `glyphs`, printable ASCII when the font has it, and `keep_chars`), because LVGL's TinyTTF embeds the whole file otherwise. Set `subset` to false to export it whole. Labels accept `\N{name}`, `\U000F0643` and `\uF643`; unknown names are left literal.
+A font is cut down on export to the characters in the project's text (plus declared `glyphs`, printable ASCII when the font has it, and `keep_chars`), because LVGL's TinyTTF embeds the whole file otherwise. Set `subset` to false to export it whole. Labels accept `\N{name}`, `\U000F0643` and `\uF643`; unknown names are left literal. A label keeps its text font: icons the font lacks are drawn from the icon font asset, set as its LVGL fallback in the preview and the exports.
 
 #### `set_asset`
 
