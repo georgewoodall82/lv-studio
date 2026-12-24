@@ -1,3 +1,11 @@
+## LV Studio 0.8.2
+
+- New **Float** variable type with up to three decimal places, so a button can step a value by 0.5 or 0.2. It works in the preview, in every export and with Home Assistant, where it can also write to an `input_number` or a climate temperature. In your own C code, use `ui_subject_set_float()` and `ui_subject_get_float()`.
+- Components can be renamed now, with the pencil on their row or by right-clicking them. Hovering over a component shows what it looks like.
+- "Make transparent" is now a **Transparent** checkbox, so you can see whether a container is transparent and switch it back.
+- Fixed a label showing the wrong thing after its variable's type was changed.
+- Thanks to @ageurtse for the report!
+
 ## LV Studio 0.8.1
 
 - New shared layer for navigation and status bars: build the bar once and it shows on every screen. Screens can hide it, and a button can be highlighted on its own screen. It works in the preview and in every export. The layers button beside the screen tabs adds one, and the Forge X1 example now uses it for its navbar.
