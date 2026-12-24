@@ -126,11 +126,12 @@ Apply several edit operations atomically (all or nothing, one undo step). `opera
 
 #### `add_screen`
 
-Add a new screen.
+Add a new screen. With `shared_layer: true`, add the project's one shared layer instead: a screen drawn on top of every screen (navigation bar, status bar). Build it with add_widget like a screen; set `current_on` on its nav buttons to the screen on which each is `checked`, and `hide_shared_layer` on screens that should not show it.
 
 | argument | | description |
 |---|---|---|
 | `name` | string |  |
+| `shared_layer` | boolean | add the shared layer instead of a screen |
 
 #### `add_widget`
 
@@ -148,6 +149,8 @@ Add a widget (and optionally a whole subtree via `children`). Any patch field (x
 | `h` | integer/string | Height: pixels, "50%" or "content" |
 | `align` | string | e.g. top_left, center, bottom_mid, out_right_mid |
 | `name` | string | Unique C identifier (renames the widget) |
+| `current_on` | string | Widgets of the shared layer: the screen on which this one is checked (nav buttons); empty = none |
+| `hide_shared_layer` | boolean | Screens: do not show the shared layer on this one |
 | `props` | object | Widget specific properties, see get_catalog (e.g. {"text": "Hi"} for a label) |
 | `style` | object | Local styles: {"bg_color": "#fff"} (main part) or {"indicator:checked": {"bg_color": "#0f0"}}. null removes a property. |
 | `style_refs` | array |  |
@@ -172,6 +175,8 @@ Change a widget: position/size/alignment, props, local styles, flags, states, la
 | `h` | integer/string | Height: pixels, "50%" or "content" |
 | `align` | string | e.g. top_left, center, bottom_mid, out_right_mid |
 | `name` | string | Unique C identifier (renames the widget) |
+| `current_on` | string | Widgets of the shared layer: the screen on which this one is checked (nav buttons); empty = none |
+| `hide_shared_layer` | boolean | Screens: do not show the shared layer on this one |
 | `props` | object | Widget specific properties, see get_catalog (e.g. {"text": "Hi"} for a label) |
 | `style` | object | Local styles: {"bg_color": "#fff"} (main part) or {"indicator:checked": {"bg_color": "#0f0"}}. null removes a property. |
 | `style_refs` | array |  |
@@ -492,6 +497,8 @@ Place an instance of a component.
 | `h` | integer/string | Height: pixels, "50%" or "content" |
 | `align` | string | e.g. top_left, center, bottom_mid, out_right_mid |
 | `name` | string | Unique C identifier (renames the widget) |
+| `current_on` | string | Widgets of the shared layer: the screen on which this one is checked (nav buttons); empty = none |
+| `hide_shared_layer` | boolean | Screens: do not show the shared layer on this one |
 | `props` | object | Widget specific properties, see get_catalog (e.g. {"text": "Hi"} for a label) |
 | `style` | object | Local styles: {"bg_color": "#fff"} (main part) or {"indicator:checked": {"bg_color": "#0f0"}}. null removes a property. |
 | `style_refs` | array |  |

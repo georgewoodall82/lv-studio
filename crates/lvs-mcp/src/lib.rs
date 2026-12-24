@@ -234,7 +234,7 @@ impl McpServer {
             "get_project" => {
                 let s = self.lock();
                 let p = &s.project;
-                let screens: Vec<Value> = p.screens.iter().map(|sc| json!({"id": sc.id, "name": sc.name, "widgets": sc.count(), "current": Some(sc.id) == s.current_screen})).collect();
+                let screens: Vec<Value> = p.screens.iter().map(|sc| json!({"id": sc.id, "name": sc.name, "widgets": sc.count(), "current": Some(sc.id) == s.current_screen, "shared_layer": sc.shared_layer})).collect();
                 Ok(ToolOutput::json(&json!({
                     "name": p.name,
                     "file": s.path.as_ref().map(|p| p.to_string_lossy().to_string()),

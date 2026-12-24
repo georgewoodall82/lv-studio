@@ -1376,255 +1376,6 @@
               ]
             }
           ]
-        },
-        {
-          "id": 71,
-          "name": "home_nav",
-          "kind": "container",
-          "x": 0,
-          "y": 0,
-          "w": "100%",
-          "h": 64,
-          "align": "bottom_mid",
-          "styles": {
-            "main": {
-              "bg_color": "#11151B",
-              "bg_opa": 255,
-              "border_color": "#262C37",
-              "border_side": [
-                "top"
-              ],
-              "border_width": 1,
-              "outline_width": 0,
-              "pad_bottom": 0,
-              "pad_column": 0,
-              "pad_left": 0,
-              "pad_right": 0,
-              "pad_row": 0,
-              "pad_top": 0,
-              "radius": 0,
-              "shadow_width": 0
-            }
-          },
-          "flags": {
-            "scrollable": false
-          },
-          "layout": {
-            "kind": "flex",
-            "flow": "row",
-            "main": "space_evenly",
-            "cross": "center",
-            "track": "center",
-            "cols": [],
-            "rows": [],
-            "grid_col_align": "start",
-            "grid_row_align": "start"
-          },
-          "children": [
-            {
-              "id": 72,
-              "name": "home_nav_home",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_on",
-                  "selector": "main"
-                }
-              ],
-              "children": [
-                {
-                  "id": 73,
-                  "name": "home_nav_home_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Print"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 74,
-              "name": "home_nav_temps",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "temps",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 75,
-                  "name": "home_nav_temps_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Heat"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 76,
-              "name": "home_nav_move",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "move",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 77,
-                  "name": "home_nav_move_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Move"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 78,
-              "name": "home_nav_files",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "files",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 79,
-                  "name": "home_nav_files_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Files"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 80,
-              "name": "home_nav_settings",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "settings",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 81,
-                  "name": "home_nav_settings_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Setup"
-                  }
-                }
-              ]
-            }
-          ]
         }
       ]
     },
@@ -2984,255 +2735,6 @@
               }
             }
           ]
-        },
-        {
-          "id": 132,
-          "name": "temps_nav",
-          "kind": "container",
-          "x": 0,
-          "y": 0,
-          "w": "100%",
-          "h": 64,
-          "align": "bottom_mid",
-          "styles": {
-            "main": {
-              "bg_color": "#11151B",
-              "bg_opa": 255,
-              "border_color": "#262C37",
-              "border_side": [
-                "top"
-              ],
-              "border_width": 1,
-              "outline_width": 0,
-              "pad_bottom": 0,
-              "pad_column": 0,
-              "pad_left": 0,
-              "pad_right": 0,
-              "pad_row": 0,
-              "pad_top": 0,
-              "radius": 0,
-              "shadow_width": 0
-            }
-          },
-          "flags": {
-            "scrollable": false
-          },
-          "layout": {
-            "kind": "flex",
-            "flow": "row",
-            "main": "space_evenly",
-            "cross": "center",
-            "track": "center",
-            "cols": [],
-            "rows": [],
-            "grid_col_align": "start",
-            "grid_row_align": "start"
-          },
-          "children": [
-            {
-              "id": 133,
-              "name": "temps_nav_home",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "home",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 134,
-                  "name": "temps_nav_home_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Print"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 135,
-              "name": "temps_nav_temps",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_on",
-                  "selector": "main"
-                }
-              ],
-              "children": [
-                {
-                  "id": 136,
-                  "name": "temps_nav_temps_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Heat"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 137,
-              "name": "temps_nav_move",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "move",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 138,
-                  "name": "temps_nav_move_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Move"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 139,
-              "name": "temps_nav_files",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "files",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 140,
-                  "name": "temps_nav_files_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Files"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 141,
-              "name": "temps_nav_settings",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "settings",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 142,
-                  "name": "temps_nav_settings_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Setup"
-                  }
-                }
-              ]
-            }
-          ]
         }
       ]
     },
@@ -4128,255 +3630,6 @@
                   "variable": "feed_rate",
                   "format": "",
                   "value": 0
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": 184,
-          "name": "move_nav",
-          "kind": "container",
-          "x": 0,
-          "y": 0,
-          "w": "100%",
-          "h": 64,
-          "align": "bottom_mid",
-          "styles": {
-            "main": {
-              "bg_color": "#11151B",
-              "bg_opa": 255,
-              "border_color": "#262C37",
-              "border_side": [
-                "top"
-              ],
-              "border_width": 1,
-              "outline_width": 0,
-              "pad_bottom": 0,
-              "pad_column": 0,
-              "pad_left": 0,
-              "pad_right": 0,
-              "pad_row": 0,
-              "pad_top": 0,
-              "radius": 0,
-              "shadow_width": 0
-            }
-          },
-          "flags": {
-            "scrollable": false
-          },
-          "layout": {
-            "kind": "flex",
-            "flow": "row",
-            "main": "space_evenly",
-            "cross": "center",
-            "track": "center",
-            "cols": [],
-            "rows": [],
-            "grid_col_align": "start",
-            "grid_row_align": "start"
-          },
-          "children": [
-            {
-              "id": 185,
-              "name": "move_nav_home",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "home",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 186,
-                  "name": "move_nav_home_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Print"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 187,
-              "name": "move_nav_temps",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "temps",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 188,
-                  "name": "move_nav_temps_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Heat"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 189,
-              "name": "move_nav_move",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_on",
-                  "selector": "main"
-                }
-              ],
-              "children": [
-                {
-                  "id": 190,
-                  "name": "move_nav_move_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Move"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 191,
-              "name": "move_nav_files",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "files",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 192,
-                  "name": "move_nav_files_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Files"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 193,
-              "name": "move_nav_settings",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "settings",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 194,
-                  "name": "move_nav_settings_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Setup"
-                  }
                 }
               ]
             }
@@ -6225,255 +5478,6 @@
                       }
                     }
                   ]
-                }
-              ]
-            }
-          ]
-        },
-        {
-          "id": 257,
-          "name": "files_nav",
-          "kind": "container",
-          "x": 0,
-          "y": 0,
-          "w": "100%",
-          "h": 64,
-          "align": "bottom_mid",
-          "styles": {
-            "main": {
-              "bg_color": "#11151B",
-              "bg_opa": 255,
-              "border_color": "#262C37",
-              "border_side": [
-                "top"
-              ],
-              "border_width": 1,
-              "outline_width": 0,
-              "pad_bottom": 0,
-              "pad_column": 0,
-              "pad_left": 0,
-              "pad_right": 0,
-              "pad_row": 0,
-              "pad_top": 0,
-              "radius": 0,
-              "shadow_width": 0
-            }
-          },
-          "flags": {
-            "scrollable": false
-          },
-          "layout": {
-            "kind": "flex",
-            "flow": "row",
-            "main": "space_evenly",
-            "cross": "center",
-            "track": "center",
-            "cols": [],
-            "rows": [],
-            "grid_col_align": "start",
-            "grid_row_align": "start"
-          },
-          "children": [
-            {
-              "id": 258,
-              "name": "files_nav_home",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "home",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 259,
-                  "name": "files_nav_home_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Print"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 260,
-              "name": "files_nav_temps",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "temps",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 261,
-                  "name": "files_nav_temps_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Heat"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 262,
-              "name": "files_nav_move",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "move",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 263,
-                  "name": "files_nav_move_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Move"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 264,
-              "name": "files_nav_files",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_on",
-                  "selector": "main"
-                }
-              ],
-              "children": [
-                {
-                  "id": 265,
-                  "name": "files_nav_files_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Files"
-                  }
-                }
-              ]
-            },
-            {
-              "id": 266,
-              "name": "files_nav_settings",
-              "kind": "button",
-              "x": 0,
-              "y": 0,
-              "w": 136,
-              "h": 44,
-              "style_refs": [
-                {
-                  "style": "nav_off",
-                  "selector": "main"
-                }
-              ],
-              "events": [
-                {
-                  "trigger": "clicked",
-                  "action": "change_screen",
-                  "args": {
-                    "anim": "fade_in",
-                    "delay": 0,
-                    "screen": "settings",
-                    "time": 200
-                  }
-                }
-              ],
-              "children": [
-                {
-                  "id": 267,
-                  "name": "files_nav_settings_label",
-                  "kind": "label",
-                  "x": 0,
-                  "y": 0,
-                  "w": "content",
-                  "h": "content",
-                  "align": "center",
-                  "props": {
-                    "long_mode": "wrap",
-                    "text": "  Setup"
-                  }
                 }
               ]
             }
@@ -8406,10 +7410,21 @@
               ]
             }
           ]
-        },
+        }
+      ]
+    },
+    {
+      "id": 352,
+      "name": "shared_layer",
+      "kind": "screen",
+      "x": 0,
+      "y": 0,
+      "w": 800,
+      "h": 480,
+      "children": [
         {
-          "id": 340,
-          "name": "settings_nav",
+          "id": 71,
+          "name": "nav",
           "kind": "container",
           "x": 0,
           "y": 0,
@@ -8452,8 +7467,8 @@
           },
           "children": [
             {
-              "id": 341,
-              "name": "settings_nav_home",
+              "id": 72,
+              "name": "nav_home",
               "kind": "button",
               "x": 0,
               "y": 0,
@@ -8463,6 +7478,10 @@
                 {
                   "style": "nav_off",
                   "selector": "main"
+                },
+                {
+                  "style": "nav_on",
+                  "selector": "main:checked"
                 }
               ],
               "events": [
@@ -8479,8 +7498,8 @@
               ],
               "children": [
                 {
-                  "id": 342,
-                  "name": "settings_nav_home_label",
+                  "id": 73,
+                  "name": "nav_home_label",
                   "kind": "label",
                   "x": 0,
                   "y": 0,
@@ -8492,11 +7511,12 @@
                     "text": "  Print"
                   }
                 }
-              ]
+              ],
+              "current_on": "home"
             },
             {
-              "id": 343,
-              "name": "settings_nav_temps",
+              "id": 74,
+              "name": "nav_temps",
               "kind": "button",
               "x": 0,
               "y": 0,
@@ -8506,6 +7526,10 @@
                 {
                   "style": "nav_off",
                   "selector": "main"
+                },
+                {
+                  "style": "nav_on",
+                  "selector": "main:checked"
                 }
               ],
               "events": [
@@ -8522,8 +7546,8 @@
               ],
               "children": [
                 {
-                  "id": 344,
-                  "name": "settings_nav_temps_label",
+                  "id": 75,
+                  "name": "nav_temps_label",
                   "kind": "label",
                   "x": 0,
                   "y": 0,
@@ -8535,11 +7559,12 @@
                     "text": "  Heat"
                   }
                 }
-              ]
+              ],
+              "current_on": "temps"
             },
             {
-              "id": 345,
-              "name": "settings_nav_move",
+              "id": 76,
+              "name": "nav_move",
               "kind": "button",
               "x": 0,
               "y": 0,
@@ -8549,6 +7574,10 @@
                 {
                   "style": "nav_off",
                   "selector": "main"
+                },
+                {
+                  "style": "nav_on",
+                  "selector": "main:checked"
                 }
               ],
               "events": [
@@ -8565,8 +7594,8 @@
               ],
               "children": [
                 {
-                  "id": 346,
-                  "name": "settings_nav_move_label",
+                  "id": 77,
+                  "name": "nav_move_label",
                   "kind": "label",
                   "x": 0,
                   "y": 0,
@@ -8578,11 +7607,12 @@
                     "text": "  Move"
                   }
                 }
-              ]
+              ],
+              "current_on": "move"
             },
             {
-              "id": 347,
-              "name": "settings_nav_files",
+              "id": 78,
+              "name": "nav_files",
               "kind": "button",
               "x": 0,
               "y": 0,
@@ -8592,6 +7622,10 @@
                 {
                   "style": "nav_off",
                   "selector": "main"
+                },
+                {
+                  "style": "nav_on",
+                  "selector": "main:checked"
                 }
               ],
               "events": [
@@ -8608,8 +7642,8 @@
               ],
               "children": [
                 {
-                  "id": 348,
-                  "name": "settings_nav_files_label",
+                  "id": 79,
+                  "name": "nav_files_label",
                   "kind": "label",
                   "x": 0,
                   "y": 0,
@@ -8621,11 +7655,12 @@
                     "text": "  Files"
                   }
                 }
-              ]
+              ],
+              "current_on": "files"
             },
             {
-              "id": 349,
-              "name": "settings_nav_settings",
+              "id": 80,
+              "name": "nav_settings",
               "kind": "button",
               "x": 0,
               "y": 0,
@@ -8633,14 +7668,30 @@
               "h": 44,
               "style_refs": [
                 {
-                  "style": "nav_on",
+                  "style": "nav_off",
                   "selector": "main"
+                },
+                {
+                  "style": "nav_on",
+                  "selector": "main:checked"
+                }
+              ],
+              "events": [
+                {
+                  "trigger": "clicked",
+                  "action": "change_screen",
+                  "args": {
+                    "anim": "fade_in",
+                    "delay": 0,
+                    "screen": "settings",
+                    "time": 200
+                  }
                 }
               ],
               "children": [
                 {
-                  "id": 350,
-                  "name": "settings_nav_settings_label",
+                  "id": 81,
+                  "name": "nav_settings_label",
                   "kind": "label",
                   "x": 0,
                   "y": 0,
@@ -8652,11 +7703,13 @@
                     "text": "  Setup"
                   }
                 }
-              ]
+              ],
+              "current_on": "settings"
             }
           ]
         }
-      ]
+      ],
+      "shared_layer": true
     }
   ],
   "components": [],
@@ -8765,6 +7818,7 @@
       "id": 18,
       "name": "nav_off",
       "props": {
+        "bg_color": "#1F242D",
         "bg_opa": 0,
         "border_width": 0,
         "radius": 12,
@@ -8861,5 +7915,5 @@
       "on_screen_load": "home"
     }
   ],
-  "next_id": 352
+  "next_id": 353
 }

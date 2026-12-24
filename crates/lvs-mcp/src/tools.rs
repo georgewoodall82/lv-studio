@@ -31,6 +31,8 @@ fn patch_props() -> Value {
         "h": {"description": "Height: pixels, \"50%\" or \"content\"", "oneOf": [{"type": "integer"}, {"type": "string"}]},
         "align": {"type": "string", "description": "e.g. top_left, center, bottom_mid, out_right_mid"},
         "name": {"type": "string", "description": "Unique C identifier (renames the widget)"},
+        "current_on": {"type": "string", "description": "Widgets of the shared layer: the screen on which this one is checked (nav buttons); empty = none"},
+        "hide_shared_layer": {"type": "boolean", "description": "Screens: do not show the shared layer on this one"},
         "props": {"type": "object", "description": "Widget specific properties, see get_catalog (e.g. {\"text\": \"Hi\"} for a label)"},
         "style": {"type": "object", "description": "Local styles: {\"bg_color\": \"#fff\"} (main part) or {\"indicator:checked\": {\"bg_color\": \"#0f0\"}}. null removes a property."},
         "style_refs": {"type": "array", "items": {"type": "object", "properties": {"style": {"type": "string"}, "selector": {"type": "string"}}}},
@@ -85,7 +87,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("redo", "Redo the last undone change.", schema(json!({}), &[]), false, false),
         t("batch", "Apply several edit operations atomically (all or nothing, one undo step). `operations` is a list of {tool, arguments} using any editing tool (add_widget, update_widget, set_style, create_style, ...).", schema(json!({"operations": {"type": "array", "items": {"type": "object", "properties": {"tool": {"type": "string"}, "arguments": {"type": "object"}}, "required": ["tool"]}}}), &["operations"]), true, false),
         // ---- editing ----
-        t("add_screen", "Add a new screen.", schema(json!({"name": {"type": "string"}}), &[]), true, false),
+        t("add_screen", "Add a new screen. With `shared_layer: true`, add the project's one shared layer instead: a screen drawn on top of every screen (navigation bar, status bar). Build it with add_widget like a screen; set `current_on` on its nav buttons to the screen on which each is `checked`, and `hide_shared_layer` on screens that should not show it.", schema(json!({"name": {"type": "string"}, "shared_layer": {"type": "boolean"}}), &[]), true, false),
         t("add_widget", "Add a widget (and optionally a whole subtree via `children`). Any patch field (x, y, w, h, align, props, style, layout, ...) can be given at the same time. `kind` may also be the name of a component, or the preset `layout_box` (an invisible flex row container with no background, border or padding).", with_patch(json!({"parent": widget_ref(), "kind": {"type": "string"}, "index": {"type": "integer", "description": "Position among siblings (default: last)"}, "children": {"type": "array", "description": "Nested widget specs, same fields as add_widget", "items": {"type": "object"}}}), &["kind"]), true, false),
         t("update_widget", "Change a widget: position/size/alignment, props, local styles, flags, states, layout, rename, Home Assistant action.", with_patch(json!({"widget": widget_ref()}), &["widget"]), true, false),
         t("set_style", "Set (or with null remove) local style properties on a widget part/state.", schema(json!({"widget": widget_ref(), "selector": {"type": "string", "description": "part[:state], default \"main\""}, "properties": {"type": "object", "description": "e.g. {\"bg_color\": \"#202830\", \"radius\": 12}"}}), &["widget", "properties"]), true, false),
@@ -237,7 +239,15 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
     let p = &mut *cx.p;
     match tool {
         "add_screen" => {
-            let id = ops::add_screen(p, opt_str(args, "name"))?;
+            let id = if opt_bool(args, "shared_layer") == Some(true) {
+                let id = ops::add_shared_layer(p)?;
+                if let Some(name) = opt_str(args, "name") {
+                    ops::rename_widget(p, id, name)?;
+                }
+                id
+            } else {
+                ops::add_screen(p, opt_str(args, "name"))?
+            };
             Ok(json!({"id": id, "name": p.find(id).unwrap().name}))
         }
         "add_widget" => {

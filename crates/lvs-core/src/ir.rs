@@ -115,6 +115,13 @@ pub struct ScreenProg {
     /// Globals declared by this screen: (name, C type).
     #[serde(skip)]
     pub globals: Vec<(String, &'static str)>,
+    /// This is the shared layer: `var` is a container on the display's top layer, not a screen that can be loaded.
+    #[serde(default)]
+    pub shared: bool,
+    /// What showing this screen does to the shared layer. The same calls run in a `screen load start` handler; the
+    /// preview runs them when it shows a screen without events.
+    #[serde(default)]
+    pub layer_state: Vec<Stmt>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

@@ -41,7 +41,7 @@ impl Refs {
             s.walk(&mut |w, _| widgets.push(w.name.clone()));
         }
         Refs {
-            screens: p.screens.iter().map(|s| s.name.clone()).collect(),
+            screens: p.pages().map(|s| s.name.clone()).collect(),
             widgets,
             variables: p.variables.iter().map(|v| (v.name.clone(), v.kind.clone())).collect(),
             images: p.assets.iter().filter(|a| a.kind == "image").map(|a| a.name.clone()).collect(),

@@ -21,6 +21,10 @@ widget, a property or an action means the same thing everywhere. What differs is
 Every export collects **warnings** for anything that did not carry over (the code viewer, `lv-studio export` and the
 MCP `generate_code` / `export_code` tools all show them). Nothing is dropped silently.
 
+## The shared layer
+
+A project's [shared layer](PROJECT_FORMAT.md#the-shared-layer) is exported to LVGL's top layer, so it is built once and stays while screens change. In C, MicroPython and CircuitPython it is a see-through container on `lv_display_get_layer_top()`, and each screen gets a `SCREEN_LOAD_START` handler that shows or hides it and checks the highlighted widgets; that also covers screens your own code loads. In ESPHome it is the `top_layer:` of the `lvgl:` component, with the same work in each page's `on_load`.
+
 ## MicroPython
 
 ```bash

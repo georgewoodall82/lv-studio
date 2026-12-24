@@ -27,7 +27,7 @@ Three example projects ship with LV Studio. Open them from **File ▸ Open examp
 
 | Example | What is in it |
 |---|---|
-| [`printer.lvstudio`](../examples/printer.lvstudio) | The Forge X1 3D printer UI: five 800 × 480 screens, variables, bindings, animations and shared styles |
+| [`printer.lvstudio`](../examples/printer.lvstudio) | The Forge X1 3D printer UI: five 800 × 480 screens with one navigation bar on the shared layer, variables, bindings, animations and shared styles |
 | [`thermostat.lvstudio`](../examples/thermostat.lvstudio) | A dark, multi-screen thermostat with an arc dial, setpoint buttons, bindings and animations. It is the starting point for the [Home Assistant thermostat recipe](HOME_ASSISTANT.md#try-the-thermostat-climate) |
 | [`widget-gallery.lvstudio`](../examples/widget-gallery.lvstudio) | One of every widget across four screens, handy for copying a starting point |
 

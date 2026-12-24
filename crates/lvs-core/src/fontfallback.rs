@@ -46,7 +46,7 @@ fn set_screen_fonts(p: &Project, prog: &mut Program) {
     if !matches!(p.theme.kind.as_str(), "none" | "simple") {
         return;
     }
-    for (screen, sp) in p.screens.iter().zip(prog.screens.iter_mut()) {
+    for (screen, sp) in p.screens_pages_first().zip(prog.screens.iter_mut()) {
         let styled = screen.styles.get("main").is_some_and(|m| m.contains_key("text_font"))
             || screen.style_refs.iter().any(|r| p.style(&r.style).is_some_and(|s| s.props.contains_key("text_font") || s.blocks.values().any(|b| b.contains_key("text_font"))));
         if styled {

@@ -879,6 +879,7 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
             }
         }
         Action::NewScreen => edit::add_screen(cx),
+        Action::SharedLayer => edit::shared_layer(cx),
         Action::CommandPalette => {
             if matches!(cx.ui.dialog, Some(Dialog::Welcome)) {
                 cx.ui.dialog = None;
@@ -1707,6 +1708,11 @@ fn menu_bar(ui: &mut Ui, cx: &mut Cx) {
                 ui.close();
             }
             ui.separator();
+            let layer_label = if cx.s.project.shared_layer().is_some() { "Edit shared layer" } else { "Add shared layer" };
+            if theme::menu_item(ui, Some(icons::LAYERS), layer_label, None, true).clicked() {
+                cx.acts.push(Action::SharedLayer);
+                ui.close();
+            }
             if theme::menu_item(ui, Some(icons::PLUS), "New screen", None, true).clicked() {
                 cx.acts.push(Action::NewScreen);
                 ui.close();
@@ -1845,11 +1851,15 @@ fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
     if cx.ui.center_tab == CenterTab::Design {
         theme::separator_v(&mut child);
         // screen tabs
-        let screens: Vec<(u32, String)> = cx.s.project.screens.iter().map(|s| (s.id, s.name.clone())).collect();
-        for (id, name) in screens {
+        let screens: Vec<(u32, String, bool)> = cx.s.project.screens_pages_first().map(|s| (s.id, s.name.clone(), s.shared_layer)).collect();
+        for (id, name, layer) in screens {
             let on = cx.s.current_screen == Some(id);
+            let label = if layer { format!("{}  {name}", icons::LAYERS) } else { name.clone() };
+            if layer {
+                theme::separator_v(&mut child);
+            }
             let (r, resp) = child.allocate_exact_size(
-                Vec2::new(child.painter().layout_no_wrap(name.clone(), FontId::proportional(theme::FS_BODY_SMALL), p.text).size().x + 22.0, theme::H_SM + 2.0),
+                Vec2::new(child.painter().layout_no_wrap(label.clone(), FontId::proportional(theme::FS_BODY_SMALL), p.text).size().x + 22.0, theme::H_SM + 2.0),
                 Sense::click(),
             );
             if on {
@@ -1863,7 +1873,7 @@ fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
             child.painter().text(
                 r.center(),
                 Align2::CENTER_CENTER,
-                &name,
+                &label,
                 if on { FontId::new(theme::FS_BODY_SMALL, FontFamily::Name(theme::SEMIBOLD.into())) } else { FontId::proportional(theme::FS_BODY_SMALL) },
                 if on { p.text } else { p.text_dim },
             );
@@ -1879,11 +1889,11 @@ fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
                     cx.ui.rename = Some((id, name.clone()));
                     ui.close();
                 }
-                if ui.button("Duplicate").clicked() {
+                if !layer && ui.button("Duplicate").clicked() {
                     let _ = ops::duplicate_widget(&mut cx.s.project, id);
                     ui.close();
                 }
-                if cx.s.project.screens.len() > 1 && ui.button("Delete").clicked() {
+                if edit::can_delete_screen(&cx.s.project, id) && ui.button("Delete").clicked() {
                     cx.s.selection = vec![id];
                     cx.acts.push(Action::Delete);
                     ui.close();
@@ -1892,6 +1902,9 @@ fn center_tabs(ui: &mut Ui, cx: &mut Cx) {
         }
         if theme::icon_button(&mut child, icons::PLUS, "New screen", false).clicked() {
             cx.acts.push(Action::NewScreen);
+        }
+        if cx.s.project.shared_layer().is_none() && theme::icon_button(&mut child, icons::LAYERS, "Add shared layer (navigation or status bar on every screen)", false).clicked() {
+            cx.acts.push(Action::SharedLayer);
         }
     }
 }
@@ -1913,7 +1926,7 @@ fn status_bar(ui: &mut Ui, cx: &mut Cx, mcp: &(Option<u16>, Option<String>)) {
         let d = &cx.s.project.display;
         ui.label(theme::caption(ui, format!("{} × {}{}", d.width, d.height, if d.round { " round" } else { "" })));
         let n = cx.s.project.total_widgets();
-        ui.label(theme::caption(ui, format!("{} widget{} · {} screen{}", n, if n == 1 { "" } else { "s" }, cx.s.project.screens.len(), if cx.s.project.screens.len() == 1 { "" } else { "s" })));
+        ui.label(theme::caption(ui, format!("{} widget{} · {} screen{}", n, if n == 1 { "" } else { "s" }, cx.s.project.pages().count(), if cx.s.project.pages().count() == 1 { "" } else { "s" })));
         if let Some(id) = cx.s.selection.first().copied() {
             if let Some(w) = cx.s.project.find(id) {
                 let extra = if cx.s.selection.len() > 1 { format!(" +{}", cx.s.selection.len() - 1) } else { String::new() };
@@ -2052,6 +2065,7 @@ fn command_palette(ctx: &egui::Context, cx: &mut Cx) {
         a("Zoom to fit", &sc(cmd, "0"), Action::ZoomFit),
         a("Actual size", &sc(cmd, "1"), Action::Zoom100),
         a("New screen", "", Action::NewScreen),
+        a("Shared layer (navigation / status bar)", "", Action::SharedLayer),
         a("Project display settings", "", Action::ShowSettings(SettingsTab::Display)),
         a("Project hardware settings", "", Action::ShowSettings(SettingsTab::Hardware)),
         a("App theme (LVGL) settings", "", Action::ShowSettings(SettingsTab::Theme)),

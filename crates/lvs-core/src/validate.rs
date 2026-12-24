@@ -25,7 +25,7 @@ pub fn validate(p: &Project) -> Vec<Issue> {
     let mut out = vec![];
     let mut push = |level, message: String, widget: Option<Id>| out.push(Issue { level, message, widget });
     let glyph_map = p.glyph_map();
-    if p.screens.is_empty() {
+    if p.pages().next().is_none() {
         push(Level::Error, "The project has no screens".into(), None);
     }
     if p.export.language == "esphome" {

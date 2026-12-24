@@ -67,6 +67,14 @@ fn check_version(version: &str) {
     let cid = ops::make_component(&mut p, fo, "footer_bar").unwrap();
     let _ = cid;
     ops::instantiate_component(&mut p, home, "footer_bar", None).unwrap();
+    // a shared layer, highlighted and hidden per screen
+    let layer = ops::add_shared_layer(&mut p).unwrap();
+    let second = ops::add_screen(&mut p, Some("second")).unwrap();
+    ops::patch_widget(&mut p, second, &json!({"hide_shared_layer": true})).unwrap();
+    let first = p.screens[0].name.clone();
+    let nav = ops::add_widget(&mut p, layer, "button", None).unwrap();
+    ops::patch_widget(&mut p, nav, &json!({"current_on": first})).unwrap();
+    ops::add_event(&mut p, nav, "clicked", "change_screen", json!({"screen": "second"})).unwrap();
 
     p.export.lvgl_version = version.into();
     let issues = validate::validate(&p);

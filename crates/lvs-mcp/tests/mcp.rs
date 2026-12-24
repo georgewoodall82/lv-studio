@@ -833,3 +833,23 @@ fn asset_glyphs_via_mcp() {
     assert!(!err, "{text}");
     assert!(s.session.lock().unwrap().project.asset("inter").unwrap().glyphs.is_empty());
 }
+
+#[test]
+fn the_shared_layer_can_be_built() {
+    let s = server();
+    let (err, text) = call(&s, "batch", json!({"operations": [
+        {"tool": "add_screen", "arguments": {"name": "settings"}},
+        {"tool": "add_screen", "arguments": {"name": "bar", "shared_layer": true}},
+        {"tool": "add_widget", "arguments": {"parent": "bar", "kind": "button", "name": "nav", "current_on": "settings"}},
+        {"tool": "update_widget", "arguments": {"widget": "settings", "hide_shared_layer": true}},
+    ]}));
+    assert!(!err, "{text}");
+    let (err, text) = call(&s, "add_screen", json!({"shared_layer": true}));
+    assert!(err, "a second layer: {text}");
+    let (err, text) = call(&s, "get_project", json!({}));
+    assert!(!err && text.contains("\"shared_layer\""), "{text}");
+    let sess = s.session.lock().unwrap();
+    assert_eq!(sess.project.shared_layer().unwrap().name, "bar");
+    assert_eq!(sess.project.find_by_name("nav").unwrap().current_on, "settings");
+    assert!(sess.project.screen_by_name("settings").unwrap().hide_shared_layer);
+}

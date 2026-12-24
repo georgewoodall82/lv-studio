@@ -28,7 +28,7 @@ pub fn delete_selection(cx: &mut Cx) {
     cx.s.label_next_edit("Delete");
     let mut next_sel = None;
     for id in &ids {
-        if cx.s.project.screens.len() <= 1 && cx.s.project.screens.iter().any(|s| s.id == *id) {
+        if cx.s.project.screen(*id).is_some() && !can_delete_screen(&cx.s.project, *id) {
             cx.toast_err("A project needs at least one screen");
             continue;
         }
@@ -283,6 +283,30 @@ pub fn add_screen(cx: &mut Cx) {
         }
         Err(e) => cx.toast_err(e),
     }
+}
+
+/// Show the shared layer (navigation and status bars drawn on every screen), adding it first when there is none.
+pub fn shared_layer(cx: &mut Cx) {
+    let id = match cx.s.project.shared_layer() {
+        Some(s) => s.id,
+        None => {
+            cx.s.label_next_edit("Add shared layer");
+            match ops::add_shared_layer(&mut cx.s.project) {
+                Ok(id) => {
+                    cx.toast("Added the shared layer: what you put here shows on every screen");
+                    id
+                }
+                Err(e) => return cx.toast_err(e),
+            }
+        }
+    };
+    cx.s.selection = vec![id];
+    cx.s.current_screen = Some(id);
+}
+
+/// A project keeps at least one screen that can be loaded; the shared layer can always go.
+pub fn can_delete_screen(p: &lvs_core::Project, id: lvs_core::Id) -> bool {
+    p.shared_layer().is_some_and(|s| s.id == id) || p.pages().count() > 1
 }
 
 pub fn nudge(cx: &mut Cx, dx: i32, dy: i32) {

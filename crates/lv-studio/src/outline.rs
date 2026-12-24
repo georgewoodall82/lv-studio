@@ -131,7 +131,7 @@ fn tree_row(ui: &mut Ui, cx: &mut Cx, w: &Widget, depth: usize, filter: &str, ro
         ui.painter().text(arrow_rect.center(), Align2::CENTER_CENTER, if collapsed { icons::CHEVRON_RIGHT } else { icons::CHEVRON_DOWN }, FontId::new(11.0, FontFamily::Name(theme::ICON_FAMILY.into())), p.text_faint);
     }
     let icon_x = rect.left() + indent + 16.0;
-    let glyph = if w.component.is_some() { icons::COMPONENT } else { kind_icon(&w.kind) };
+    let glyph = if w.component.is_some() { icons::COMPONENT } else if w.shared_layer { icons::LAYERS } else { kind_icon(&w.kind) };
     let icon_color = if w.component.is_some() { p.guide } else if selected { p.accent } else if is_screen { p.text } else { p.text_dim };
     ui.painter().text(egui::pos2(icon_x, rect.center().y), Align2::LEFT_CENTER, glyph, FontId::new(13.0, FontFamily::Name(theme::ICON_FAMILY.into())), icon_color);
     // name (or rename editor)
@@ -411,7 +411,7 @@ pub fn context_menu(ui: &mut Ui, cx: &mut Cx, id: Id) {
             edit::delete_selection(cx);
             ui.close();
         }
-    } else if cx.s.project.screens.len() > 1
+    } else if edit::can_delete_screen(&cx.s.project, id)
         && theme::menu_item(ui, Some(icons::TRASH_2), "Delete screen", None, true).clicked()
     {
         edit::delete_selection(cx);

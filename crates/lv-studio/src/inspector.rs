@@ -67,7 +67,7 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
         });
         ui.horizontal_wrapped(|ui| {
             let def = registry::widget_def(&w.kind);
-            let kind_label = def.map(|d| d.label).unwrap_or("?");
+            let kind_label = if w.shared_layer { "Shared layer" } else { def.map(|d| d.label).unwrap_or("?") };
             if multi {
                 ui.label(theme::caption(ui, format!("Properties below edit {}", w.name)));
             } else {
@@ -368,6 +368,53 @@ fn quick_style(ui: &mut Ui, id: Id, w: &mut Widget, inherited: &[(String, Props)
     }
 }
 
+/// What the shared layer means for the selected widget: whether a screen shows it, and, for the layer's own widgets,
+/// the screen on which they are highlighted.
+fn shared_layer_section(ui: &mut Ui, cx: &mut Cx, w: &mut Widget, refs: &Refs) {
+    let Some(layer) = cx.s.project.shared_layer() else { return };
+    let (is_layer, on_layer) = (layer.id == w.id, layer.find(w.id).is_some());
+    let page = w.kind == "screen" && !is_layer;
+    if !page && !on_layer {
+        return;
+    }
+    if !theme::section_header(ui, "sec-shared-layer", "Shared layer", true, |_| {}) {
+        return;
+    }
+    ui.add_space(2.0);
+    if page {
+        ui.horizontal(|ui| {
+            ui.add_space(theme::S4);
+            let mut shown = !w.hide_shared_layer;
+            if theme::toggle(ui, &mut shown).changed() {
+                w.hide_shared_layer = !shown;
+            }
+            ui.label(theme::body("Show on this screen"));
+        });
+        ui.horizontal(|ui| {
+            ui.add_space(theme::S4);
+            if theme::button(ui, "Edit shared layer", Some(icons::LAYERS), theme::Kind::Secondary).clicked() {
+                cx.acts.push(Action::SharedLayer);
+            }
+        });
+    } else if is_layer {
+        fields::hint_text(ui, "What you put here is drawn on top of every screen. Screens do not shrink to make room, so leave space for it on each of them.");
+    } else {
+        ui.horizontal(|ui| {
+            ui.add_space(theme::S4);
+            ui.vertical(|ui| {
+                ui.set_max_width(ui.available_width() - theme::S4);
+                fields::row_hint(
+                    ui,
+                    "Highlight on",
+                    |ui| fields::name_combo(ui, ("current-on", w.id), &refs.screens, &mut w.current_on, true),
+                    "The screen on which this widget is in the checked state, for navigation buttons. Style the checked state to change how it looks.",
+                );
+            });
+        });
+    }
+    ui.add_space(4.0);
+}
+
 fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     let Some(mut w) = cx.s.project.find(id).cloned() else { return };
     let orig = w.clone();
@@ -439,6 +486,8 @@ fn design_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
     } else {
         // screens only offer layout + their own properties
     }
+
+    shared_layer_section(ui, cx, &mut w, refs);
 
     // ---- widget properties -------------------------------------------------------------------
     if let (Some(def), true) = (def, w.component.is_none()) {

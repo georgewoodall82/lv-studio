@@ -23,8 +23,24 @@ fn with_language(mut p: Project, lang: &str, version: &str) -> Project {
     p
 }
 
+/// The bundled examples, and a project with a shared layer (no example has one).
 fn examples() -> Vec<(String, Project)> {
-    (0..templates::EXAMPLES.len()).map(|i| (templates::EXAMPLES[i].0.to_string(), templates::example(i).unwrap())).collect()
+    let mut all: Vec<(String, Project)> = (0..templates::EXAMPLES.len()).map(|i| (templates::EXAMPLES[i].0.to_string(), templates::example(i).unwrap())).collect();
+    all.push(("Shared layer".into(), shared_layer_project()));
+    all
+}
+
+fn shared_layer_project() -> Project {
+    let mut p = templates::blank("Bar", 320, 240);
+    let home = p.screens[0].id;
+    ops::rename_widget(&mut p, home, "home").unwrap();
+    let layer = ops::add_shared_layer(&mut p).unwrap();
+    let other = ops::add_screen(&mut p, Some("other")).unwrap();
+    ops::patch_widget(&mut p, other, &serde_json::json!({"hide_shared_layer": true})).unwrap();
+    let b = ops::add_widget(&mut p, layer, "button", None).unwrap();
+    ops::patch_widget(&mut p, b, &serde_json::json!({"y": 190, "current_on": "home"})).unwrap();
+    ops::add_event(&mut p, b, "clicked", "change_screen", serde_json::json!({"screen": "other"})).unwrap();
+    p
 }
 
 fn text(files: &[codegen::GeneratedFile], path: &str) -> String {
@@ -786,6 +802,8 @@ for name in [n for n in dir(ui) if n.startswith(ui.__dict__.get('PREFIX', 'ui') 
 screens = [getattr(ui, n) for n in dir(ui) if n.endswith('_screen_init')]
 for fn in [n for n in dir(ui) if n.endswith('_screen_init')]:
     scr = getattr(ui, fn[:-len('_screen_init')])
+    if scr.get_parent() is not None:  # the shared layer
+        continue
     lv.screen_load(scr)
     tick()
     objs = []
@@ -852,6 +870,8 @@ def walk(o, out):
         walk(o.get_child(i), out)
 for fn in [n for n in dir(ui) if n.endswith('_screen_init')]:
     scr = getattr(ui, fn[:-len('_screen_init')])
+    if scr.get_parent() is not None:  # the shared layer
+        continue
     lv.screen_load(scr)
     tick()
     objs = []
@@ -920,6 +940,8 @@ def walk(o, out):
         walk(o.get_child(i), out)
 for fn in [n for n in dir(ui) if n.endswith('_screen_init')]:
     scr = getattr(ui, fn[:-len('_screen_init')])
+    if scr.get_parent() is not None:  # the shared layer
+        continue
     lv.screen_load(scr)
     tick()
     objs = []

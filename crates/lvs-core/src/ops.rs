@@ -146,6 +146,21 @@ pub fn add_screen(p: &mut Project, name: Option<&str>) -> Res<Id> {
     let base = name.unwrap_or("screen");
     w.name = unique_name(p, base);
     let id = w.id;
+    // the shared layer stays last, so the first screen is always one that can be loaded
+    let at = p.screens.iter().position(|s| s.shared_layer).unwrap_or(p.screens.len());
+    p.screens.insert(at, w);
+    Ok(id)
+}
+
+/// Add the shared layer: a screen-like root drawn on top of every screen. A project has at most one.
+pub fn add_shared_layer(p: &mut Project) -> Res<Id> {
+    if let Some(s) = p.shared_layer() {
+        return Err(format!("the project already has a shared layer, `{}`", s.name));
+    }
+    let mut w = make_widget(p, "screen")?;
+    w.name = unique_name(p, "shared_layer");
+    w.shared_layer = true;
+    let id = w.id;
     p.screens.push(w);
     Ok(id)
 }
@@ -263,6 +278,9 @@ pub fn fresh_copy(p: &mut Project, w: &Widget) -> Widget {
 }
 
 pub fn duplicate_widget(p: &mut Project, id: Id) -> Res<Id> {
+    if p.shared_layer().is_some_and(|s| s.id == id) {
+        return Err("a project has only one shared layer".into());
+    }
     let src = p.find(id).ok_or_else(|| format!("no widget with id {id}"))?.clone();
     let mut copy = src;
     let mut taken = HashSet::new();
@@ -325,6 +343,9 @@ pub fn rename_refs(p: &mut Project, old: &str, new: &str) {
             if s == old {
                 *s = new.to_string();
             }
+        }
+        if w.current_on == old {
+            w.current_on = new.to_string();
         }
         for c in w.children.iter_mut() {
             fix(c, old, new);
@@ -578,6 +599,7 @@ pub fn patch_widget(p: &mut Project, id: Id, patch: &Value) -> Res<Vec<String>> 
     let def = widget_def(&kind);
     let known_style: Vec<&str> = registry::style_props().iter().map(|s| s.key).collect();
     let component_names: Vec<String> = p.components.iter().map(|c| c.name.clone()).collect();
+    let page_names: Vec<String> = p.pages().map(|s| s.name.clone()).collect();
     let w = p.find_mut(id).unwrap();
 
     for (k, v) in obj {
@@ -699,6 +721,19 @@ pub fn patch_widget(p: &mut Project, id: Id, patch: &Value) -> Res<Vec<String>> 
                     }
                 }
                 w.cell = c;
+            }
+            "hide_shared_layer" => {
+                if w.kind != "screen" || w.shared_layer {
+                    return Err("hide_shared_layer is a setting of ordinary screens".into());
+                }
+                w.hide_shared_layer = v.as_bool().ok_or("hide_shared_layer must be a boolean")?;
+            }
+            "current_on" => {
+                let n = v.as_str().ok_or("current_on must be a screen name, or empty")?;
+                if !n.is_empty() && !page_names.iter().any(|s| s == n) {
+                    return Err(format!("no screen named `{n}`"));
+                }
+                w.current_on = n.to_string();
             }
             "locked" => w.locked = v.as_bool().unwrap_or(false),
             "editor_hidden" => w.editor_hidden = v.as_bool().unwrap_or(false),

@@ -406,6 +406,16 @@ pub struct Widget {
     pub component: Option<String>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// Screens only: this is the shared layer, drawn on top of every other screen (navigation and status bars). It is
+    /// designed like a screen, but cannot be loaded. A project has at most one.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub shared_layer: bool,
+    /// Screens only: do not show the shared layer while this screen is loaded.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hide_shared_layer: bool,
+    /// Widgets of the shared layer: the screen on which the widget is `checked` (a navigation button's page).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub current_on: String,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -448,6 +458,9 @@ impl Widget {
             editor_hidden: false,
             component: None,
             note: String::new(),
+            shared_layer: false,
+            hide_shared_layer: false,
+            current_on: String::new(),
         }
     }
 
@@ -1010,6 +1023,17 @@ impl Project {
     }
     pub fn screen_by_name(&self, name: &str) -> Option<&Widget> {
         self.screens.iter().find(|s| s.name == name)
+    }
+    /// The screens that can be loaded: all but the shared layer.
+    pub fn pages(&self) -> impl Iterator<Item = &Widget> {
+        self.screens.iter().filter(|s| !s.shared_layer)
+    }
+    pub fn shared_layer(&self) -> Option<&Widget> {
+        self.screens.iter().find(|s| s.shared_layer)
+    }
+    /// Every screen, the shared layer last: the order of the generated program.
+    pub fn screens_pages_first(&self) -> impl Iterator<Item = &Widget> {
+        self.pages().chain(self.screens.iter().filter(|s| s.shared_layer))
     }
 
     /// Find any widget (also inside components) by id.

@@ -164,7 +164,7 @@ fn cmd_render(mut args: Vec<String>) -> Result<i32, String> {
     let p = &s.project;
     let screens: Vec<_> = match &screen {
         Some(n) => vec![p.screen_by_name(n).ok_or_else(|| format!("no screen named `{n}`"))?],
-        None => p.screens.iter().collect(),
+        None => p.pages().collect(),
     };
     let sim = Sim::current_exe();
     for sc in screens {

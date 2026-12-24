@@ -21,6 +21,7 @@ pub const GUIDE: &str = r#"# LV Studio design guide for agents
 ## Model
 * A **project** has a display (width x height, optionally round), a theme (LVGL default theme with primary/secondary colour, dark or light), **screens**, shared **styles**, **variables** (LVGL subjects), **assets** (images, TTF fonts), **animations** and **components**.
 * A **screen** is the root widget of a tree. Children are positioned relative to their parent's content area (inside padding).
+* A navigation or status bar that belongs on every screen goes in the **shared layer** (`add_screen` with `shared_layer: true`), not in each screen. Give nav buttons `current_on` = the screen they open, and style their `checked` state.
 * Every widget has: `name`, `kind`, `x`, `y`, `w`, `h`, `align`, `props` (widget specific), `styles` (local style per `part[:state]` selector), `style_refs` (shared styles), `flags`, `states`, `layout`, `events`, `bindings`, `children`.
 
 ## Styling

@@ -232,10 +232,14 @@ pub fn build_program(p: &Project) -> Program {
 
     // ---- screens ------------------------------------------------------------------------------
     let mut screens = vec![];
-    for scr in &p.screens {
-        let sp = cx.screen(scr);
+    for scr in p.screens_pages_first() {
+        let mut sp = cx.screen(scr);
+        if scr.shared_layer {
+            to_top_layer(&mut sp);
+        }
         screens.push(sp);
     }
+    cx.shared_layer_states(&mut screens);
 
     // ---- animations that start on a screen load ------------------------------------------------
     for a in &p.animations {
@@ -299,7 +303,90 @@ fn selector_ident(sel: &str) -> String {
     out.trim_matches('_').to_string()
 }
 
+/// The shared layer is built like a screen, but into a see-through container on the display's top layer: it has to let
+/// touches through, and a screen load then only has to hide or show it.
+fn to_top_layer(sp: &mut ScreenProg) {
+    let var = sp.var.clone();
+    let Some(at) = sp.stmts.iter().position(|s| matches!(s, Stmt::Call(c) if c.ret.as_deref() == Some(var.as_str()))) else { return };
+    let top = format!("{var}_parent");
+    let main = || c("LV_PART_MAIN | LV_STATE_DEFAULT");
+    let mut calls = vec![
+        Stmt::Call(Call::new("lv_display_get_layer_top", vec![Arg::Display]).ret(&top, OBJ)),
+        Stmt::Call(Call::new("lv_obj_create", vec![obj(&top)]).ret(&var, OBJ)),
+        call("lv_obj_set_size", vec![obj(&var), Arg::Pct(100), Arg::Pct(100)]),
+    ];
+    // Keep the theme's text colour and font, but none of the box it draws around a plain object.
+    for style in ["bg_opa", "border_width", "outline_width", "shadow_width", "radius", "pad_top", "pad_bottom", "pad_left", "pad_right"] {
+        calls.push(call(&format!("lv_obj_set_style_{style}"), vec![obj(&var), i(0), main()]));
+    }
+    for flag in ["LV_OBJ_FLAG_CLICKABLE", "LV_OBJ_FLAG_SCROLLABLE"] {
+        calls.push(call("ui_flag_remove", vec![obj(&var), c(flag)]));
+    }
+    sp.stmts.splice(at..=at, calls);
+    sp.globals.insert(0, (top, OBJ));
+}
+
 impl<'a> Ctx<'a> {
+    /// Give each screen the calls that adapt the shared layer to it (hidden or not, which widgets are `checked`), run
+    /// them when the screen is loaded, and leave the layer in the state of the first screen.
+    fn shared_layer_states(&mut self, screens: &mut [ScreenProg]) {
+        let Some(layer) = self.p.shared_layer() else { return };
+        let mut current: Vec<(String, String)> = vec![];
+        self.current_on(layer, "", &mut current);
+        let hides = self.p.pages().any(|s| s.hide_shared_layer);
+        let layer_var = self.var(&layer.name);
+        let pages: Vec<(String, bool)> = self.p.pages().map(|s| (s.name.clone(), s.hide_shared_layer)).collect();
+        for (name, hidden) in pages {
+            let mut body = vec![];
+            if hides {
+                let f = if hidden { "ui_flag_add" } else { "ui_flag_remove" };
+                body.push(call(f, vec![obj(&layer_var), c("LV_OBJ_FLAG_HIDDEN")]));
+            }
+            for (widget, on) in &current {
+                let f = if *on == name { "lv_obj_add_state" } else { "lv_obj_remove_state" };
+                body.push(call(f, vec![obj(&self.var(widget)), c("LV_STATE_CHECKED")]));
+            }
+            let Some(sp) = screens.iter_mut().find(|s| !s.shared && s.name == name) else { continue };
+            if body.is_empty() {
+                continue;
+            }
+            let handler = format!("{}_on_{}_{}", self.prefix, name, layer.name);
+            sp.handlers.push(Handler { name: handler.clone(), comment: format!("Adapt `{}` to the screen being loaded", layer.name), body: body.clone() });
+            let var = sp.var.clone();
+            sp.stmts.push(call("lv_obj_add_event_cb", vec![obj(&var), Arg::FnPtr(handler), c("LV_EVENT_SCREEN_LOAD_START"), Arg::Null]));
+            sp.layer_state = body;
+        }
+        let first = screens.iter().find(|s| !s.shared).map(|s| s.layer_state.clone()).unwrap_or_default();
+        if let Some(sp) = screens.iter_mut().find(|s| s.shared) {
+            sp.stmts.extend(first);
+        }
+    }
+
+    /// The layer's widgets that mark a current screen, by their generated names (component instances are expanded).
+    fn current_on(&mut self, w: &Widget, prefix: &str, out: &mut Vec<(String, String)>) {
+        let mut name = w.name.clone();
+        if !prefix.is_empty() {
+            name = format!("{prefix}_{name}");
+        }
+        if !w.current_on.is_empty() {
+            if self.p.screen_by_name(&w.current_on).is_some_and(|s| !s.shared_layer) {
+                out.push((name.clone(), w.current_on.clone()));
+            } else {
+                self.warnings.push(format!("widget `{}` is highlighted on the missing screen `{}`", w.name, w.current_on));
+            }
+        }
+        if let Some(comp) = w.component.as_deref().and_then(|c| self.p.component(c)) {
+            let mut root = comp.root.clone();
+            prefix_names(&mut root, &name);
+            for child in &root.children {
+                self.current_on(child, "", out);
+            }
+        }
+        for child in &w.children {
+            self.current_on(child, prefix, out);
+        }
+    }
+
     fn var(&self, name: &str) -> String {
         format!("{}_{}", self.prefix, name)
     }
@@ -419,6 +506,8 @@ impl<'a> Ctx<'a> {
             handlers: vec![],
             widgets: vec![],
             globals: vec![],
+            shared: scr.shared_layer,
+            layer_state: vec![],
         };
         let mut post = vec![];
         let mut stmts = vec![];
@@ -1146,7 +1235,7 @@ impl<'a> Ctx<'a> {
         match kind {
             "change_screen" => {
                 let name = sarg("screen");
-                if self.p.screen_by_name(&name).is_none() {
+                if !self.p.screen_by_name(&name).is_some_and(|s| !s.shared_layer) {
                     self.warnings.push(format!("action targets missing screen `{name}`"));
                     return out;
                 }

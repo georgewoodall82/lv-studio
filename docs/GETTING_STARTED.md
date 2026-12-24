@@ -114,6 +114,16 @@ Let's put together a small thermostat panel on the blank 480 × 320 screen: a di
 3. Select the **Back** button and add an event in **Interactions**: **Do** **Change screen**, **Screen** `home`, **Animation** `Move right`, **Time** `300`.
 4. Switch back to `home`, add a small **Button** with the label `Settings`, and give it a **Change screen** event to `settings` with **Move left** and **Time** `300`.
 
+### A navigation bar on every screen
+
+For a bar that belongs on every screen, build it once in the **shared layer** instead of repeating the buttons. Click the layers button next to the screen tabs (or **Project** menu > **Add shared layer**). What you put on that tab is drawn on top of every screen.
+
+1. Add a button per screen along one edge, each with a **Change screen** event.
+2. Select a button and set **Highlight on** (under **Shared layer**) to the screen it opens. It gets the `checked` state there, so style that state to mark the current screen. If the unmarked button is transparent, still give it the marked one's background colour: otherwise the theme's button colour shows for a moment while it fades from one to the other.
+3. On a screen that should not show the bar, turn off **Show on this screen**.
+
+Screens do not shrink to make room for the bar, so leave space for it on each of them.
+
 ### Try it
 
 Press **F5** (or **Run** in the toolbar) and press the buttons: the readout and the dial follow `target_temp`. Click **Settings** to change screen. Press **F5** again (or **Esc**) to stop. The simulator runs the real LVGL runtime with the project's starting values, so nothing leaves your computer.

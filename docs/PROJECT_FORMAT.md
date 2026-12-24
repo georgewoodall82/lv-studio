@@ -96,6 +96,23 @@ A component that contains an instance of another component must have it detached
 }
 ```
 
+### The shared layer
+
+A navigation or status bar that belongs on every screen is a root in `screens` with `"shared_layer": true` (its `kind` is still `screen`). A project has at most one, kept last in the list. It is not a screen that can be loaded: it is drawn on top of whichever screen is shown, its background is not painted, and touches pass through where it has no widget. Screens do not shrink to make room for it, and it also covers pop-ups that a screen creates. Because it is never loaded or clicked itself, put events on its widgets, not on the layer.
+
+* `hide_shared_layer` (on a screen, default `false`): the layer is hidden while that screen is shown.
+* `current_on` (on a widget of the layer, default empty): the name of the screen on which the widget has the `checked` state, which is how a navigation button shows where you are. It follows renames of the screen.
+
+```jsonc
+"screens": [
+  { "id": 1, "name": "home", "kind": "screen", "children": [ ] },
+  { "id": 2, "name": "splash", "kind": "screen", "hide_shared_layer": true, "children": [ ] },
+  { "id": 3, "name": "shared_layer", "kind": "screen", "shared_layer": true, "children": [
+      { "id": 4, "name": "nav_home", "kind": "button", "align": "bottom_left", "current_on": "home",
+        "events": [ { "trigger": "clicked", "action": "change_screen", "args": { "screen": "home" } } ] } ] }
+]
+```
+
 Colors are `#RRGGBB`. Text may contain LVGL symbol glyphs (private-use code points); editors and MCP accept `{home}`
 style tokens, font glyph escapes `\N{name}`, `\U000F0643` and `\uF643`. Fonts are `montserrat_8 … montserrat_48`, `unscii_8/16` or `ttf:<asset>:<px>`.
 Radius `32767` means `LV_RADIUS_CIRCLE`.

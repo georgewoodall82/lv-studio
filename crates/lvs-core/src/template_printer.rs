@@ -141,23 +141,24 @@ fn top_bar(p: &mut Project, screen: Id, prefix: &str, title: &str, show_state: b
     label(p, right, &format!("{prefix}_clock"), "14:32", json!({"style": {"text_color": MUTED, "text_font": "montserrat_14"}}));
 }
 
-fn nav_bar(p: &mut Project, screen: Id, prefix: &str, active: &str) {
+/// The bottom navigation bar, built once in the shared layer so that every screen shows it.
+fn nav_bar(p: &mut Project) {
+    let layer = ops::add_shared_layer(p).unwrap();
     let nav = frame(
         p,
-        screen,
-        &format!("{prefix}_nav"),
+        layer,
+        "nav",
         json!({
             "w": "100%", "h": 64, "align": "bottom_mid",
             "layout": {"kind": "flex", "flow": "row", "main": "space_evenly", "cross": "center"},
             "style": {"bg_color": BAR, "bg_opa": 255, "border_width": 1, "border_side": ["top"], "border_color": BORDER}
         }),
     );
-    for (screen_name, icon, text) in [("home", "{home}", "Print"), ("temps", "{tint}", "Heat"), ("move", "{gps}", "Move"), ("files", "{directory}", "Files"), ("settings", "{settings}", "Setup")] {
-        let on = screen_name == active;
-        let b = button(p, nav, &format!("{prefix}_nav_{screen_name}"), &sym(&format!("{icon}  {text}")), if on { "nav_on" } else { "nav_off" }, json!({"w": 136, "h": 44}));
-        if !on {
-            go(p, b, screen_name);
-        }
+    for (screen, icon, text) in [("home", "{home}", "Print"), ("temps", "{tint}", "Heat"), ("move", "{gps}", "Move"), ("files", "{directory}", "Files"), ("settings", "{settings}", "Setup")] {
+        // the button is checked on its own screen, which is when it takes the highlighted style
+        let b = button(p, nav, &format!("nav_{screen}"), &sym(&format!("{icon}  {text}")), "nav_off", json!({"w": 136, "h": 44, "current_on": screen}));
+        p.find_mut(b).unwrap().style_refs.push(StyleRef { style: "nav_on".into(), selector: "main:checked".into() });
+        go(p, b, screen);
     }
 }
 
@@ -210,7 +211,8 @@ pub fn printer() -> Project {
     shared_style(&mut p, "btn_danger", json!({"bg_color": "#2A1A1D", "bg_opa": 255, "radius": 12, "border_width": 1, "border_color": "#4A2429", "shadow_width": 0, "text_color": DANGER}));
     shared_style(&mut p, "btn_round", json!({"bg_color": RAISED, "bg_opa": 255, "radius": 32767, "border_width": 0, "shadow_width": 0, "text_color": TEXT}));
     shared_style(&mut p, "nav_on", json!({"bg_color": RAISED, "bg_opa": 255, "radius": 12, "border_width": 0, "shadow_width": 0, "text_color": HOT}));
-    shared_style(&mut p, "nav_off", json!({"bg_opa": 0, "radius": 12, "border_width": 0, "shadow_width": 0, "text_color": MUTED}));
+    // invisible, but the same colour as nav_on: otherwise the theme's colour shows while a button fades between the two
+    shared_style(&mut p, "nav_off", json!({"bg_color": RAISED, "bg_opa": 0, "radius": 12, "border_width": 0, "shadow_width": 0, "text_color": MUTED}));
 
     let home = ops::add_screen(&mut p, Some("home")).unwrap();
     let temps = ops::add_screen(&mut p, Some("temps")).unwrap();
@@ -290,7 +292,6 @@ pub fn printer() -> Project {
         meter(&mut p, c, &format!("{key}_meter"), temp_var, 0, max, color, json!({"x": 18, "y": 112, "w": 236, "h": 6}));
     }
 
-    nav_bar(&mut p, home, "home", "home");
 
     // =========================================================================================
     // temps: heater dials + history
@@ -366,7 +367,6 @@ pub fn printer() -> Project {
             }
         }),
     );
-    nav_bar(&mut p, temps, "temps", "temps");
 
     // =========================================================================================
     // move: jog pad, step size, extruder, fan
@@ -421,7 +421,6 @@ pub fn printer() -> Project {
     bind_text(&mut p, feed_val, "feed_rate", "%d%%");
     let feed = add(&mut p, side, "slider", json!({"name": "feed_slider", "x": 18, "y": 284, "w": 244, "h": 8, "props": {"min": 50, "max": 200, "value": 100}, "style": {"main": {"bg_color": BORDER, "radius": 32767}, "indicator": {"bg_color": OK, "radius": 32767}, "knob": {"bg_color": TEXT, "pad_top": 5, "pad_bottom": 5, "pad_left": 5, "pad_right": 5}}}));
     bind_value(&mut p, feed, "feed_rate");
-    nav_bar(&mut p, mv, "move", "move");
 
     // =========================================================================================
     // files: scrolling list of jobs
@@ -463,7 +462,6 @@ pub fn printer() -> Project {
         ops::add_event(&mut p, go_b, "clicked", "set_variable", json!({"variable": "print_state", "value": "Printing"})).unwrap();
         ops::add_event(&mut p, go_b, "clicked", "change_screen", json!({"screen": "home", "anim": "fade_in", "time": 250})).unwrap();
     }
-    nav_bar(&mut p, files, "files", "files");
 
     // =========================================================================================
     // settings
@@ -509,7 +507,8 @@ pub fn printer() -> Project {
     let r = setting_row(&mut p, dcol, "firmware", "Firmware", "Forge OS 2.4.1");
     let upd = button(&mut p, r, "btn_update", "Check", "btn", json!({"w": 96, "h": 36}));
     let _ = upd;
-    nav_bar(&mut p, settings, "settings", "settings");
+
+    nav_bar(&mut p);
 
     // =========================================================================================
     // animations

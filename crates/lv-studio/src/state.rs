@@ -324,6 +324,8 @@ pub enum Action {
     ToggleTheme,
     Toast(String, bool),
     NewScreen,
+    /// Add the shared layer, or show it if the project has one.
+    SharedLayer,
     CommandPalette,
     ImportAsset,
     ImportTheme,

@@ -170,6 +170,9 @@ struct Scene {
     widget_objs: Vec<(Id, usize)>,
     /// (screen id, start, end) ranges into `widget_objs`.
     screen_ranges: Vec<(Id, usize, usize)>,
+    /// The shared layer's id and container, and the empty screen it is shown on by itself.
+    layer: Option<(Id, usize)>,
+    blank: usize,
     screens: Vec<(Id, usize)>,
     logs: Vec<String>,
     live: bool,
@@ -654,6 +657,8 @@ impl Engine {
             handler_index: HashMap::new(),
             widget_objs: vec![],
             screen_ranges: vec![],
+            layer: None,
+            blank: 0,
             screens: vec![],
             logs: vec![],
             live: spec.live,
@@ -801,15 +806,31 @@ impl Engine {
             sc.run_stmts(&scr.stmts, 0);
             let end = sc.widget_objs.len();
             sc.screen_ranges.push((scr.id, start, end));
-            if let Some(p) = sc.env.get(&scr.var) {
+            if scr.shared {
+                sc.layer = sc.env.get(&scr.var).map(|p| (scr.id, *p));
+            } else if let Some(p) = sc.env.get(&scr.var) {
                 sc.screens.push((scr.id, *p));
             }
         }
-        let target = spec.screen.and_then(|id| sc.screens.iter().find(|(i, _)| *i == id)).or_else(|| sc.screens.first()).map(|(_, p)| *p);
+        // The shared layer on its own (to design it): shown over an empty screen, as built.
+        if let Some((_, layer)) = sc.layer.filter(|(id, _)| spec.screen == Some(*id)) {
+            unsafe {
+                lv::lv_obj_remove_flag(layer as *mut lv::lv_obj_t, lv::LV_OBJ_FLAG_HIDDEN);
+                let blank = lv::lv_obj_create(std::ptr::null_mut());
+                lv::lv_screen_load(blank);
+                sc.blank = blank as usize;
+            }
+            return Ok(());
+        }
+        let target = spec.screen.and_then(|id| sc.screens.iter().find(|(i, _)| *i == id)).or_else(|| sc.screens.first()).copied();
         match target {
-            Some(p) => unsafe {
-                lv::lv_screen_load(p as *mut lv::lv_obj_t);
-            },
+            Some((id, p)) => {
+                // events are only registered in a live scene, and the first screen may not be the one asked for
+                if let Some(scr) = prog.screens.iter().find(|s| s.id == id && !s.shared) {
+                    sc.run_stmts(&scr.layer_state, 0);
+                }
+                unsafe { lv::lv_screen_load(p as *mut lv::lv_obj_t) };
+            }
             None => sc.logs.push("error: the project has no screen to show".into()),
         }
         Ok(())
@@ -854,9 +875,14 @@ impl Engine {
             }
             let active = lv::lv_screen_active();
             let active_id = sc.screens.iter().find(|(_, p)| *p == active as usize).map(|(i, _)| *i);
-            let (rs, re) = active_id.and_then(|a| sc.screen_ranges.iter().find(|r| r.0 == a)).map(|r| (r.1, r.2)).unwrap_or((0, 0));
-            let mut rects = Vec::with_capacity(re - rs);
-            for (id, p) in &sc.widget_objs[rs..re] {
+            let range = |id: Option<Id>| id.and_then(|a| sc.screen_ranges.iter().find(|r| r.0 == a)).map(|r| (r.1, r.2)).unwrap_or((0, 0));
+            let layer_id = sc.layer.map(|(i, _)| i);
+            let editing_layer = sc.blank != 0 && active as usize == sc.blank;
+            let (rs, re) = range(if editing_layer { layer_id } else { active_id });
+            // A running UI also reports the layer's widgets (they can be clicked), after and so above the screen's own.
+            let (ls, le) = if sc.live && !editing_layer { range(layer_id) } else { (0, 0) };
+            let mut rects = Vec::with_capacity(re - rs + le - ls);
+            for (id, p) in sc.widget_objs[rs..re].iter().chain(&sc.widget_objs[ls..le]) {
                 let o = *p as *mut lv::lv_obj_t;
                 let mut a: lv::lv_area_t = std::mem::zeroed();
                 lv::lv_obj_get_coords(o, &mut a);
@@ -895,7 +921,7 @@ impl Engine {
             }
             self.seq += 1;
             let logs = std::mem::take(&mut sc.logs);
-            Ok(Frame { info: FrameInfo { width: sc.width, height: sc.height, rects, logs, active_screen: active_id, seq: self.seq }, rgba })
+            Ok(Frame { info: FrameInfo { width: sc.width, height: sc.height, rects, logs, active_screen: if editing_layer { layer_id } else { active_id }, seq: self.seq }, rgba })
         }
     }
 }

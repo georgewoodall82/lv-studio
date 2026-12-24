@@ -197,7 +197,8 @@ fn trigger_for(event: &str) -> Option<&'static str> {
         "LV_EVENT_DEFOCUSED" => "on_defocus",
         "LV_EVENT_READY" => "on_ready",
         "LV_EVENT_CANCEL" => "on_cancel",
-        "LV_EVENT_SCREEN_LOADED" => "on_load",
+        // ESPHome's `on_load` of a page is LVGL's screen load start
+        "LV_EVENT_SCREEN_LOADED" | "LV_EVENT_SCREEN_LOAD_START" => "on_load",
         "LV_EVENT_SCREEN_UNLOADED" => "on_unload",
         _ => return None,
     })
@@ -1970,6 +1971,7 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
 
     // ---- the widget tree ------------------------------------------------------------------
     let mut pages: Vec<usize> = vec![];
+    let mut layer: Option<usize> = None;
     let mut handler_bodies: BTreeMap<String, Vec<Stmt>> = BTreeMap::new();
     for sc in &prog.screens {
         for h in &sc.handlers {
@@ -1978,14 +1980,22 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
         let before = g.nodes.len();
         for s in &sc.stmts {
             let Stmt::Call(c) = s else { continue };
+            // the shared layer is ESPHome's `top_layer:`, so there is no call to get it
+            if sc.shared && c.func == "lv_display_get_layer_top" {
+                continue;
+            }
             if c.ret.as_deref() == Some(sc.var.as_str()) {
-                g.create(c, true);
+                g.create(c, !sc.shared);
                 continue;
             }
             g.apply(c);
         }
         if g.nodes.len() > before {
-            pages.push(before);
+            if sc.shared {
+                layer = Some(before);
+            } else {
+                pages.push(before);
+            }
         }
     }
 
@@ -2077,6 +2087,7 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
     }
 
     // ---- pages ----------------------------------------------------------------------------
+    let layer_yaml = layer.and_then(|n| g.widget_yaml(n, &handler_bodies));
     let mut page_yaml: Vec<Y> = vec![];
     for &pi in &pages {
         let sc_var = g.nodes[pi].var.clone();
@@ -2115,6 +2126,9 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
         lvgl.push(("style_definitions".into(), Y::L(style_defs)));
     }
     lvgl.push(("pages".into(), Y::L(page_yaml)));
+    if let Some(y) = layer_yaml {
+        lvgl.push(("top_layer".into(), m(vec![("widgets", Y::L(vec![y]))])));
+    }
 
     // ---- top level pieces ------------------------------------------------------------------
     let mut top: Vec<(String, Y)> = vec![];
