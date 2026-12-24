@@ -3,6 +3,7 @@
 use eframe::egui::{self, epaint, Align2, Color32, CursorIcon, FontId, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 
 use lvs_core::model::{Dim, Id, Project, Widget};
+use lvs_core::ops;
 use lvs_core::registry::{self, PropKind};
 use lvs_sim::Rect as DRect;
 
@@ -51,6 +52,61 @@ fn drop_target(cx: &Cx, kind: &str, pt: Pos2) -> Option<Id> {
         }
     }
     cx.s.current_screen
+}
+
+/// Whether dragging an existing widget onto `parent` should put it inside. Narrower than what a drop from the
+/// palette allows: a button takes a caption or an icon, not whatever happens to be moved across it.
+fn nests_on_drag(parent: &str, child: &str) -> bool {
+    registry::can_contain(parent, child) && (parent != "button" || matches!(child, "label" | "image"))
+}
+
+/// The widget that `items`, dragged to `pt` (design coordinates), would end up in: the deepest one under the pointer
+/// that is already their parent or can take them all, else the screen. `None` outside the screen.
+fn drag_target(project: &Project, rects: &[lvs_sim::WidgetRect], screen: Id, items: &[Id], pt: Pos2) -> Option<Id> {
+    let (x, y) = (pt.x.floor() as i32, pt.y.floor() as i32);
+    let dragged = |id: Id| std::iter::successors(Some(id), |h| project.parent_of(*h)).any(|a| items.contains(&a));
+    if !rects.iter().any(|r| r.id == screen && r.clip.contains(x, y)) {
+        return None;
+    }
+    let found = rects.iter().rev().filter(|r| !r.hidden && r.clip.contains(x, y) && !dragged(r.id)).find_map(|r| {
+        let w = project.find(r.id).filter(|w| w.component.is_none())?;
+        let parent_already = items.iter().any(|i| project.parent_of(*i) == Some(w.id));
+        let takes_all = items.iter().all(|i| project.find(*i).is_some_and(|c| nests_on_drag(&w.kind, &c.kind)));
+        (parent_already || takes_all).then_some(w.id)
+    });
+    Some(found.unwrap_or(screen))
+}
+
+/// Whether releasing here would move any of `items` to another parent.
+fn changes_parent(project: &Project, items: &[Id], target: Id) -> bool {
+    items.iter().any(|i| project.parent_of(*i) != Some(target))
+}
+
+/// Move dragged widgets into `target`, keeping each where it was dropped: `drops` are ids with their top-left corner
+/// in design coordinates, `origin` is where the target's content starts.
+fn nest_dropped(project: &mut Project, target: Id, drops: &[(Id, (i32, i32))], origin: (i32, i32)) {
+    // in tree order, so that widgets moved together keep their z-order
+    let mut order = vec![];
+    for s in &project.screens {
+        s.walk(&mut |w, _| order.push(w.id));
+    }
+    let mut drops = drops.to_vec();
+    drops.sort_by_key(|(id, _)| order.iter().position(|o| o == id));
+    for (id, (x, y)) in drops {
+        if project.parent_of(id) == Some(target) {
+            continue;
+        }
+        let Some((kind, floating)) = project.find(id).map(|w| (w.kind.clone(), w.flags.get("floating") == Some(&true))) else { continue };
+        let Some((into, layout)) = project.find(target).map(|w| (w.kind.clone(), w.layout.kind.clone())) else { return };
+        if !nests_on_drag(&into, &kind) || ops::move_widget(project, id, target, None).is_err() {
+            continue;
+        }
+        if let Some(w) = project.find_mut(id) {
+            w.align = "top_left".into();
+            // a layout places its children itself
+            (w.x, w.y) = if layout == "none" || floating { (x - origin.0, y - origin.1) } else { (0, 0) };
+        }
+    }
 }
 
 /// If `pt` (design coordinates) is on the tab bar of tab view `tv`, the tab whose button it is.
@@ -598,7 +654,33 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
             }
         }
     }
+    // Dropping a widget on a container puts it inside; Ctrl (Cmd) leaves it where it is in the hierarchy.
+    let mut nest_into: Option<(Id, Pos2)> = None;
+    if let (Some(Drag::Move { items, start, moved: true }), Some(pt), Some(f), Some(screen)) = (&cx.ui.drag, ui.input(|i| i.pointer.interact_pos()), &frame, current_screen) {
+        let d = to_design(pt);
+        // a click that wobbles by a few pixels is not a drop
+        if ((d - *start) * zoom).length() > 6.0 && !ui.input(|i| i.modifiers.command) {
+            let ids: Vec<Id> = items.iter().map(|i| i.0).collect();
+            nest_into = drag_target(&cx.s.project, &f.info.rects, screen, &ids, d).filter(|t| changes_parent(&cx.s.project, &ids, *t)).map(|t| (t, pt));
+        }
+    }
     if resp.drag_stopped() || ui.input(|i| i.pointer.primary_released()) {
+        if let (Some(Drag::Move { items, start, .. }), Some((target, pt))) = (&cx.ui.drag, nest_into.take()) {
+            let origin = frame.as_ref().and_then(|f| f.rect_of(target)).map(|r| r.origin).unwrap_or((0, 0));
+            let moved_by = to_design(pt) - *start;
+            let drops: Vec<(Id, (i32, i32))> = items
+                .iter()
+                .map(|(id, x0, y0, r0)| {
+                    // a widget that moved freely has its snapped offset; one held by a layout follows the pointer
+                    let (dx, dy) = match cx.s.project.find(*id) {
+                        Some(w) if parent_layout_kind(cx, *id) == "none" => (w.x - x0, w.y - y0),
+                        _ => (moved_by.x.round() as i32, moved_by.y.round() as i32),
+                    };
+                    (*id, (r0.x + dx, r0.y + dy))
+                })
+                .collect();
+            nest_dropped(&mut cx.s.project, target, &drops, origin);
+        }
         cx.ui.drag = None;
         cx.ui.snap_lines.clear();
     }
@@ -611,6 +693,17 @@ pub fn show(ui: &mut Ui, cx: &mut Cx) {
     }
 
     // ---- overlays ---------------------------------------------------------------------------------
+    if let Some((target, pt)) = nest_into {
+        if let (Some(r), Some(w)) = (sel_rect_of(target), cx.s.project.find(target)) {
+            let sr = Rect::from_min_max(to_scr(r.min.x, r.min.y), to_scr(r.max.x, r.max.y));
+            painter.rect(sr, 0.0, theme::Palette::tint(p.accent, 0.10), Stroke::new(2.0, p.accent), egui::StrokeKind::Inside);
+            let key = if ui.ctx().os().is_mac() { "⌘" } else { "Ctrl" };
+            let g = painter.layout_no_wrap(format!("Into {} · {key} keeps it out", w.name), FontId::proportional(12.0), p.accent_text);
+            let tag = Rect::from_min_size(pt + Vec2::new(14.0, 10.0), g.size() + Vec2::new(14.0, 8.0));
+            painter.rect_filled(tag, 4.0, p.accent);
+            painter.galley(tag.min + Vec2::new(7.0, 4.0), g, p.accent_text);
+        }
+    }
     if let Some(h) = cx.ui.hover {
         if Some(h) != current_screen && !selection.contains(&h) {
             if let Some(r) = sel_rect_of(h) {
@@ -1002,5 +1095,50 @@ mod tests {
         // a container and its own child selected together: only the container is moved
         assert_eq!(movable_selection(&p, &[a, child, b]), vec![a, b]);
         assert_eq!(movable_selection(&p, &[child, other]), vec![child, other]);
+    }
+
+    fn rect(id: Id, x: i32, y: i32, w: i32, h: i32) -> lvs_sim::WidgetRect {
+        let rect = lvs_sim::Rect { x, y, w, h };
+        lvs_sim::WidgetRect { id, rect, clip: rect, hidden: false, origin: (x, y) }
+    }
+
+    #[test]
+    fn a_widget_dropped_on_a_container_goes_inside_where_it_was_dropped() {
+        let mut p = templates::blank("t", 480, 320);
+        let screen = p.screens[0].id;
+        let bx = ops::add_widget(&mut p, screen, "container", None).unwrap();
+        let button = ops::add_widget(&mut p, screen, "button", None).unwrap();
+        let label = ops::add_widget(&mut p, screen, "label", None).unwrap();
+        let switch = ops::add_widget(&mut p, screen, "switch", None).unwrap();
+        let rects = [rect(screen, 0, 0, 480, 320), rect(bx, 20, 20, 200, 200), rect(button, 300, 20, 100, 40), rect(label, 50, 50, 40, 20), rect(switch, 60, 100, 40, 20)];
+        let at = |p: &Project, items: &[Id], x: f32, y: f32| drag_target(p, &rects, screen, items, Pos2::new(x, y));
+        // over the box; the dragged widget itself is under the pointer too and is looked through
+        assert_eq!(at(&p, &[label], 60.0, 60.0), Some(bx));
+        // a button takes a label but not a switch, and the screen takes anything
+        assert_eq!(at(&p, &[label], 320.0, 30.0), Some(button));
+        assert_eq!(at(&p, &[switch], 320.0, 30.0), Some(screen));
+        assert_eq!(at(&p, &[label], 450.0, 300.0), Some(screen));
+        assert_eq!(at(&p, &[label], 900.0, 900.0), None);
+        // a container cannot go into itself
+        assert_eq!(at(&p, &[bx], 60.0, 60.0), Some(screen));
+        assert!(!changes_parent(&p, &[bx], screen));
+
+        nest_dropped(&mut p, bx, &[(switch, (60, 100)), (label, (50, 50))], (34, 34));
+        let children: Vec<Id> = p.find(bx).unwrap().children.iter().map(|c| c.id).collect();
+        assert_eq!(children, vec![label, switch], "z-order is kept");
+        let w = p.find(label).unwrap();
+        assert_eq!((w.x, w.y, w.align.as_str()), (16, 16, "top_left"));
+        // moving within its parent is not a change, even into one that would not be picked for it
+        assert_eq!(at(&p, &[switch], 100.0, 150.0), Some(bx));
+        // and back out to the screen
+        assert_eq!(at(&p, &[label], 450.0, 300.0), Some(screen));
+        nest_dropped(&mut p, screen, &[(label, (400, 280))], (0, 0));
+        assert_eq!(p.parent_of(label), Some(screen));
+        assert_eq!((p.find(label).unwrap().x, p.find(label).unwrap().y), (400, 280));
+
+        // a layout places its children itself
+        p.find_mut(bx).unwrap().layout.kind = "flex".into();
+        nest_dropped(&mut p, bx, &[(label, (50, 50))], (34, 34));
+        assert_eq!((p.find(label).unwrap().x, p.find(label).unwrap().y), (0, 0));
     }
 }

@@ -23,7 +23,7 @@ alternative built around one idea: **the preview must never lie**.
 
 | | |
 |---|---|
-| **Design** | Infinite canvas with rulers, grid, snapping guides, zoom/pan, resize handles, multi-select, align & distribute, in-place text editing, drag-and-drop from the widget palette, reorder by dragging in the hierarchy |
+| **Design** | Infinite canvas with rulers, grid, snapping guides, zoom/pan, resize handles, multi-select, align & distribute, in-place text editing, drag-and-drop from the widget palette, drag onto a container to nest, reorder by dragging in the hierarchy |
 | **Widgets** | 27 LVGL 9 widgets (plus list items, tabs and tiles): container, label, button, image, line, switch, checkbox, slider, dropdown, roller, text area, spinbox, keyboard, button matrix, arc, bar, LED, spinner, scale, chart, table, QR code, calendar, list, tab view, tile view, message box … |
 | **Layout** | Absolute positioning with 9-point alignment, **flex** and **grid** layouts, percent/content sizing, per-child grow & cells |
 | **Styling** | Full LVGL style model — 69 properties, every part (`main`, `indicator`, `knob`, …) × state (`pressed`, `checked`, `disabled`, …), gradients, shadows, outlines, transforms; **shared styles** with base plus per-part/state blocks; Material palette picker; custom TTF fonts, cut down to the characters your UI uses on export |
