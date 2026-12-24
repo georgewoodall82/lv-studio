@@ -1,3 +1,17 @@
+## LV Studio 0.8.0
+
+- Icons and named glyphs now show up in ordinary text. Your icon fonts are used as fallbacks for the text fonts, in the preview and in every export, so you no longer get a square box.
+- There is a new picker beside each text field: it lists your project's named glyphs and LVGL's symbols with their pictures, so you don't have to guess names. Typing `\N` offers your glyphs too.
+- Better glyph editing: the Assets tab previews each glyph, warns when the font lacks it, and keeps the name of a new glyph while its code is still empty.
+- New thermostat example, with a glowing dial, climate and weather cards, one-tap Home / Eco / Away presets and a matching settings screen.
+- Tidier top bar, and layout fixes across the inspector, side panels and dialogs. Quick style now says "Theme default" for anything you haven't set.
+- Fixed Ctrl/⌘ C, X and V doing nothing on the desktop.
+- Fixed shortcuts editing the project behind an open dialog, and Escape not closing dialogs.
+- Fixed cutting a selected screen deleting it without copying it, pasted widgets landing inside the one you copied, and palette drops landing offset in padded containers.
+- Fixed leftover memory showing behind screens on projects with the theme set to none.
+- Fixed "already exists" errors for new styles, variables and animations, bring to front / send to back reordering several widgets, wrong undo names, and multi-line comments in the code view.
+- Thanks to @ageurtse for the reports!
+
 ## LV Studio 0.7.1
 
 - Fixed removing an image or font asset leaving references behind. Deleting an asset now clears it from screen and widget styles (including pressed/checked blocks), shared styles, components, action icons/images and the theme font, all in one undoable step. So ESPHome and the C/Python exports don't reference a background that isn't there anymore.
