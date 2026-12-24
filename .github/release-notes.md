@@ -1,3 +1,11 @@
+## LV Studio 0.8.1
+
+- New shared layer for navigation and status bars: build the bar once and it shows on every screen. Screens can hide it, and a button can be highlighted on its own screen. It works in the preview and in every export. The layers button beside the screen tabs adds one, and the Forge X1 example now uses it for its navbar.
+- Dragging a widget onto a container on the canvas now puts it inside, so "Make component" includes it. Hold Ctrl (⌘ on macOS) to lay a widget over a container without putting it inside.
+- Widgets that are off the screen, or outside their container, now show as dashed outlines you can drag back. Right-click one and choose "Bring into view" to centre it.
+- ESPHome exports are laid out for the ESPHome dashboard: one device file at the top of the folder and everything else in a hidden folder beside it, with a new Device name setting. Exporting over an older export copies your `device.yaml` to the new name and leaves the old files where they are.
+- Thanks to @ageurtse for the reports!
+
 ## LV Studio 0.8.0
 
 - Icons and named glyphs now show up in ordinary text. Your icon fonts are used as fallbacks for the text fonts, in the preview and in every export, so you no longer get a square box.
