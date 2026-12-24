@@ -131,7 +131,16 @@ pub fn build_program(p: &Project) -> Program {
     // ---- theme --------------------------------------------------------------------------------
     let mut theme = vec![];
     match p.theme.kind.as_str() {
-        "none" => theme.push(Call::new("lv_display_set_theme", vec![Arg::Display, Arg::Null])),
+        "none" => {
+            theme.push(Call::new("lv_display_set_theme", vec![Arg::Display, Arg::Null]));
+            // Removing the theme also strips the opaque backdrop LVGL gives a display without an alpha channel, and
+            // a screen with no background of its own would then show whatever is left in the frame buffer.
+            if p.display.color_format != "ARGB8888" {
+                let backdrop = format!("{prefix}_backdrop");
+                theme.push(Call::new("lv_display_get_layer_bottom", vec![Arg::Display]).ret(&backdrop, OBJ));
+                theme.push(Call::new("lv_obj_set_style_bg_opa", vec![obj(&backdrop), i(255), c("LV_PART_MAIN | LV_STATE_DEFAULT")]));
+            }
+        }
         "simple" => {
             theme.push(Call::new("lv_theme_simple_init", vec![Arg::Display]).ret(&format!("{prefix}_theme"), "lv_theme_t *"));
             theme.push(Call::new("lv_display_set_theme", vec![Arg::Display, obj(&format!("{prefix}_theme"))]));

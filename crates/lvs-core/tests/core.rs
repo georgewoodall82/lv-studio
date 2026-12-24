@@ -1943,3 +1943,18 @@ fn text_fonts_get_the_icon_font_as_fallback() {
     });
     assert!(sets_screen_font);
 }
+
+#[test]
+fn no_theme_keeps_the_display_backdrop_on_opaque_displays() {
+    let mut p = templates::blank("t", 320, 240);
+    p.theme.kind = "none".into();
+    let c = c_of(&p, "ui.c");
+    assert!(c.contains("lv_obj_set_style_bg_opa(ui_backdrop, 255, LV_PART_MAIN | LV_STATE_DEFAULT);"), "{c}");
+    p.export.language = "micropython".into();
+    let py = c_of(&p, "ui.py");
+    assert!(py.contains("ui_backdrop = lv.display_get_default().get_layer_bottom()"), "{py}");
+    // a display with an alpha channel stays transparent, as LVGL has it
+    p.export.language = "c".into();
+    p.display.color_format = "ARGB8888".into();
+    assert!(!c_of(&p, "ui.c").contains("ui_backdrop"));
+}

@@ -354,6 +354,7 @@ impl<'a> Py<'a> {
             }
             "lv_chart_set_series_values" => format!("H.chart_values({}, {}, {})", self.arg(&a[0]), self.arg(&a[1]), self.arg(&a[2])),
             "lv_display_set_theme" => format!("lv.display_get_default().set_theme({})", self.arg(&a[1])),
+            "lv_display_get_layer_bottom" => "lv.display_get_default().get_layer_bottom()".into(),
             "lv_obj_add_event_cb" => format!("{}.add_event_cb({}, {}, None)", self.arg(&a[0]), self.arg(&a[1]), self.arg(&a[2])),
             _ => return None,
         })

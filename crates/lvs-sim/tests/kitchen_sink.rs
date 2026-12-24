@@ -421,3 +421,19 @@ fn icons_in_text_come_from_the_icon_font() {
         }
     }
 }
+
+/// Removing the theme also strips the display's opaque backdrop, which left a screen without a background of its
+/// own showing whatever was in the frame buffer.
+#[test]
+fn screen_without_a_theme_has_a_backdrop() {
+    let _g = LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    for (format, expected) in [("RGB565", [255, 255, 255, 255]), ("ARGB8888", [0, 0, 0, 255])] {
+        let mut p = templates::blank("t", 200, 80);
+        p.theme.kind = "none".into();
+        p.display.color_format = format.into();
+        for _ in 0..4 {
+            let f = Engine::new().render(&SceneSpec::from_project(&p, None, None, false)).unwrap();
+            assert!(f.rgba.chunks(4).all(|px| px == expected), "{format}: first pixel {:?}", &f.rgba[..4]);
+        }
+    }
+}
