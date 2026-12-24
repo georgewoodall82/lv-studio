@@ -26,6 +26,7 @@ mod outline;
 mod preview;
 mod settings;
 mod state;
+mod symbols;
 mod theme;
 mod update;
 #[cfg(not(target_arch = "wasm32"))]
