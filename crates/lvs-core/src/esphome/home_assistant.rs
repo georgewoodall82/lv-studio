@@ -63,7 +63,8 @@ impl Gen<'_> {
         let mut imports = BTreeMap::<&str, Vec<Y>>::new();
         let mut disconnect = vec![];
         for (&name, h) in &self.links {
-            let text = self.var_kind(name) == "string";
+            let kind = self.var_kind(name);
+            let (text, float) = (kind == "string", kind == "float");
             let brightness = !text && h.brightness();
             let binary = !text && !brightness && h.on_off();
             let value = self.global_id(name);
@@ -116,6 +117,8 @@ impl Gen<'_> {
                     test(format!("return id({ready}) && (id({state_source}).state ? (!std::isfinite(id({source}).state) || id({value}) != lroundf(id({source}).state * 100.0f / 255.0f)) : id({value}) != 0);"))
                 } else if binary {
                     test(format!("return id({ready}) && id({value}) != (id({source}).state ? 1 : 0);"))
+                } else if float {
+                    test(format!("return id({ready}) && std::abs(id({value}) - id({source}).state) > 0.0005f;"))
                 } else {
                     test(format!("return id({ready}) && id({value}) != lroundf(id({source}).state);"))
                 };
@@ -185,6 +188,8 @@ impl Gen<'_> {
             } else {
                 let (valid, converted) = if text {
                     (r#"!x.empty() && x != "unknown" && x != "unavailable" && x != "None""#, "x")
+                } else if float {
+                    ("std::isfinite(x)", "std::round(x * 1000.0f) / 1000.0f")
                 } else {
                     ("std::isfinite(x) && x >= -2147483648.0f && x < 2147483648.0f", "lroundf(x)")
                 };

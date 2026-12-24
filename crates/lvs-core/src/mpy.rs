@@ -318,6 +318,16 @@ impl<'a> Py<'a> {
         }
     }
 
+    /// A number written to or compared with a variable. Python holds floats as they are, not in thousandths.
+    fn number(&mut self, var: &Arg, value: &Arg) -> String {
+        match (var, value) {
+            (Arg::Var(name), Arg::Int(v)) if self.prog.subjects.iter().any(|s| &s.name == name && s.kind == "float") => {
+                format!("{:?}", *v as f64 / crate::float::SCALE as f64)
+            }
+            _ => self.arg(value),
+        }
+    }
+
     fn native(&mut self, c: &Call) -> Option<String> {
         let f = c.func.as_str();
         if self.prog.user_functions.iter().any(|u| u == f) {
@@ -335,15 +345,19 @@ impl<'a> Py<'a> {
             }
             "ui_state_toggle" => format!("H.state_toggle({}, {})", self.arg(&a[0]), self.arg(&a[1])),
             "ui_flex_baseline" => format!("H.flex_baseline({})", self.arg(&a[0])),
-            "ui_subject_inc" => format!("{}.inc({})", self.arg(&a[0]), self.arg(&a[1])),
-            "lv_subject_set_int" | "lv_subject_set_string" => format!("{}.set({})", self.arg(&a[0]), self.arg(&a[1])),
+            "ui_subject_inc" => format!("{}.inc({})", self.arg(&a[0]), self.number(&a[0], &a[1])),
+            "lv_subject_set_int" => format!("{}.set({})", self.arg(&a[0]), self.number(&a[0], &a[1])),
+            "lv_subject_set_string" => format!("{}.set({})", self.arg(&a[0]), self.arg(&a[1])),
+            "ui_label_bind_float" => format!("H.bind_text({}, {}, {})", self.arg(&a[0]), self.arg(&a[1]), self.arg(&a[2])),
+            "ui_arc_bind_float" => format!("H.bind_value({}, {}, \"arc\")", self.arg(&a[0]), self.arg(&a[1])),
+            "ui_slider_bind_float" => format!("H.bind_value({}, {}, \"slider\")", self.arg(&a[0]), self.arg(&a[1])),
             "lv_label_bind_text" => format!("H.bind_text({}, {}, {})", self.arg(&a[0]), self.arg(&a[1]), self.arg(&a[2])),
             "lv_arc_bind_value" => format!("H.bind_value({}, {}, \"arc\")", self.arg(&a[0]), self.arg(&a[1])),
             "lv_slider_bind_value" => format!("H.bind_value({}, {}, \"slider\")", self.arg(&a[0]), self.arg(&a[1])),
             "lv_roller_bind_value" => format!("H.bind_value({}, {}, \"roller\")", self.arg(&a[0]), self.arg(&a[1])),
             "lv_dropdown_bind_value" => format!("H.bind_value({}, {}, \"dropdown\")", self.arg(&a[0]), self.arg(&a[1])),
             "lv_obj_bind_checked" => format!("H.bind_checked({}, {})", self.arg(&a[0]), self.arg(&a[1])),
-            "lv_obj_bind_flag_if_eq" => format!("H.bind_flag_if_eq({}, {}, {}, {})", self.arg(&a[0]), self.arg(&a[1]), self.arg(&a[2]), self.arg(&a[3])),
+            "lv_obj_bind_flag_if_eq" => format!("H.bind_flag_if_eq({}, {}, {}, {})", self.arg(&a[0]), self.arg(&a[1]), self.arg(&a[2]), self.number(&a[1], &a[3])),
             "ui_anim_start" => {
                 let prop = match &a[1] {
                     Arg::Const(k) => k.trim_start_matches("UI_ANIM_").to_ascii_lowercase(),
@@ -428,7 +442,9 @@ class Var:
             cb(value)
 
     def inc(self, delta):
-        self.set(self.value + delta)
+        value = self.value + delta
+        # floats keep three decimals, so that steps like 0.2 do not drift
+        self.set(round(value, 3) if isinstance(value, float) else value)
 
     def observe(self, cb):
         self._observers.append(cb)
@@ -456,6 +472,8 @@ def bind_value(obj, var, kind):
         get, put = obj.get_selected, obj.set_selected
 
     def update(v):
+        # arcs and sliders move in whole numbers: they show the nearest one to a float
+        v = int(round(v))
         if get() != v:
             put(v)
 
@@ -806,7 +824,11 @@ pub fn generate(p: &Project, project_dir: Option<&Path>, flavor: Flavor) -> Resu
     if !prog.subjects.is_empty() {
         let _ = writeln!(ui, "# Variables: change them with `.set(value)`, bound widgets follow");
         for sj in &prog.subjects {
-            let init = if sj.kind == "string" { py_string(sj.init.as_str().unwrap_or("")) } else { sj.init.as_i64().unwrap_or(0).to_string() };
+            let init = match sj.kind.as_str() {
+                "string" => py_string(sj.init.as_str().unwrap_or("")),
+                "float" => format!("{:?}", sj.init.as_f64().unwrap_or(0.0)),
+                _ => sj.init.as_i64().unwrap_or(0).to_string(),
+            };
             let _ = writeln!(ui, "{} = H.Var({init})", sj.var);
         }
         ui.push('\n');

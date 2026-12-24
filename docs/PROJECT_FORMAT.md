@@ -41,6 +41,8 @@ Icons can be mixed with ordinary text: when the UI uses a named glyph (or an ico
 
 `export.build_system` picks the build file written next to the sources: `cmake` (a plain CMake library, the default), `esp_idf` (an `idf_component_register` component with an explicit source list requiring `export.lvgl_component`: `lvgl__lvgl` for the component registry package, `lvgl` for LVGL copied into `components/`) or `none`.
 
+A variable's `kind` is `int`, `float` or `string`. A `float` has three decimal places and a `value` within ±2000000. In C it is an integer subject holding thousandths, so that steps such as 0.2 add up exactly and neither `LV_USE_FLOAT` nor a recent LVGL is needed: use `ui_subject_set_float()` / `ui_subject_get_float()` from `ui_helpers.h`. The Python exports and ESPHome hold it as an ordinary float. It binds to label text, arcs, sliders (which show the nearest whole number) and `hidden_if_eq`; `checked`, rollers and dropdowns need an `int`.
+
 ## Theme and component bundles
 
 Themes and components can be shared between projects as self-contained JSON bundles: `.lvtheme` (one theme) and `.lvcomp` (one component). Both have `"format": 1` and a `"kind"` (`"theme"` or `"component"`); imports reject unknown formats and the wrong kind. Names that collide with what the project already has are renamed (with a numeric suffix) and references are rewritten. Assets travel inside the bundle as base64 so the file is portable; on import they are written to the project's `assets/` folder (the project must be saved first if new assets have to be written).
@@ -168,8 +170,8 @@ ESPHome-only: C, MicroPython and CircuitPython exports ignore it. In ESPHome it 
 An optional `home_assistant` object on a variable applies only to ESPHome. For example,
 `"home_assistant": {"entity":"climate.study","attribute":"temperature","write":true}`.
 Omit the object for a local variable. The default attribute is empty (entity state) and
-`write` defaults to false. String and Integer variables can read states and attributes.
-Only Integer variables linked to an input_number state, climate temperature, a light
+`write` defaults to false. All variables can read states and attributes. Float variables can
+also write to an input_number state or climate temperature. Only Integer variables linked to an input_number state, climate temperature, a light
 `brightness` attribute, or the state (no attribute) of a writable on/off entity (`switch`,
 `light`, `input_boolean`, `fan`) allow writes. `binary_sensor` state links and other
 attributes are read-only. Widget bindings still refer to the variable by name.

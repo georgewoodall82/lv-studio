@@ -786,7 +786,7 @@ pub struct Component {
 pub struct Variable {
     pub id: Id,
     pub name: String,
-    /// `int`, `string` or `color`.
+    /// `int`, `float` or `string`. A `float` has three decimal places (see [`crate::float`]).
     pub kind: String,
     #[serde(default)]
     pub value: Value,
@@ -890,11 +890,18 @@ impl HomeAssistant {
         if !self.attribute.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
             return Some("Use an attribute key like current_temperature or leave it blank.");
         }
-        if !matches!(kind, "int" | "string") {
-            return Some("Choose an Integer or String variable.");
+        if !matches!(kind, "int" | "float" | "string") {
+            return Some("Choose an Integer, Float or String variable.");
         }
-        if self.write && (kind != "int" || !self.can_write()) {
-            return Some("To send changes, use an Integer with input_number state, climate temperature, light brightness, or a switch/light/input_boolean/fan state.");
+        if kind == "float" && (self.on_off() || self.brightness()) {
+            return Some("Use an Integer variable for on/off states and light brightness.");
+        }
+        if self.write && (kind == "string" || !self.can_write()) {
+            return Some(if kind == "float" {
+                "To send changes, use an input_number state or climate temperature."
+            } else {
+                "To send changes, use an Integer with input_number state, climate temperature, light brightness, or a switch/light/input_boolean/fan state."
+            });
         }
         None
     }

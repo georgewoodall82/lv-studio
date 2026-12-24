@@ -102,7 +102,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("remove_style_ref", "Remove a shared style from a widget.", schema(json!({"widget": widget_ref(), "style": {"type": "string"}, "selector": {"type": "string"}}), &["widget", "style"]), true, false),
         t("add_event", "Add an event handler to a widget: when `trigger` fires, run `action` (see get_catalog -> actions for names and args). Returns only the new event and the widget's event count.", schema(json!({"widget": widget_ref(), "trigger": {"type": "string"}, "action": {"type": "string"}, "args": {"type": "object"}}), &["widget", "trigger", "action"]), true, false),
         t("remove_event", "Remove an event handler by index (see get_widget).", schema(json!({"widget": widget_ref(), "index": {"type": "integer"}}), &["widget", "index"]), true, false),
-        t("create_variable", "Create a variable (LVGL subject) that widgets can bind to.", schema(json!({"name": {"type": "string"}, "kind": {"type": "string", "enum": ["int", "string"]}, "value": {}}), &["name", "kind"]), true, false),
+        t("create_variable", "Create a variable (LVGL subject) that widgets can bind to.", schema(json!({"name": {"type": "string"}, "kind": {"type": "string", "enum": ["int", "float", "string"], "description": "float has three decimal places"}, "value": {}}), &["name", "kind"]), true, false),
         t("update_variable", "Change a variable's initial value or rename it.", schema(json!({"name": {"type": "string"}, "value": {}, "rename": {"type": "string"}}), &["name"]), true, false),
         t("delete_variable", "Delete a variable.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("bind", "Bind a widget property to a variable: prop is text (label), value (arc/slider/roller/dropdown), checked or hidden_if_eq.", schema(json!({"widget": widget_ref(), "prop": {"type": "string", "enum": ["text", "value", "checked", "hidden_if_eq"]}, "variable": {"type": "string"}, "format": {"type": "string", "description": "printf format for text, e.g. \"%d%%\""}, "value": {"type": "integer"}}), &["widget", "prop", "variable"]), true, false),
@@ -410,7 +410,7 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             let id = p.variables.iter().find(|v| v.name == name).ok_or_else(|| format!("no variable named `{name}`"))?.id;
             if let Some(v) = args.get("value") {
                 let var = p.variables.iter_mut().find(|v| v.id == id).unwrap();
-                var.value = if var.kind == "int" { json!(v.as_i64().ok_or("int variable needs a number")?) } else { json!(v.as_str().ok_or("string variable needs a string")?) };
+                var.value = ops::variable_value(&var.kind, v)?;
             }
             if let Some(new) = opt_str(args, "rename") {
                 ops::rename_variable(p, id, new)?;

@@ -813,18 +813,27 @@ impl<'a> Ctx<'a> {
 
         // ---- bindings ---------------------------------------------------------------------
         for b in &w.bindings {
-            if self.p.variable(&b.variable).is_none() {
+            let Some(var_kind) = self.p.variable(&b.variable).map(|v| v.kind.clone()) else {
                 self.warnings.push(format!("`{}` binds to missing variable `{}`", w.name, b.variable));
                 continue;
-            }
+            };
             let vref = Arg::Var(b.variable.clone());
+            let float = var_kind == "float";
             match (b.prop.as_str(), w.kind.as_str()) {
                 ("text", "label") => {
                     // an empty format means "show the variable as is"
-                    let kind = self.p.variable(&b.variable).map(|v| v.kind.clone()).unwrap_or_default();
-                    let fmt = if b.format.is_empty() { super::ops::default_text_format(&kind).to_string() } else { b.format.clone() };
+                    let fmt = if b.format.is_empty() { super::ops::default_text_format(&var_kind).to_string() } else { b.format.clone() };
                     let fmt = self.text(&fmt);
-                    out.push(call("lv_label_bind_text", vec![o(), vref, s(&fmt)]));
+                    if float {
+                        out.push(call("ui_label_bind_float", vec![o(), vref, s(&crate::float::label_format(&fmt))]));
+                    } else {
+                        out.push(call("lv_label_bind_text", vec![o(), vref, s(&fmt)]));
+                    }
+                }
+                ("value", "arc") if float => out.push(call("ui_arc_bind_float", vec![o(), vref])),
+                ("value", "slider") if float => out.push(call("ui_slider_bind_float", vec![o(), vref])),
+                ("value", "roller" | "dropdown") | ("checked", _) if float => {
+                    self.warnings.push(format!("binding `{}` of `{}` needs an integer variable; `{}` is a float", b.prop, w.name, b.variable));
                 }
                 ("value", "arc") => out.push(call("lv_arc_bind_value", vec![o(), vref])),
                 ("value", "slider") => out.push(call("lv_slider_bind_value", vec![o(), vref])),
@@ -832,7 +841,10 @@ impl<'a> Ctx<'a> {
                 ("value", "roller") => out.push(call("lv_roller_bind_value", vec![o(), vref])),
                 ("value", "dropdown") => out.push(call("lv_dropdown_bind_value", vec![o(), vref])),
                 ("checked", _) => out.push(call("lv_obj_bind_checked", vec![o(), vref])),
-                ("hidden_if_eq", _) => out.push(call("lv_obj_bind_flag_if_eq", vec![o(), vref, c("LV_OBJ_FLAG_HIDDEN"), i(b.value)])),
+                ("hidden_if_eq", _) => {
+                    let value = if float { i64::from(b.value) * crate::float::SCALE } else { i64::from(b.value) };
+                    out.push(call("lv_obj_bind_flag_if_eq", vec![o(), vref, c("LV_OBJ_FLAG_HIDDEN"), i(value)]));
+                }
                 (prop, kind) => self.warnings.push(format!("binding `{prop}` is not supported on `{kind}` (`{}`)", w.name)),
             }
         }
@@ -1321,15 +1333,26 @@ impl<'a> Ctx<'a> {
                 let name = sarg("variable");
                 match self.p.variable(&name) {
                     Some(var) if var.kind == "string" => out.push(call("lv_subject_set_string", vec![Arg::Var(name), Arg::Str(self.text(&sarg("value")))])),
+                    Some(var) if var.kind == "float" => {
+                        let v = sarg("value").trim().parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(0.0);
+                        out.push(call("lv_subject_set_int", vec![Arg::Var(name), i(crate::float::thousandths(v))]));
+                    }
                     Some(_) => out.push(call("lv_subject_set_int", vec![Arg::Var(name), i(sarg("value").trim().parse::<i64>().unwrap_or(0))])),
                     None => self.warnings.push(format!("action uses missing variable `{name}`")),
                 }
             }
             "increment_variable" => {
                 let name = sarg("variable");
+                let delta = args.get("delta").and_then(|v| v.as_f64()).unwrap_or(0.0);
                 match self.p.variable(&name) {
-                    Some(var) if var.kind == "int" => out.push(call("ui_subject_inc", vec![Arg::Var(name), i(narg("delta"))])),
-                    Some(_) => self.warnings.push(format!("variable `{name}` is not an integer")),
+                    Some(var) if var.kind == "int" => {
+                        if delta.fract() != 0.0 {
+                            self.warnings.push(format!("variable `{name}` is an integer: a step of {delta} is rounded to {}; make it a float variable to keep the decimals", delta.round()));
+                        }
+                        out.push(call("ui_subject_inc", vec![Arg::Var(name), i(delta.round() as i64)]));
+                    }
+                    Some(var) if var.kind == "float" => out.push(call("ui_subject_inc", vec![Arg::Var(name), i(crate::float::thousandths(delta))])),
+                    Some(_) => self.warnings.push(format!("variable `{name}` is not a number")),
                     None => self.warnings.push(format!("action uses missing variable `{name}`")),
                 }
             }

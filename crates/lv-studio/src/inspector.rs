@@ -1690,7 +1690,7 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
             _ => "checked",
         };
         if !w.bindings.iter().any(|b| b.prop == prop) {
-            let var = match refs.variables.iter().find(|(_, kind)| !esphome || prop == "text" || kind == "int") {
+            let var = match refs.variables.iter().find(|(_, kind)| !esphome || prop == "text" || kind != "string") {
                 Some((v, _)) => Some(v.clone()),
                 None => {
                     // nothing to bind to yet: make a starter variable instead of sending the user away
@@ -1767,13 +1767,16 @@ fn events_tab(ui: &mut Ui, cx: &mut Cx, id: Id, refs: &Refs) {
                         }
                     });
                     let names: Vec<String> = refs.variables.iter()
-                        .filter(|(_, k)| !esphome || b.prop == "text" || k == "int")
+                        .filter(|(_, k)| !esphome || b.prop == "text" || k != "string")
                         .map(|(n, _)| n.clone()).collect();
                     let old_var = b.variable.clone();
                     fields::row(ui, "Variable", |ui| fields::name_combo(ui, ("bvar", id, i), &names, &mut b.variable, false));
                     let (vkind, vval) = vars.get(&b.variable).cloned().unwrap_or(("int".into(), json!(0)));
                     if esphome && b.prop != "text" && vkind == "string" {
-                        fields::warn_label(ui, "Choose an Integer variable for this control.");
+                        fields::warn_label(ui, "Choose a number variable for this control.");
+                    }
+                    if vkind == "float" && matches!(b.prop.as_str(), "value" | "checked") && (b.prop == "checked" || matches!(w.kind.as_str(), "roller" | "dropdown")) {
+                        fields::warn_label(ui, "This needs an Integer variable.");
                     }
                     if b.variable != old_var && b.prop == "text" {
                         // keep the user's wording, only switch %d <-> %s

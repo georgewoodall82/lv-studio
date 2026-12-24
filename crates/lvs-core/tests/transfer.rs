@@ -573,7 +573,7 @@ fn bundles_reject_bad_format_kind_and_malformed_content() {
     let err = import_component(&mut p, &bad_prop, None).unwrap_err();
     assert!(err.contains("unknown style property"), "{err}");
     let mut bad_var = comp.clone();
-    bad_var.variables.push(TransferVariable { name: "v".into(), kind: "float".into(), value: json!(1), home_assistant: None });
+    bad_var.variables.push(TransferVariable { name: "v".into(), kind: "double".into(), value: json!(1), home_assistant: None });
     let err = import_component(&mut p, &bad_var, None).unwrap_err();
     assert!(err.contains("unknown kind"), "{err}");
     let mut bad_asset = comp.clone();

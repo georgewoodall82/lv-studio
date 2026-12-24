@@ -76,6 +76,16 @@ fn check_version(version: &str) {
     ops::patch_widget(&mut p, nav, &json!({"current_on": first})).unwrap();
     ops::add_event(&mut p, nav, "clicked", "change_screen", json!({"screen": "second"})).unwrap();
 
+    // a float variable: its helpers and every way of using it
+    ops::add_variable(&mut p, "setpoint", "float", json!(21.5)).unwrap();
+    for (kind, prop, format) in [("label", "text", "%.1f °C"), ("arc", "value", ""), ("slider", "value", "")] {
+        let w = ops::add_widget(&mut p, home, kind, None).unwrap();
+        p.find_mut(w).unwrap().bindings.push(model::Binding { prop: prop.into(), variable: "setpoint".into(), format: format.into(), value: 0 });
+    }
+    let up = ops::add_widget(&mut p, home, "button", None).unwrap();
+    ops::add_event(&mut p, up, "clicked", "increment_variable", json!({"variable": "setpoint", "delta": 0.2})).unwrap();
+    ops::add_event(&mut p, up, "long_pressed", "set_variable", json!({"variable": "setpoint", "value": "19.5"})).unwrap();
+
     p.export.lvgl_version = version.into();
     let issues = validate::validate(&p);
     assert!(issues.iter().all(|i| i.level != validate::Level::Error), "{issues:#?}");
@@ -149,4 +159,30 @@ fn printer_example_compiles_and_renders() {
             assert!(r.rect.w < 2000 && r.rect.h < 2000, "{}: widget {} has size {}x{}", sc.name, r.id, r.rect.w, r.rect.h);
         }
     }
+}
+
+/// `ui_format_float` in the generated helpers and `float::format`, which the preview uses, give the same text.
+#[test]
+fn generated_float_formatting_matches_the_preview() {
+    let helpers = lvs_core::ir::helpers_c(&lvs_core::compat::Target::latest(), true, true);
+    let from = helpers.find("static void ui_format_float").unwrap();
+    let to = helpers.find("static uint32_t ui_float_event").unwrap();
+    let formats = ["%g", "%.0f", "%.1f °C", "%.2f", "%.3f", "%.5g", "set %g%% of %.1f", "plain"];
+    let values: [i64; 16] = [0, 1, -1, 5, -5, 49, 50, -400, -500, 999, 1_000, 21_500, -21_505, 123_456_789, 2_000_000_000, -2_000_000_000];
+    let list = |v: Vec<String>| v.join(", ");
+    let program = format!(
+        "#include <stdint.h>\n#include <stdio.h>\n#define lv_snprintf snprintf\n{}\nint main(void)\n{{\n    static const char * const formats[] = {{{}}};\n    static const int32_t values[] = {{{}}};\n    char out[128];\n    for(unsigned f = 0; f < sizeof(formats) / sizeof(*formats); f++)\n        for(unsigned v = 0; v < sizeof(values) / sizeof(*values); v++) {{\n            ui_format_float(out, sizeof(out), formats[f], values[v]);\n            puts(out);\n        }}\n    return 0;\n}}\n",
+        &helpers[from..to],
+        list(formats.iter().map(|f| codegen::c_string(f)).collect()),
+        list(values.iter().map(|v| v.to_string()).collect()),
+    );
+    let tmp = std::env::temp_dir().join(format!("lvs_float_format_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).unwrap();
+    std::fs::write(tmp.join("f.c"), program).unwrap();
+    let cc = Command::new("cc").args(["-std=gnu11", "-Wall", "-Wextra", "-Werror", "-o"]).arg(tmp.join("f")).arg(tmp.join("f.c")).output().unwrap();
+    assert!(cc.status.success(), "{}", String::from_utf8_lossy(&cc.stderr));
+    let out = String::from_utf8(Command::new(tmp.join("f")).output().unwrap().stdout).unwrap();
+    let expected: Vec<String> = formats.iter().flat_map(|f| values.iter().map(|v| lvs_core::float::format(f, *v))).collect();
+    assert_eq!(out.lines().collect::<Vec<_>>(), expected);
+    std::fs::remove_dir_all(&tmp).ok();
 }

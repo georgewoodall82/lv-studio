@@ -122,6 +122,32 @@ fn renaming_a_component_keeps_its_instances() {
 }
 
 #[test]
+fn float_variables_reach_c_in_thousandths() {
+    let mut p = templates::thermostat();
+    let without = codegen::generate(&p, None).unwrap().0;
+    let helpers = |files: &[codegen::GeneratedFile]| files.iter().find(|f| f.path == "ui_helpers.c").unwrap().as_str().to_string();
+    assert!(!helpers(&without).contains("ui_format_float"), "only projects with a float get the float helpers");
+
+    ops::add_variable(&mut p, "level", "float", json!(21.5004)).unwrap();
+    assert_eq!(p.variable("level").unwrap().value, json!(21.5));
+    assert!(ops::add_variable(&mut p, "huge", "float", json!(1e12)).is_err());
+    let screen = p.screens[0].id;
+    let button = ops::add_widget(&mut p, screen, "button", None).unwrap();
+    ops::add_event(&mut p, button, "clicked", "increment_variable", json!({"variable": "level", "delta": -0.2})).unwrap();
+    let (files, warnings) = codegen::generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let all: String = files.iter().filter(|f| f.path.ends_with(".c")).map(|f| f.as_str()).collect();
+    assert!(all.contains("lv_subject_set_int(ui_var_level, 21500);"), "initial value in thousandths");
+    assert!(all.contains("ui_subject_inc(ui_var_level, -200);"));
+    assert!(helpers(&files).contains("ui_format_float"));
+
+    // a whole-number variable cannot take a fraction: the export says so
+    ops::add_event(&mut p, button, "clicked", "increment_variable", json!({"variable": "target_temp", "delta": 0.5})).unwrap();
+    let warnings = codegen::generate(&p, None).unwrap().1;
+    assert!(warnings.iter().any(|w| w.contains("target_temp") && w.contains("float")), "{warnings:?}");
+}
+
+#[test]
 fn undo_redo_and_sync() {
     let mut s = Session::new(templates::blank("t", 320, 240));
     let sc = s.project.screens[0].id;

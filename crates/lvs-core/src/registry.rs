@@ -213,7 +213,7 @@ pub static ENUMS: &[EnumDef] = &[
         ("gesture_bubble", "Gesture bubble"), ("adv_hittest", "Advanced hit test"),
         ("ignore_layout", "Ignore layout"), ("floating", "Floating"), ("overflow_visible", "Overflow visible"),
     ]),
-    enum_def!("variable_kind", "", [("int", "Integer"), ("string", "String")]),
+    enum_def!("variable_kind", "", [("int", "Integer"), ("float", "Float"), ("string", "String")]),
     enum_def!("bind_prop", "", [("text", "Label text"), ("value", "Value (slider, arc, roller, dropdown)"), ("checked", "Checked state"), ("hidden_if_eq", "Hide when variable equals…")]),
 ];
 
@@ -792,7 +792,7 @@ pub fn actions() -> &'static [ActionDef] {
             ActionDef { kind: "add_flag", label: "Add flag", args: vec![target(), en("flag", "Flag", "flag", "\"hidden\"", "")] },
             ActionDef { kind: "clear_flag", label: "Clear flag", args: vec![target(), en("flag", "Flag", "flag", "\"hidden\"", "")] },
             ActionDef { kind: "set_variable", label: "Set variable", args: vec![pd("variable", "Variable", Variable, "\"\"", ""), text("value", "Value", "\"0\"", "")] },
-            ActionDef { kind: "increment_variable", label: "Increment variable", args: vec![pd("variable", "Variable", Variable, "\"\"", ""), int("delta", "Delta", -100000, 100000, "1", "")] },
+            ActionDef { kind: "increment_variable", label: "Increment variable", args: vec![pd("variable", "Variable", Variable, "\"\"", ""), pd("delta", "Delta", PropKind::Float { min: -100000.0, max: 100000.0 }, "1", "")] },
             ActionDef { kind: "play_animation", label: "Play animation", args: vec![pd("animation", "Animation", Animation, "\"\"", "")] },
             ActionDef { kind: "call_function", label: "Call C function", args: vec![text("name", "Function name", "\"my_handler\"", "")] },
         ]

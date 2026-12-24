@@ -253,6 +253,11 @@ struct W {
     list_item: bool,
 }
 
+/// A C++ float literal for a number of thousandths.
+fn float_literal(thousandths: i64) -> String {
+    format!("{:?}f", thousandths as f64 / crate::float::SCALE as f64)
+}
+
 #[derive(Clone)]
 enum Bind {
     Text(String),
@@ -902,13 +907,13 @@ impl<'a> Gen<'a> {
                 let name = self.nodes[n].name.clone();
                 self.warn(format!("the start tab / tile of `{name}` cannot be set by ESPHome's configuration, the first one is shown"));
             }
-            "lv_label_bind_text" | "lv_arc_bind_value" | "lv_slider_bind_value" | "lv_spinbox_bind_value" | "lv_roller_bind_value" | "lv_dropdown_bind_value" | "lv_obj_bind_checked" | "lv_obj_bind_flag_if_eq" => {
+            "lv_label_bind_text" | "lv_arc_bind_value" | "lv_slider_bind_value" | "lv_spinbox_bind_value" | "lv_roller_bind_value" | "lv_dropdown_bind_value" | "lv_obj_bind_checked" | "lv_obj_bind_flag_if_eq" | "ui_label_bind_float" | "ui_arc_bind_float" | "ui_slider_bind_float" => {
                 let Some(Arg::Var(vn)) = a.get(1) else { return };
                 let var = self.nodes[n].var.clone();
                 let b = match f {
-                    "lv_label_bind_text" => Bind::Text(arg_s(2)),
-                    "lv_arc_bind_value" => Bind::Value("arc"),
-                    "lv_slider_bind_value" => Bind::Value("slider"),
+                    "lv_label_bind_text" | "ui_label_bind_float" => Bind::Text(arg_s(2)),
+                    "lv_arc_bind_value" | "ui_arc_bind_float" => Bind::Value("arc"),
+                    "lv_slider_bind_value" | "ui_slider_bind_float" => Bind::Value("slider"),
                     "lv_spinbox_bind_value" => Bind::Value("spinbox"),
                     "lv_roller_bind_value" => Bind::Value("roller"),
                     "lv_dropdown_bind_value" => Bind::Value("dropdown"),
@@ -1062,7 +1067,11 @@ impl<'a> Gen<'a> {
                 "ui_subject_inc" | "lv_subject_set_int" | "lv_subject_set_string" => {
                     if let Some(Arg::Var(vn)) = a.first() {
                         let g = self.global_id(vn);
+                        let float = self.var_kind(vn) == "float";
                         let code = match (f, a.get(1)) {
+                            // the IR counts floats in thousandths; ESPHome keeps a real float, rounded so steps do not drift
+                            ("ui_subject_inc", Some(Arg::Int(d))) if float => format!("id({g}) = std::round((id({g}) + {}) * 1000.0f) / 1000.0f;", float_literal(*d)),
+                            ("lv_subject_set_int", Some(Arg::Int(v))) if float => format!("id({g}) = {};", float_literal(*v)),
                             ("ui_subject_inc", Some(Arg::Int(d))) => format!("id({g}) += {d};"),
                             ("lv_subject_set_int", Some(Arg::Int(v))) => format!("id({g}) = {v};"),
                             ("lv_subject_set_string", Some(Arg::Str(s))) => format!("id({g}) = {};", crate::codegen::c_string(s)),
@@ -1334,7 +1343,11 @@ impl<'a> Gen<'a> {
                             _ => None,
                         }).unwrap_or(0);
                         let scale = 10_u64.pow(decimals.min(10));
-                        Some(format!("id({g}) = lroundf(lv_spinbox_get_value(ui_obj(id({id}))) / {scale}.0f);"))
+                        if self.var_kind(&vn) == "float" {
+                            Some(format!("id({g}) = lv_spinbox_get_value(ui_obj(id({id}))) / {scale}.0f;"))
+                        } else {
+                            Some(format!("id({g}) = lroundf(lv_spinbox_get_value(ui_obj(id({id}))) / {scale}.0f);"))
+                        }
                     }
                     Bind::Value("roller") => Some(format!("id({g}) = lv_roller_get_selected(ui_obj(id({id})));")),
                     Bind::Value(_) => Some(format!("id({g}) = lv_dropdown_get_selected(ui_obj(id({id})));")),
@@ -2146,11 +2159,14 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
         }
         if !prog.subjects.is_empty() {
             for s in &prog.subjects {
-                let string = s.kind == "string";
-                let init = if string { crate::codegen::c_string(s.init.as_str().unwrap_or("")) } else { s.init.as_i64().unwrap_or(0).to_string() };
+                let (ty, init) = match s.kind.as_str() {
+                    "string" => ("std::string", crate::codegen::c_string(s.init.as_str().unwrap_or(""))),
+                    "float" => ("float", format!("{:?}", s.init.as_f64().unwrap_or(0.0))),
+                    _ => ("int", s.init.as_i64().unwrap_or(0).to_string()),
+                };
                 gl.push(m(vec![
                     ("id", Y::P(g.global_id(&s.name))),
-                    ("type", Y::P(if string { "std::string".into() } else { "int".into() })),
+                    ("type", Y::P(ty.into())),
                     ("restore_value", Y::P("no".into())),
                     ("initial_value", Y::S(init)),
                 ]));
@@ -2163,7 +2179,8 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
     let mut boot_scripts: Vec<Y> = vec![];
     for (vn, bs) in g.binds.clone() {
         let gid = g.global_id(&vn);
-        let string = g.var_kind(&vn) == "string";
+        let kind = g.var_kind(&vn);
+        let (string, float) = (kind == "string", kind == "float");
         let mut acts: Vec<Y> = vec![];
         for (wv, b) in bs {
             let Some(&n) = g.by_var.get(&wv) else { continue };
@@ -2175,9 +2192,9 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
             match b {
                 Bind::Text(fmt) => {
                     let fmt = if fmt.is_empty() {
-                        if string { "%s".into() } else { "%d".into() }
+                        crate::ops::default_text_format(&kind).into()
                     } else if g.links.contains_key(vn.as_str()) {
-                        crate::ops::template_to_format(&crate::ops::format_to_template(&fmt), if string { "string" } else { "int" })
+                        crate::ops::template_to_format(&crate::ops::format_to_template(&fmt), &kind)
                     } else {
                         fmt
                     };
@@ -2190,6 +2207,8 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
                     }
                 }
                 Bind::Value(kind) => {
+                    // arcs, sliders and the like take whole numbers; a spinbox has decimal places
+                    let value = if float && kind != "spinbox" { format!("return lroundf(id({gid}));") } else { format!("return id({gid});") };
                     let (key, field) = match kind {
                         "arc" => ("lvgl.arc.update", "value"),
                         "slider" => ("lvgl.slider.update", "value"),
@@ -2197,10 +2216,13 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str) -> Result<(Vec<G
                         "roller" => ("lvgl.roller.update", "selected_index"),
                         _ => ("lvgl.dropdown.update", "selected_index"),
                     };
-                    acts.push(m(vec![(key, m(vec![("id", Y::P(id)), (field, Y::Lam(format!("return id({gid});")))]))]));
+                    acts.push(m(vec![(key, m(vec![("id", Y::P(id)), (field, Y::Lam(value))]))]));
                 }
                 Bind::Checked => acts.push(m(vec![("lvgl.widget.update", m(vec![("id", Y::P(id)), ("state", m(vec![("checked", Y::Lam(format!("return id({gid}) != 0;")))]))]))])),
-                Bind::HiddenIfEq(v) => acts.push(m(vec![("lvgl.widget.update", m(vec![("id", Y::P(id)), ("hidden", Y::Lam(format!("return id({gid}) == {v};")))]))])),
+                Bind::HiddenIfEq(v) => {
+                    let v = if float { float_literal(v) } else { v.to_string() };
+                    acts.push(m(vec![("lvgl.widget.update", m(vec![("id", Y::P(id)), ("hidden", Y::Lam(format!("return id({gid}) == {v};")))]))]))
+                }
             }
         }
         let sid = format!("{}_update_{}", prog.prefix, vn);

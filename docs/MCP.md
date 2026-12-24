@@ -309,7 +309,7 @@ Create a variable (LVGL subject) that widgets can bind to.
 | argument | | description |
 |---|---|---|
 | `name` | string · required |  |
-| `kind` | string · required |  |
+| `kind` | string · required | float has three decimal places |
 | `value` | any |  |
 
 #### `update_variable`

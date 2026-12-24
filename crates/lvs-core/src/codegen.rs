@@ -256,6 +256,7 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
         Target::latest()
     });
     let has_vars = !prog.subjects.is_empty();
+    let has_floats = prog.subjects.iter().any(|s| s.kind == "float");
     if has_vars && !target.has("observer") {
         warnings.push(format!("variables need LVGL {} or newer (the observer): they are left out of the code generated for {}", Target::feature_since("observer").unwrap_or_default(), target.label()));
     }
@@ -308,8 +309,8 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
     }
 
     // ---- ui_helpers --------------------------------------------------------------------
-    files.push(GeneratedFile::text("ui_helpers.h", banner("ui_helpers.h") + &helpers_h(&target, has_vars)));
-    files.push(GeneratedFile::text("ui_helpers.c", banner("ui_helpers.c") + &helpers_c(&target, has_vars)));
+    files.push(GeneratedFile::text("ui_helpers.h", banner("ui_helpers.h") + &helpers_h(&target, has_vars, has_floats)));
+    files.push(GeneratedFile::text("ui_helpers.c", banner("ui_helpers.c") + &helpers_c(&target, has_vars, has_floats)));
 
     // ---- ui_events (user owned) --------------------------------------------------------
     {
@@ -427,7 +428,7 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
             let _ = writeln!(c, "\n{ind}/* Variables */");
             for s in subjects {
                 let string = s.kind == "string";
-                let init = if string { c_string(s.init.as_str().unwrap_or("")) } else { s.init.as_i64().unwrap_or(0).to_string() };
+                let init = if string { c_string(s.init.as_str().unwrap_or("")) } else { s.int_init().to_string() };
                 for line in target.subject_init(&s.var, string, &init) {
                     let _ = writeln!(c, "{ind}{line}");
                 }
@@ -543,6 +544,10 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
             let _ = writeln!(readme, "\nVariables are `lv_subject_t *` subjects named `{prefix}_var_<name>`; change them with `lv_subject_set_int({prefix}_var_<name>, value)` and bound widgets update themselves.");
         } else {
             let _ = writeln!(readme, "\nVariables are `lv_subject_t` objects named `{prefix}_var_<name>`; change them with `lv_subject_set_int(&{prefix}_var_<name>, value)` and bound widgets update themselves.");
+        }
+        if has_floats {
+            let r = target.subject_ref(&format!("{prefix}_var_<name>"));
+            let _ = writeln!(readme, "\nFloat variables are integer subjects holding thousandths (three decimal places). Change them with `ui_subject_set_float({r}, value)` and read them with `ui_subject_get_float({r})` from `ui_helpers.h`; `lv_subject_set_int` would take 21500 for 21.5.");
         }
     }
     let _ = writeln!(readme, "\n## Required `lv_conf.h` settings\n");

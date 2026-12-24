@@ -577,7 +577,11 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
         let hint = |ui: &mut Ui, s: &str| fields::hint_text(ui, s);
         hint(ui, "Shared by all widgets using this variable. Enables the ESPHome API. Configure encryption on the panel.");
         ui.label("Entity ID");
-        let example = if v.kind == "int" { "input_number.brightness or switch.desk_lamp" } else { "sensor.living_room" };
+        let example = match v.kind.as_str() {
+            "int" => "input_number.brightness or switch.desk_lamp",
+            "float" => "input_number.target or climate.living_room",
+            _ => "sensor.living_room",
+        };
         if ui.add(egui::TextEdit::singleline(&mut h.entity).desired_width(f32::INFINITY).hint_text(example)).changed() {
             h.entity = h.entity.trim().to_owned();
         }
@@ -592,7 +596,8 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
                 }
             });
         }
-        if v.kind == "int" && (h.can_write() || h.write) {
+        let number = v.kind != "string";
+        if number && (h.can_write() || h.write) {
             ui.horizontal(|ui| {
                 theme::toggle(ui, &mut h.write);
                 ui.label(theme::body("Send changes to Home Assistant"));
@@ -608,13 +613,13 @@ pub fn home_assistant_editor(ui: &mut Ui, v: &mut Variable) {
                     hint(ui, "Brightness is 0-100%.");
                 }
             }
-        } else if v.kind == "int" {
+        } else if number {
             hint(ui, "Read only. To send edits, use an input_number state, climate setpoint, light brightness, or a switch/light/input_boolean/fan state.");
         }
         if let Some(problem) = h.problem(&v.kind) {
             fields::warn_label(ui, problem);
         } else if v.kind == "int" {
-            hint(ui, "Rounded to whole numbers. Match the control range to the entity. Use String for exact label text.");
+            hint(ui, "Rounded to whole numbers. Match the control range to the entity. Use Float to keep decimals.");
         }
     });
 }
@@ -699,7 +704,7 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                             let avail = (ui.available_width() - 2.0).max(120.0);
                             let chev_w = if esphome { theme::TINY_ICON_HIT } else { 0.0 };
                             let warn_w = if warning.is_some() { 16.0 } else { 0.0 };
-                            let kind_w = 62.0;
+                            let kind_w = 70.0;
                             let gaps = theme::S2 * if esphome { 4.0 } else { 3.0 };
                             let rest = avail - chev_w - warn_w - kind_w - theme::TINY_ICON_HIT - gaps;
                             let value_w = (value_text_w + 18.0).clamp(40.0, (rest * 0.45).max(40.0));
@@ -744,9 +749,14 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                                     egui::ComboBox::from_id_salt(("var-kind", v.id))
                                         .width(kind_w)
                                         .truncate()
-                                        .selected_text(if kind == "int" { "Int" } else { "Text" })
+                                        .selected_text(match kind.as_str() {
+                                            "int" => "Int",
+                                            "float" => "Float",
+                                            _ => "Text",
+                                        })
                                         .show_ui(ui, |ui| {
                                             ui.selectable_value(&mut kind, "int".to_string(), "Integer");
+                                            ui.selectable_value(&mut kind, "float".to_string(), "Float (decimals)");
                                             ui.selectable_value(&mut kind, "string".to_string(), "Text (string)");
                                         })
                                 })
@@ -757,13 +767,27 @@ fn data_tab(ui: &mut Ui, cx: &mut Cx) {
                                 if let Some(h) = &mut v.home_assistant {
                                     h.write = false;
                                 }
-                                v.value = if kind == "int" { json!(0) } else { json!("") };
+                                // numbers keep their value when switching between whole and decimal
+                                let n = v.value.as_f64().unwrap_or(0.0);
+                                v.value = match kind.as_str() {
+                                    "int" => json!(n.round() as i64),
+                                    "float" => json!(lvs_core::float::round(n)),
+                                    _ => json!(""),
+                                };
                             }
                             if v.kind == "int" {
                                 let mut n = v.value.as_i64().unwrap_or(0);
                                 let rv = ui.add_sized([value_w, theme::H_MD], egui::DragValue::new(&mut n));
                                 if rv.changed() {
                                     v.value = json!(n);
+                                }
+                                let _ = rv.on_hover_text("Default value");
+                            } else if v.kind == "float" {
+                                let mut n = v.value.as_f64().unwrap_or(0.0);
+                                let limit = lvs_core::float::LIMIT;
+                                let rv = ui.add_sized([value_w, theme::H_MD], egui::DragValue::new(&mut n).speed(0.1).range(-limit..=limit).max_decimals(3));
+                                if rv.changed() {
+                                    v.value = json!(lvs_core::float::round(n));
                                 }
                                 let _ = rv.on_hover_text("Default value");
                             } else {

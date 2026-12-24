@@ -55,7 +55,8 @@ The fields:
 Pick the variable's type with the link in mind:
 
 * **String** shows text or a number exactly as received, such as `18.5`. It is read-only and is the right choice for labels.
-* **Integer** rounds incoming numbers to the nearest whole unit. Controls and writes need an Integer variable.
+* **Integer** rounds incoming numbers to the nearest whole unit. Controls and writes need a number variable.
+* **Float** keeps up to three decimal places, such as a thermostat set to `21.5`. It can write to an `input_number` or a `climate` `temperature`; on/off entities and light brightness need an Integer.
 
 The editor checks the link as you type and shows a message for a malformed entity ID or attribute, or if writes were ticked on something that cannot take them. An invalid link stops the export with the same message.
 
@@ -150,9 +151,9 @@ The switch target lives in Home Assistant, so you can retarget the automation wi
 | Variable and link | Read as | Can send changes? | Action sent |
 |---|---|---|---|
 | String variable, entity state or attribute | `text_sensor` | No | none |
-| Integer variable, `sensor` state or attribute (also `climate` attributes such as `current_temperature`) | `sensor` | No | none |
-| Integer variable, `input_number` state | `sensor` | Yes | `input_number.set_value` (`value`) |
-| Integer variable, `climate` with attribute `temperature` | `sensor` | Yes | `climate.set_temperature` (`temperature`) |
+| Integer or Float variable, `sensor` state or attribute (also `climate` attributes such as `current_temperature`) | `sensor` | No | none |
+| Integer or Float variable, `input_number` state | `sensor` | Yes | `input_number.set_value` (`value`) |
+| Integer or Float variable, `climate` with attribute `temperature` | `sensor` | Yes | `climate.set_temperature` (`temperature`) |
 | Integer variable, `switch`, `light`, `input_boolean` or `fan` state (no attribute) | `binary_sensor`, `on_state` maps `on` → 1 and `off` → 0 | Yes | `<domain>.turn_on` when nonzero, `<domain>.turn_off` when zero |
 | Integer variable, `binary_sensor` state (no attribute) | `binary_sensor` | No | none |
 | Integer variable, `light` `brightness` attribute | `sensor` (0-100%) + `binary_sensor` for the light's state (off -> 0) | Yes (tick "Send changes to Home Assistant") | `light.turn_on` with `brightness_pct` when the value is not 0, `light.turn_off` when it is 0 |
@@ -175,7 +176,7 @@ The switch target lives in Home Assistant, so you can retarget the automation wi
 |---|---|
 | A label shows `--` | Entity ID spelling (lowercase domain and name, one dot, no spaces), the entity exists in Home Assistant and is not `unknown` or `unavailable`, and the **Attribute** exists. For a string reading, an empty or `None` state counts as invalid |
 | A slider, arc or spinbox does not change Home Assistant | **Send changes to Home Assistant** is ticked, the panel is allowed to perform actions (step 6 above), the value is inside the helper's, thermostat's or light's range (0-100 for brightness), and for climate the attribute is `temperature`. For a light use **Attribute** `brightness` |
-| **Send changes to Home Assistant** is missing or shows a message | Only Integer variables linked to an `input_number` state, a `climate` `temperature` attribute, a `light` `brightness` attribute, or the state of a `switch`, `light`, `input_boolean` or `fan` can send writes. Other attributes and `binary_sensor` links are read-only |
+| **Send changes to Home Assistant** is missing or shows a message | Only number variables linked to an `input_number` state or a `climate` `temperature` attribute, and Integer variables linked to a `light` `brightness` attribute or the state of a `switch`, `light`, `input_boolean` or `fan` can send writes. Other attributes and `binary_sensor` links are read-only |
 | A switch shows the wrong thing or never follows Home Assistant | Link an Integer variable to the entity with **Attribute** left blank so it uses the `binary_sensor` path. With an attribute set it reads that attribute numerically instead; only a light's `brightness` attribute can also send. After boot the panel should pick up the current state once it connects; if an older export is on the panel, re-export and upload |
 | A Button used as a switch does not toggle or send | A plain Button only changes its checked state if **Checkable** is on. Select the Button, tick **Behavior ▸ Flags ▸ Checkable**, then bind **Checked** to the Integer variable and link that variable with **Send changes to Home Assistant** |
 | The **desk_lamp tap** entity is not in Home Assistant | The export language is ESPHome, the tick is on the **Button** itself (not its child label), the button name is unique, and the new firmware is running. Reload the integration page |

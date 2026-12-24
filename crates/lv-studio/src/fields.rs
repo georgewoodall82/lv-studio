@@ -130,7 +130,7 @@ pub fn int_edit(ui: &mut Ui, v: &mut i64, min: i64, max: i64) -> bool {
 
 pub fn float_edit(ui: &mut Ui, v: &mut f64, min: f64, max: f64) -> bool {
     let w = fill_width(ui);
-    ui.add_sized([w, theme::H_MD], DragValue::new(v).range(min..=max).speed(0.5).max_decimals(2)).changed()
+    ui.add_sized([w, theme::H_MD], DragValue::new(v).range(min..=max).speed(0.5).max_decimals(3)).changed()
 }
 
 pub fn enum_combo(ui: &mut Ui, id: impl std::hash::Hash, enum_name: &str, value: &mut String) -> bool {

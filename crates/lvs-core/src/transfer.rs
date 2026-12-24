@@ -866,10 +866,12 @@ fn plan_variables(project: &Project, vars_in: &[TransferVariable], next_id: &mut
         if !seen.insert(base.clone()) {
             return Err(format!("the bundle contains more than one variable named `{base}`"));
         }
-        if !matches!(tv.kind.as_str(), "int" | "string") {
-            return Err(format!("variable `{}` has unknown kind `{}` (expected int or string)", tv.name, tv.kind));
+        if !matches!(tv.kind.as_str(), "int" | "float" | "string") {
+            return Err(format!("variable `{}` has unknown kind `{}` (expected int, float or string)", tv.name, tv.kind));
         }
-        let value = if tv.kind == "int" {
+        let value = if tv.kind == "float" {
+            ops::variable_value("float", &tv.value).map_err(|e| format!("variable `{}`: {e}", tv.name))?
+        } else if tv.kind == "int" {
             if tv.value.is_null() {
                 Value::from(0)
             } else if let Some(n) = tv.value.as_i64().or_else(|| tv.value.as_f64().map(|f| f.round() as i64)) {

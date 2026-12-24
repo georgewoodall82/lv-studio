@@ -1011,22 +1011,32 @@ pub fn remove_asset(p: &mut Project, name: &str) -> Res<Asset> {
     Ok(asset)
 }
 
+/// Check the initial value of a variable of `kind`; `null` gives the kind's empty value.
+pub fn variable_value(kind: &str, value: &Value) -> Res<Value> {
+    Ok(match (kind, value) {
+        ("int", Value::Null) => json!(0),
+        ("int", v) => json!(v.as_i64().ok_or("int variable needs a number")?),
+        ("float", Value::Null) => json!(0.0),
+        ("float", v) => {
+            let v = v.as_f64().ok_or("float variable needs a number")?;
+            if v.abs() > crate::float::LIMIT {
+                return Err(format!("float variables hold at most ±{}", crate::float::LIMIT));
+            }
+            json!(crate::float::round(v))
+        }
+        ("string", Value::Null) => json!(""),
+        ("string", v) => json!(v.as_str().ok_or("string variable needs a string")?),
+        _ => return Err("variable kind must be `int`, `float` or `string`".into()),
+    })
+}
+
 pub fn add_variable(p: &mut Project, name: &str, kind: &str, value: Value) -> Res<Id> {
     let name = sanitize_name(name);
     if p.variable(&name).is_some() {
         return Err(format!("variable `{name}` already exists"));
     }
-    if !matches!(kind, "int" | "string") {
-        return Err("variable kind must be `int` or `string`".into());
-    }
+    let value = variable_value(kind, &value)?;
     let id = p.alloc_id();
-    let value = match (kind, value) {
-        ("int", Value::Null) => json!(0),
-        ("int", v) => json!(v.as_i64().ok_or("int variable needs a number")?),
-        ("string", Value::Null) => json!(""),
-        ("string", v) => json!(v.as_str().ok_or("string variable needs a string")?),
-        _ => unreachable!(),
-    };
     p.variables.push(Variable { id, name, kind: kind.into(), value, home_assistant: None });
     Ok(id)
 }
@@ -1302,7 +1312,7 @@ pub fn stats(p: &Project) -> BTreeMap<&'static str, usize> {
 // ---------------------------------------------------------------------------------------------
 
 /// Length of a printf conversion (`%d`, `%5d`, `%ld`, `%s`, `%.1f`...) starting at `s[0] == '%'`.
-fn printf_spec_len(s: &[char]) -> Option<usize> {
+pub(crate) fn printf_spec_len(s: &[char]) -> Option<usize> {
     let mut i = 1;
     while i < s.len() && matches!(s[i], '-' | '+' | '0'..='9' | '.') {
         i += 1;
@@ -1311,14 +1321,18 @@ fn printf_spec_len(s: &[char]) -> Option<usize> {
         i += 1;
     }
     match s.get(i) {
-        Some('d' | 'i' | 'u' | 's' | 'f' | 'x' | 'X' | 'c') if i > 0 => Some(i + 1),
+        Some('d' | 'i' | 'u' | 's' | 'f' | 'g' | 'x' | 'X' | 'c') if i > 0 => Some(i + 1),
         _ => None,
     }
 }
 
 /// The printf format LVGL needs to show a variable of `kind` unchanged.
 pub fn default_text_format(kind: &str) -> &'static str {
-    if kind == "string" { "%s" } else { "%d" }
+    match kind {
+        "string" => "%s",
+        "float" => "%g",
+        _ => "%d",
+    }
 }
 
 /// `Target: %d°C` -> `Target: {value}°C`. Conversions that are not plain `%d`/`%s` are kept verbatim.
@@ -1335,7 +1349,7 @@ pub fn format_to_template(fmt: &str) -> String {
             }
             if let Some(n) = printf_spec_len(&c[i..]) {
                 let spec: String = c[i..i + n].iter().collect();
-                if matches!(spec.as_str(), "%d" | "%i" | "%u" | "%s" | "%ld" | "%li" | "%lu") {
+                if matches!(spec.as_str(), "%d" | "%i" | "%u" | "%s" | "%g" | "%f" | "%ld" | "%li" | "%lu") {
                     out.push_str("{value}");
                 } else {
                     out.push_str(&spec);

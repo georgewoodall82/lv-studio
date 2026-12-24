@@ -109,6 +109,8 @@ Let's put together a small thermostat panel on the blank 480 × 320 screen: a di
 3. Select the left **Button** itself in the Hierarchy. Open **Interactions**, click **+** next to **Events**, leave **When** on `clicked` and set **Do** to **Increment variable**. Set **Variable** to `target_temp` and **Delta** to `-1`.
 4. Do the same for the right button with **Delta** `1`.
 
+For half degrees, set the variable's type to **Float** and use a **Delta** of `0.5`. A Float has three decimal places. Its label shows as many as it needs (`21`, `21.5`); write the **Text** as `%.1f°` to always show one. Arcs and sliders still move in whole numbers and show the nearest one.
+
 ### Add a second screen and navigation
 
 1. Click **+** next to the screen tabs to add a screen. Right-click its tab and choose **Rename**, and call it `settings`.

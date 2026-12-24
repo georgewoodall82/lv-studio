@@ -7,6 +7,7 @@ pub mod hw;
 pub mod codegen;
 pub mod compat;
 pub mod emit;
+pub mod float;
 pub mod esphome;
 pub mod fontfallback;
 pub mod fontsub;

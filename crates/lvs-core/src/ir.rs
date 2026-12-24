@@ -139,6 +139,13 @@ pub struct SubjectDecl {
     pub init: serde_json::Value,
 }
 
+impl SubjectDecl {
+    /// The initial value of the integer subject behind a number variable (a float's is in thousandths).
+    pub fn int_init(&self) -> i64 {
+        if self.kind == "float" { crate::float::thousandths(self.init.as_f64().unwrap_or(0.0)) } else { self.init.as_i64().unwrap_or(0) }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FontDecl {
     pub var: String,
@@ -230,7 +237,7 @@ impl Program {
 ///
 /// Written against the newest LVGL; [`helpers_h`] / [`helpers_c`] port it to the project's target
 /// version. Blocks between `//@subjects` and `//@end` are only kept when the project has variables
-/// and the target has the observer.
+/// and the target has the observer, `//@floats` blocks when one of them is a float.
 const HELPERS_H: &str = r#"#ifndef UI_HELPERS_H
 #define UI_HELPERS_H
 
@@ -250,6 +257,14 @@ void ui_state_toggle(lv_obj_t * obj, lv_state_t state);
 void ui_flex_baseline(lv_obj_t * row);
 //@subjects
 void ui_subject_inc(lv_subject_t * subject, int32_t delta);
+//@end
+//@floats
+/* Float variables are integer subjects holding thousandths: use these to read and change them in your own code. */
+void ui_subject_set_float(lv_subject_t * subject, float value);
+float ui_subject_get_float(lv_subject_t * subject);
+void ui_label_bind_float(lv_obj_t * label, lv_subject_t * subject, const char * fmt);
+void ui_arc_bind_float(lv_obj_t * arc, lv_subject_t * subject);
+void ui_slider_bind_float(lv_obj_t * slider, lv_subject_t * subject);
 //@end
 void ui_anim_start(lv_obj_t * obj, ui_anim_prop_t prop, int32_t from, int32_t to, uint32_t duration,
                    uint32_t delay, lv_anim_path_cb_t path, int32_t repeat, uint32_t playback);
@@ -301,6 +316,128 @@ void ui_subject_inc(lv_subject_t * subject, int32_t delta)
 }
 //@end
 
+//@floats
+void ui_subject_set_float(lv_subject_t * subject, float value)
+{
+    lv_subject_set_int(subject, (int32_t)(value * 1000.0f + (value < 0 ? -0.5f : 0.5f)));
+}
+
+float ui_subject_get_float(lv_subject_t * subject)
+{
+    return (float)lv_subject_get_int(subject) / 1000.0f;
+}
+
+/* Writes `value` thousandths into `out` as the label format asks: "%g" as short as it goes, "%.2f" with two decimals.
+ * It uses integers only, because LVGL's printf knows no floats unless LV_USE_FLOAT is set. */
+static void ui_format_float(char * out, uint32_t size, const char * fmt, int32_t value)
+{
+    uint32_t n = 0;
+    while(*fmt && n + 1 < size) {
+        if(*fmt != '%') {
+            out[n++] = *fmt++;
+            continue;
+        }
+        fmt++;
+        if(*fmt == '%') {
+            out[n++] = *fmt++;
+            continue;
+        }
+        int32_t places = -1;
+        for(; *fmt && *fmt != 'f' && *fmt != 'g'; fmt++) {
+            if(*fmt == '.') places = 0;
+            else if(places >= 0 && places < 9 && *fmt >= '0' && *fmt <= '9') places = places * 10 + (*fmt - '0');
+        }
+        if(*fmt) fmt++;
+
+        const int32_t shown = places < 0 || places > 3 ? 3 : places;
+        uint32_t step = 1, one = 1;
+        for(int32_t i = shown; i < 3; i++) step *= 10;
+        for(int32_t i = 0; i < shown; i++) one *= 10;
+        uint32_t magnitude = value < 0 ? 0u - (uint32_t)value : (uint32_t)value;
+        magnitude = (magnitude + step / 2) / step;
+
+        char num[24];
+        uint32_t len = 0;
+        if(value < 0 && magnitude) num[len++] = '-';
+        len += (uint32_t)lv_snprintf(num + len, sizeof(num) - len, "%u", (unsigned)(magnitude / one));
+        if(shown) {
+            const uint32_t fraction = magnitude % one;
+            num[len++] = '.';
+            for(uint32_t d = one / 10; d; d /= 10) num[len++] = (char)('0' + (fraction / d) % 10);
+            if(places < 0) {
+                while(num[len - 1] == '0') len--;
+                if(num[len - 1] == '.') len--;
+            }
+        }
+        for(uint32_t i = 0; i < len && n + 1 < size; i++) out[n++] = num[i];
+    }
+    out[n] = '\0';
+}
+
+static uint32_t ui_float_event;
+
+/* The label keeps its format as the user data of an event of our own: reading an observer's user data differs between
+ * LVGL versions. */
+static void ui_float_text_event(lv_event_t * e)
+{
+    char text[128];
+    lv_subject_t * subject = (lv_subject_t *)lv_event_get_param(e);
+    ui_format_float(text, sizeof(text), (const char *)lv_event_get_user_data(e), lv_subject_get_int(subject));
+    lv_label_set_text((lv_obj_t *)lv_event_get_target(e), text);
+}
+
+static void ui_float_text_cb(lv_observer_t * observer, lv_subject_t * subject)
+{
+    lv_obj_send_event((lv_obj_t *)lv_observer_get_target(observer), (lv_event_code_t)ui_float_event, subject);
+}
+
+void ui_label_bind_float(lv_obj_t * label, lv_subject_t * subject, const char * fmt)
+{
+    if(!ui_float_event) ui_float_event = lv_event_register_id();
+    lv_obj_add_event_cb(label, ui_float_text_event, (lv_event_code_t)ui_float_event, (void *)fmt);
+    lv_subject_add_observer_obj(subject, ui_float_text_cb, label, NULL);
+}
+
+/* arcs and sliders move in whole numbers: they show the nearest one */
+static int32_t ui_float_nearest(lv_subject_t * subject)
+{
+    const int32_t v = lv_subject_get_int(subject);
+    return (v + (v < 0 ? -500 : 500)) / 1000;
+}
+
+static void ui_float_arc_cb(lv_observer_t * observer, lv_subject_t * subject)
+{
+    lv_arc_set_value((lv_obj_t *)lv_observer_get_target(observer), ui_float_nearest(subject));
+}
+
+static void ui_float_arc_changed(lv_event_t * e)
+{
+    lv_subject_set_int((lv_subject_t *)lv_event_get_user_data(e), lv_arc_get_value((lv_obj_t *)lv_event_get_target(e)) * 1000);
+}
+
+void ui_arc_bind_float(lv_obj_t * arc, lv_subject_t * subject)
+{
+    lv_subject_add_observer_obj(subject, ui_float_arc_cb, arc, NULL);
+    lv_obj_add_event_cb(arc, ui_float_arc_changed, LV_EVENT_VALUE_CHANGED, subject);
+}
+
+static void ui_float_slider_cb(lv_observer_t * observer, lv_subject_t * subject)
+{
+    lv_slider_set_value((lv_obj_t *)lv_observer_get_target(observer), ui_float_nearest(subject), LV_ANIM_OFF);
+}
+
+static void ui_float_slider_changed(lv_event_t * e)
+{
+    lv_subject_set_int((lv_subject_t *)lv_event_get_user_data(e), lv_slider_get_value((lv_obj_t *)lv_event_get_target(e)) * 1000);
+}
+
+void ui_slider_bind_float(lv_obj_t * slider, lv_subject_t * subject)
+{
+    lv_subject_add_observer_obj(subject, ui_float_slider_cb, slider, NULL);
+    lv_obj_add_event_cb(slider, ui_float_slider_changed, LV_EVENT_VALUE_CHANGED, subject);
+}
+//@end
+
 static void anim_x(void * o, int32_t v) { lv_obj_set_x(o, v); }
 static void anim_y(void * o, int32_t v) { lv_obj_set_y(o, v); }
 static void anim_w(void * o, int32_t v) { lv_obj_set_width(o, v); }
@@ -333,12 +470,14 @@ void ui_anim_start(lv_obj_t * obj, ui_anim_prop_t prop, int32_t from, int32_t to
 }
 "#;
 
-fn helper_source(text: &str, subjects: bool, t: &crate::compat::Target) -> String {
+fn helper_source(text: &str, subjects: bool, floats: bool, t: &crate::compat::Target) -> String {
+    let subjects = subjects && t.has("observer");
     let mut out = String::new();
     let mut skipping = false;
     for line in text.lines() {
         match line.trim() {
             "//@subjects" => skipping = !subjects,
+            "//@floats" => skipping = !(subjects && floats),
             "//@end" => skipping = false,
             _ if skipping => {}
             _ => {
@@ -350,12 +489,12 @@ fn helper_source(text: &str, subjects: bool, t: &crate::compat::Target) -> Strin
     t.port_source(&out)
 }
 
-/// `ui_helpers.h` for LVGL `t`. `subjects`: the project has variables.
-pub fn helpers_h(t: &crate::compat::Target, subjects: bool) -> String {
-    helper_source(HELPERS_H, subjects && t.has("observer"), t)
+/// `ui_helpers.h` for LVGL `t`. `subjects`: the project has variables, `floats`: one of them is a float.
+pub fn helpers_h(t: &crate::compat::Target, subjects: bool, floats: bool) -> String {
+    helper_source(HELPERS_H, subjects, floats, t)
 }
 
 /// `ui_helpers.c` for LVGL `t`.
-pub fn helpers_c(t: &crate::compat::Target, subjects: bool) -> String {
-    helper_source(HELPERS_C, subjects && t.has("observer"), t)
+pub fn helpers_c(t: &crate::compat::Target, subjects: bool, floats: bool) -> String {
+    helper_source(HELPERS_C, subjects, floats, t)
 }

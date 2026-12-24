@@ -5,7 +5,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::ffi::{c_void, CString};
+use std::ffi::{c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use web_time::Instant;
@@ -64,6 +64,44 @@ unsafe extern "C" fn keypad_read(_indev: *mut lv::lv_indev_t, data: *mut lv::lv_
         keys[0] = k | 0x8000_0000;
     }
     (*data).continue_reading = keys.len() > 0;
+}
+
+// ---- float variables: what `ui_helpers.c` does in the generated code -----------------------------
+
+unsafe extern "C" fn float_text(observer: *mut lv::lv_observer_t, subject: *mut lv::lv_subject_t) {
+    unsafe {
+        let fmt = CStr::from_ptr(lv::lv_observer_get_user_data(observer) as *const _).to_string_lossy();
+        let text = CString::new(lvs_core::float::format(&fmt, i64::from(lv::lv_subject_get_int(subject)))).unwrap_or_default();
+        lv::lv_label_set_text(lv::lv_observer_get_target(observer) as *mut lv::lv_obj_t, text.as_ptr());
+    }
+}
+
+/// Arcs and sliders move in whole numbers: they show the nearest one.
+unsafe fn float_nearest(subject: *mut lv::lv_subject_t) -> i32 {
+    let v = unsafe { lv::lv_subject_get_int(subject) };
+    (v + if v < 0 { -500 } else { 500 }) / 1000
+}
+
+unsafe extern "C" fn float_arc(observer: *mut lv::lv_observer_t, subject: *mut lv::lv_subject_t) {
+    unsafe { lv::lv_arc_set_value(lv::lv_observer_get_target(observer) as *mut lv::lv_obj_t, float_nearest(subject)) }
+}
+
+unsafe extern "C" fn float_slider(observer: *mut lv::lv_observer_t, subject: *mut lv::lv_subject_t) {
+    unsafe { lv::lv_slider_set_value(lv::lv_observer_get_target(observer) as *mut lv::lv_obj_t, float_nearest(subject), false) }
+}
+
+unsafe extern "C" fn float_arc_changed(e: *mut lv::lv_event_t) {
+    unsafe {
+        let value = lv::lv_arc_get_value(lv::lv_event_get_target(e) as *mut lv::lv_obj_t);
+        lv::lv_subject_set_int(lv::lv_event_get_user_data(e) as *mut lv::lv_subject_t, value.saturating_mul(1000));
+    }
+}
+
+unsafe extern "C" fn float_slider_changed(e: *mut lv::lv_event_t) {
+    unsafe {
+        let value = lv::lv_slider_get_value(lv::lv_event_get_target(e) as *mut lv::lv_obj_t);
+        lv::lv_subject_set_int(lv::lv_event_get_user_data(e) as *mut lv::lv_subject_t, value.saturating_mul(1000));
+    }
 }
 
 unsafe extern "C" fn trampoline(e: *mut lv::lv_event_t) {
@@ -418,6 +456,28 @@ impl Scene {
                 unsafe {
                     let s = s as *mut lv::lv_subject_t;
                     lv::lv_subject_set_int(s, lv::lv_subject_get_int(s) + d as i32);
+                }
+                return Ok(());
+            }
+            "ui_label_bind_float" => {
+                let (DynArg::Ptr(o), DynArg::Ptr(s), DynArg::Ptr(fmt)) = (self.arg(&c.args[0], event)?, self.arg(&c.args[1], event)?, self.arg(&c.args[2], event)?) else { return Err("bad arguments".into()) };
+                unsafe {
+                    // the format is kept in `strs`, which lives as long as the label
+                    lv::lv_subject_add_observer_obj(s as *mut lv::lv_subject_t, Some(float_text), o as *mut lv::lv_obj_t, fmt as *mut c_void);
+                }
+                return Ok(());
+            }
+            "ui_arc_bind_float" | "ui_slider_bind_float" => {
+                let (DynArg::Ptr(o), DynArg::Ptr(s)) = (self.arg(&c.args[0], event)?, self.arg(&c.args[1], event)?) else { return Err("bad arguments".into()) };
+                let (show, changed): (lv::lv_observer_cb_t, lv::lv_event_cb_t) = if c.func == "ui_arc_bind_float" {
+                    (Some(float_arc), Some(float_arc_changed))
+                } else {
+                    (Some(float_slider), Some(float_slider_changed))
+                };
+                unsafe {
+                    let s = s as *mut lv::lv_subject_t;
+                    lv::lv_subject_add_observer_obj(s, show, o as *mut lv::lv_obj_t, std::ptr::null_mut());
+                    lv::lv_obj_add_event_cb(o as *mut lv::lv_obj_t, changed, lv::LV_EVENT_VALUE_CHANGED as lv::lv_event_code_t, s as *mut c_void);
                 }
                 return Ok(());
             }
@@ -781,7 +841,7 @@ impl Engine {
                     sc.logs.push(format!("error: {e}"));
                 }
             } else {
-                unsafe { lv::lv_subject_init_int(p, s.init.as_i64().unwrap_or(0) as i32) };
+                unsafe { lv::lv_subject_init_int(p, s.int_init() as i32) };
             }
         }
         for st in &prog.styles {

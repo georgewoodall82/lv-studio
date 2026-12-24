@@ -44,6 +44,7 @@ pub const GUIDE: &str = r#"# LV Studio design guide for agents
 
 ## Interaction
 * Events: `add_event` with a trigger (`clicked`, `value_changed`, `screen_loaded`...) and an action (`change_screen`, `set_text`, `set_value`, `show`, `hide`, `toggle_visibility`, `add_state`, `set_variable`, `increment_variable`, `play_animation`, `call_function`).
+* Variables are `int`, `float` (three decimal places; use it for steps like 0.5) or `string`. `increment_variable` takes a number `delta`, fractional only for a float.
 * Variables bind to widgets (`bind`): label `text` (printf format e.g. `"%d%%"`), `value` of arc/slider/roller/dropdown, `checked` state.
 * For ESPHome exports, set a widget's `home_assistant_action` (`{"action": "scene.turn_on", "entity": "scene.movie_night"}`) to call a Home Assistant action on click, or `null` to clear it (`scene.activate` is accepted as an alias for `scene.turn_on`).
 * `simulate` clicks widgets in the real runtime and returns a screenshot, which is the best way to test navigation.
