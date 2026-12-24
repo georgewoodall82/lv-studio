@@ -517,6 +517,15 @@ Replace a component instance with a plain copy of its widgets.
 |---|---|---|
 | `widget` | string/integer · required | Widget name (preferred) or numeric id |
 
+#### `rename_component`
+
+Rename a component. Its instances follow; they keep their own widget names.
+
+| argument | | description |
+|---|---|---|
+| `name` | string · required |  |
+| `new_name` | string · required |  |
+
 #### `delete_component`
 
 Delete a component definition (instances are detached first).

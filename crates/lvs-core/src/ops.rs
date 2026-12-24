@@ -1130,6 +1130,45 @@ pub fn make_component(p: &mut Project, id: Id, name: &str) -> Res<Id> {
     Ok(cid)
 }
 
+/// Rename a component (sanitizing the new name) and point its instances at it. The instances keep their own names,
+/// which event actions and exported code refer to. Returns the name that was given.
+pub fn rename_component(p: &mut Project, component: &str, new_name: &str) -> Res<String> {
+    fn repoint(w: &mut Widget, old: &str, new: &str) {
+        if w.component.as_deref() == Some(old) {
+            w.component = Some(new.to_string());
+        }
+        for c in w.children.iter_mut() {
+            repoint(c, old, new);
+        }
+    }
+    let at = p.components.iter().position(|c| c.name == component).ok_or_else(|| format!("unknown component `{component}`"))?;
+    if new_name.trim().is_empty() {
+        return Err("component name cannot be blank".into());
+    }
+    let new = sanitize_name(new_name);
+    if new == component {
+        return Ok(new);
+    }
+    // the component's own name and its root's (usually the same) are free for it to take
+    let mut others = p.clone();
+    others.components.remove(at);
+    if used_names(&others).contains(&new) {
+        return Err(format!("the name `{new}` is already used"));
+    }
+    let root_named_after_it = p.components[at].root.name == component;
+    p.components[at].name = new.clone();
+    if root_named_after_it {
+        p.components[at].root.name = new.clone();
+    }
+    for s in p.screens.iter_mut() {
+        repoint(s, component, &new);
+    }
+    for c in p.components.iter_mut() {
+        repoint(&mut c.root, component, &new);
+    }
+    Ok(new)
+}
+
 pub fn instantiate_component(p: &mut Project, parent: Id, component: &str, index: Option<usize>) -> Res<Id> {
     let c = p.component(component).ok_or_else(|| format!("unknown component `{component}`"))?.clone();
     let mut w = Widget::new(p.alloc_id(), "", c.root.kind.clone());

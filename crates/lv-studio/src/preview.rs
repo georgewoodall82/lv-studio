@@ -66,6 +66,8 @@ pub struct Preview {
     /// Messages from the simulator that the app has not shown yet (errors, user handler calls).
     pub new_logs: Vec<String>,
     last_render_logs: Vec<String>,
+    /// Pictures of components for the library.
+    pub thumbs: crate::thumbs::Thumbs,
 }
 
 impl Preview {
@@ -85,14 +87,14 @@ impl Preview {
                 ctx2.request_repaint();
             }
         });
-        Preview { sim, tx, shared, frame: None, error: None, texture: None, tex_linear: false, requested: None, displayed: None, last_ms: 0.0, live: false, pending: false, new_logs: vec![], last_render_logs: vec![] }
+        Preview { sim, tx, shared, frame: None, error: None, texture: None, tex_linear: false, requested: None, displayed: None, last_ms: 0.0, live: false, pending: false, new_logs: vec![], last_render_logs: vec![], thumbs: Default::default() }
     }
 
     #[cfg(target_arch = "wasm32")]
     pub fn new(ctx: &egui::Context) -> Preview {
         let sim = Sim::current_exe();
         let shared = Arc::new(Mutex::new(Shared::default()));
-        Preview { sim, ctx: ctx.clone(), shared, frame: None, error: None, texture: None, tex_linear: false, requested: None, displayed: None, last_ms: 0.0, live: false, pending: false, new_logs: vec![], last_render_logs: vec![] }
+        Preview { sim, ctx: ctx.clone(), shared, frame: None, error: None, texture: None, tex_linear: false, requested: None, displayed: None, last_ms: 0.0, live: false, pending: false, new_logs: vec![], last_render_logs: vec![], thumbs: Default::default() }
     }
 
     /// Hand a job to the renderer: a thread on the desktop, done on the spot in the browser.

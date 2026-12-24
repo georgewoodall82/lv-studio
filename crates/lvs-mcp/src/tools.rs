@@ -119,6 +119,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("create_component", "Turn a widget (and its subtree) into a reusable component; the widget becomes an instance.", schema(json!({"widget": widget_ref(), "name": {"type": "string"}}), &["widget", "name"]), true, false),
         t("instantiate_component", "Place an instance of a component.", with_patch(json!({"component": {"type": "string"}, "parent": widget_ref(), "index": {"type": "integer"}}), &["component"]), true, false),
         t("detach_component", "Replace a component instance with a plain copy of its widgets.", schema(json!({"widget": widget_ref()}), &["widget"]), true, false),
+        t("rename_component", "Rename a component. Its instances follow; they keep their own widget names.", schema(json!({"name": {"type": "string"}, "new_name": {"type": "string"}}), &["name", "new_name"]), true, false),
         t("delete_component", "Delete a component definition (instances are detached first).", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("import_component", "Import a component bundle (.lvcomp JSON text or file): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Adds the component (and the styles, variables, animations and assets it uses, renaming collisions) ready to instantiate. Returns a summary.", schema(json!({"path": {"type": "string", "description": "Path to a .lvcomp file"}, "json": {"type": "string", "description": "The bundle JSON text"}}), &[]), true, false),
     ];
@@ -644,6 +645,11 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             let id = ops::resolve(p, args.get("widget").ok_or("missing `widget`")?)?;
             ops::detach_component(p, id)?;
             Ok(json!({"ok": true}))
+        }
+        "rename_component" => {
+            let name = str_arg(args, "name")?.to_string();
+            let new = ops::rename_component(p, &name, str_arg(args, "new_name")?)?;
+            Ok(json!({"name": new}))
         }
         "delete_component" => {
             let name = str_arg(args, "name")?.to_string();

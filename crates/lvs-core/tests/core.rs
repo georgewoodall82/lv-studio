@@ -103,6 +103,25 @@ fn components_expand_and_detach() {
 }
 
 #[test]
+fn renaming_a_component_keeps_its_instances() {
+    let mut p = project();
+    let foot = p.find_by_name("footer").unwrap().id;
+    ops::make_component(&mut p, foot, "footer_bar").unwrap();
+    let screen = p.screens[0].id;
+    let second = ops::instantiate_component(&mut p, screen, "footer_bar", None).unwrap();
+    assert!(ops::rename_component(&mut p, "footer_bar", " ").is_err());
+    assert!(ops::rename_component(&mut p, "footer_bar", "footer").is_err(), "a widget's name is taken");
+    assert_eq!(ops::rename_component(&mut p, "footer_bar", "nav bar").unwrap(), "nav_bar");
+    assert!(p.component("footer_bar").is_none());
+    assert_eq!(p.component("nav_bar").unwrap().root.name, "nav_bar");
+    for id in [foot, second] {
+        assert_eq!(p.find(id).unwrap().component.as_deref(), Some("nav_bar"));
+    }
+    assert_eq!(p.find(foot).unwrap().name, "footer", "instances keep their names");
+    assert!(emit::build_program(&p).warnings.is_empty());
+}
+
+#[test]
 fn undo_redo_and_sync() {
     let mut s = Session::new(templates::blank("t", 320, 240));
     let sc = s.project.screens[0].id;

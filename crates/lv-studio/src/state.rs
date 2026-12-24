@@ -182,6 +182,8 @@ pub struct UiState {
     /// Session-only search boxes for the Styles and Components library tabs.
     pub styles_filter: String,
     pub components_filter: String,
+    /// The component being renamed in the library: its id, the text so far and whether the box has taken focus.
+    pub component_rename: Option<(Id, String, bool)>,
     pub clipboard: Option<String>,
     pub cmd_open: bool,
     /// Request keyboard focus for the command palette once, on the first frame it opens.
@@ -250,6 +252,7 @@ impl Default for UiState {
             palette_filter: String::new(),
             styles_filter: String::new(),
             components_filter: String::new(),
+            component_rename: None,
             clipboard: None,
             cmd_open: false,
             cmd_focus: false,

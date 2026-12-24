@@ -15,6 +15,7 @@ use crate::icons;
 use crate::outline::kind_icon;
 use crate::state::*;
 use crate::theme::{self, pal};
+use crate::thumbs::Thumb;
 
 pub fn show(ui: &mut Ui, cx: &mut Cx) {
     let items = [
@@ -1061,14 +1062,33 @@ fn components_tab(ui: &mut Ui, cx: &mut Cx) {
                 ui.painter().rect_filled(rect, 0.0, theme::Palette::tint(p.bg_hover, 0.6));
             }
             ui.painter().text(egui::pos2(rect.left() + 14.0, rect.center().y), Align2::LEFT_CENTER, icons::COMPONENT, FontId::new(16.0, FontFamily::Name(theme::ICON_FAMILY.into())), p.guide);
-            ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &c.name, FontId::new(theme::FS_BODY_SMALL, FontFamily::Name(theme::MEDIUM.into())), p.text);
+            let renaming = cx.ui.component_rename.as_ref().is_some_and(|(id, _, _)| *id == c.id);
+            if !renaming {
+                ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y - 6.0), Align2::LEFT_CENTER, &c.name, FontId::new(theme::FS_BODY_SMALL, FontFamily::Name(theme::MEDIUM.into())), p.text);
+            }
             ui.painter().text(egui::pos2(rect.left() + 40.0, rect.center().y + 8.0), Align2::LEFT_CENTER, format!("{} · {} instance{}", c.root.kind, uses, if uses == 1 { "" } else { "s" }), FontId::proportional(theme::FS_CAPTION), p.text_dim);
             if resp.clicked() {
                 cx.acts.push(Action::AddFromPalette { kind: c.name.clone(), parent: None, at: None });
             }
             resp.dnd_set_drag_payload(PaletteDrag(c.name.clone()));
-            resp.clone().on_hover_text("Click to insert, or drag onto the canvas");
+            let mut over_button = false;
+            if renaming {
+                rename_box(ui, cx, c, egui::Rect::from_min_max(egui::pos2(rect.left() + 36.0, rect.top() + 3.0), egui::pos2(rect.right() - 8.0, rect.center().y + 1.0)));
+            } else if ui.rect_contains_pointer(rect) {
+                let at = egui::Rect::from_center_size(egui::pos2(rect.right() - 20.0, rect.center().y), Vec2::splat(theme::TINY_ICON_HIT));
+                // drawn in a child of its own: `scope_builder` and `put` would also move where the next row starts
+                let button = theme::tiny_icon(&mut ui.new_child(egui::UiBuilder::new().max_rect(at)), icons::PENCIL, "Rename component", p.text_dim);
+                over_button = button.hovered();
+                if button.clicked() {
+                    cx.ui.component_rename = Some((c.id, c.name.clone(), false));
+                }
+            }
+            let resp = if renaming || over_button { resp } else { resp.on_hover_ui(|ui| component_tip(ui, cx, &c.name)) };
             resp.context_menu(|ui| {
+                if ui.button(format!("{}  Rename component", icons::PENCIL)).clicked() {
+                    cx.ui.component_rename = Some((c.id, c.name.clone(), false));
+                    ui.close();
+                }
                 if ui.button(format!("{}  Export component…", icons::UPLOAD)).clicked() {
                     cx.acts.push(Action::ExportComponent(c.name.clone()));
                     ui.close();
@@ -1095,6 +1115,53 @@ fn components_tab(ui: &mut Ui, cx: &mut Cx) {
             });
         }
     });
+}
+
+/// The name of a component being renamed: Enter or clicking away keeps it, Escape does not.
+fn rename_box(ui: &mut Ui, cx: &mut Cx, component: &Component, at: egui::Rect) {
+    let Some((_, text, focused)) = &mut cx.ui.component_rename else { return };
+    let id = fields::sid(&component.id).with("component-name");
+    let edit = ui.new_child(egui::UiBuilder::new().max_rect(at)).add_sized(at.size(), egui::TextEdit::singleline(text).id(id).hint_text("Name"));
+    if !*focused {
+        edit.request_focus();
+        *focused = true;
+        return;
+    }
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        cx.ui.component_rename = None;
+    } else if edit.lost_focus() {
+        let new = text.clone();
+        cx.ui.component_rename = None;
+        if new != component.name {
+            cx.s.label_next_edit("Rename component");
+            if let Err(e) = ops::rename_component(&mut cx.s.project, &component.name, &new) {
+                cx.toast_err(e);
+            }
+        }
+    }
+}
+
+/// What a component looks like, shown while the pointer rests on it.
+fn component_tip(ui: &mut Ui, cx: &mut Cx, name: &str) {
+    // in the browser the picture is drawn by the engine that is running the simulation
+    let busy = cfg!(target_arch = "wasm32") && cx.ui.sim_active;
+    if !busy {
+        let dir = cx.s.project_dir();
+        match cx.pv.thumbs.get(ui.ctx(), &cx.s.project, dir.as_deref(), cx.s.revision, cx.s.current_screen, name) {
+            Thumb::Ready(picture) => {
+                let size = picture.size_vec2();
+                let fit = (280.0 / size.x).min(240.0 / size.y).min(1.0);
+                ui.add(egui::Image::new((picture.id(), size * fit)).corner_radius(4));
+            }
+            Thumb::Drawing => {
+                ui.spinner();
+            }
+            Thumb::Failed(e) => {
+                ui.label(theme::caption(ui, e));
+            }
+        }
+    }
+    ui.label(theme::caption(ui, "Click to insert, or drag onto the canvas"));
 }
 
 #[cfg(test)]
