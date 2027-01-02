@@ -1,3 +1,12 @@
+## LV Studio 0.8.4
+
+- You can now select several assets with Ctrl or Shift (⌘ or Shift on macOS) and remove them all at once.
+- An asset's file can be replaced with **Replace file…**, keeping every widget and style that uses it. LV Studio warns you when the new picture has a different size.
+- Image assets now have **Width** and **Height** settings, so you can scale a picture to an exact size, also for button backgrounds. It applies in the preview and in every export, and your original file is not changed.
+- The ESPHome **Offline screen** no longer shows the shared layer (navigation bar) when you choose it, and a switch below the setting brings it back. If you chose your offline screen in 0.8.3, turn **Shared layer on it** off in Project settings ▸ Code export, then export and reinstall your panel.
+- Fixed importing a file overwriting an asset that had the same file name.
+- Thanks to @ageurtse for the reports!
+
 ## LV Studio 0.8.3
 
 - New **Offline screen** setting for ESPHome (Project settings ▸ Code export): a boot screen that shows at start-up and while Home Assistant is not connected, then makes way for your first other screen.
