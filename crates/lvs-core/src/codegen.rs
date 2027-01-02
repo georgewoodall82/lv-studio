@@ -161,7 +161,7 @@ impl<'a> Printer<'a> {
             Arg::Font(r) => self.font(r),
             Arg::Asset(n) => {
                 if self.file_mode {
-                    let file = self.p.asset(n).map(|a| Path::new(&a.path).file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()).unwrap_or_default();
+                    let file = self.p.asset(n).map(assets::export_name).unwrap_or_default();
                     let prefix = &self.p.export.file_prefix;
                     c_string(&format!("{prefix}/{file}").trim_start_matches('/').replace("//", "/"))
                 } else {
@@ -274,13 +274,13 @@ pub fn generate_c(p: &Project, project_dir: Option<&Path>) -> Result<(Vec<Genera
         match a.kind.as_str() {
             "image" => {
                 if file_mode {
-                    match crate::vfs::read(&path) {
-                        Ok(bytes) => files.push(GeneratedFile { path: format!("assets/{}", path.file_name().unwrap_or_default().to_string_lossy()), content: bytes, overwrite: true }),
-                        Err(e) => warnings.push(format!("asset `{}`: {}: {e}", a.name, path.display())),
+                    match assets::export_bytes(&path, a) {
+                        Ok(bytes) => files.push(GeneratedFile { path: format!("assets/{}", assets::export_name(a)), content: bytes, overwrite: true }),
+                        Err(e) => warnings.push(format!("asset `{}`: {e}", a.name)),
                     }
                     continue;
                 }
-                match assets::load_pixels(&path) {
+                match assets::load_asset_pixels(&path, a.size) {
                     Ok(px) => {
                         let dsc = assets::convert(&px, &a.format, &p.display.color_format);
                         let var = format!("{prefix}_img_{}", a.name);

@@ -861,3 +861,39 @@ fn the_shared_layer_can_be_built() {
     assert_eq!(sess.project.find_by_name("nav").unwrap().current_on, "settings");
     assert!(sess.project.screen_by_name("settings").unwrap().hide_shared_layer);
 }
+
+/// Issue 29: agents can scale an image asset too, and a second import does not overwrite the first one's file.
+#[test]
+fn image_assets_can_be_scaled() {
+    let dir = std::env::temp_dir().join(format!("lvs_mcp_scale_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let (a, b) = (dir.join("a"), dir.join("b"));
+    std::fs::create_dir_all(dir.join("p")).unwrap();
+    for (d, colour) in [(&a, 10u8), (&b, 200u8)] {
+        std::fs::create_dir_all(d).unwrap();
+        image::RgbaImage::from_pixel(40, 20, image::Rgba([colour, 0, 0, 255])).save(d.join("logo.png")).unwrap();
+    }
+    let s = server();
+    let (err, text) = call(&s, "save_project", json!({"path": dir.join("p/p.lvstudio").to_string_lossy()}));
+    assert!(!err, "{text}");
+    for d in [&a, &b] {
+        let (err, text) = call(&s, "add_asset", json!({"path": d.join("logo.png").to_string_lossy()}));
+        assert!(!err, "{text}");
+    }
+    let paths: Vec<String> = s.session.lock().unwrap().project.assets.iter().map(|a| a.path.clone()).collect();
+    assert_eq!(paths, ["assets/logo.png", "assets/logo-2.png"]);
+
+    let size = |args: Value| {
+        let (err, text) = call(&s, "set_asset", args);
+        assert!(!err, "{text}");
+        s.session.lock().unwrap().project.asset("logo").unwrap().size
+    };
+    assert_eq!(size(json!({"name": "logo", "width": 100})), Some([100, 50]));
+    assert_eq!(size(json!({"name": "logo", "height": 10})), Some([20, 10]));
+    assert_eq!(size(json!({"name": "logo", "width": 7, "height": 9})), Some([7, 9]));
+    assert_eq!(size(json!({"name": "logo", "format": "rgb565"})), Some([7, 9]), "other changes keep it");
+    assert_eq!(size(json!({"name": "logo", "width": 0, "height": 0})), None);
+    let (err, text) = call(&s, "set_asset", json!({"name": "logo", "width": 5000}));
+    assert!(err && text.contains("0 to 4096"), "{text}");
+    std::fs::remove_dir_all(dir).unwrap();
+}

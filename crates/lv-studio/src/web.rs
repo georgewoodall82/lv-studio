@@ -17,6 +17,8 @@ pub enum Pick {
     Project,
     /// Images and fonts for the Assets tab.
     Assets,
+    /// One file that replaces an asset.
+    Replacement,
     /// A theme bundle (`.lvtheme`).
     Theme,
     /// A component bundle (`.lvcomp`).

@@ -69,7 +69,7 @@ The editor checks the link as you type and shows a message for a malformed entit
 
 1. Add a screen (name it `boot`, say) with whatever the panel should show while it waits: a logo, a spinner, "Connecting…".
 2. Under **Project ▸ Export settings**, set **Offline screen** to that screen.
-3. If the project has a shared layer (navigation or status bar), select the boot screen and turn off **Shared layer ▸ Show on this screen** in the inspector.
+3. A shared layer (navigation or status bar) is switched off on the screen you choose. To show it there after all, turn on **Shared layer on it** below the setting. If you chose the screen with LV Studio 0.8.3 or older, turn that switch off yourself.
 4. Export and upload. The device file needs Wi-Fi and `api:`.
 
 The panel starts on the boot screen. When Home Assistant connects it opens the first other screen in the project, and when the connection drops it returns to the boot screen until Home Assistant is back. It checks twice a second for a client that subscribes to states, so the ESPHome log viewer alone does not count. `preview.yaml` has no Home Assistant, so it starts on the first other screen.

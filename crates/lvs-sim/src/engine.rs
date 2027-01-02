@@ -151,14 +151,14 @@ pub struct AssetCache {
 impl AssetCache {
     fn key(spec: &AssetSpec, extra: &str) -> String {
         let mtime = lvs_core::vfs::version(std::path::Path::new(&spec.path));
-        format!("{}|{}|{}|{}", spec.path, spec.format, extra, mtime)
+        format!("{}|{}|{:?}|{}|{}", spec.path, spec.format, spec.size, extra, mtime)
     }
     fn image(&mut self, spec: &AssetSpec, cf: &str) -> Result<Arc<Dsc>, String> {
         let k = Self::key(spec, cf);
         if let Some(i) = self.images.get(&k) {
             return Ok(i.clone());
         }
-        let px = assets::load_pixels(std::path::Path::new(&spec.path))?;
+        let px = assets::load_asset_pixels(std::path::Path::new(&spec.path), spec.size)?;
         let dsc = Arc::new(assets::convert(&px, &spec.format, cf));
         if self.images.len() > 64 {
             self.images.clear();

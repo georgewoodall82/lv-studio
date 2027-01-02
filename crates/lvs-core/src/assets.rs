@@ -55,6 +55,103 @@ pub fn load_pixels(path: &Path) -> Result<Pixels, String> {
     Ok(Pixels { w: rgba.width(), h: rgba.height(), rgba: rgba.into_raw() })
 }
 
+/// The largest width or height an image asset can be scaled to.
+pub const MAX_IMAGE_SIDE: u32 = 4096;
+
+/// The pixels of an image asset: its file, scaled to [`Asset::size`] when one is set.
+pub fn load_asset_pixels(path: &Path, size: Option<[u32; 2]>) -> Result<Pixels, String> {
+    let px = load_pixels(path)?;
+    Ok(match size {
+        Some([w, h]) if (w, h) != (px.w, px.h) => scale_pixels(&px, w.clamp(1, MAX_IMAGE_SIDE), h.clamp(1, MAX_IMAGE_SIDE)),
+        _ => px,
+    })
+}
+
+/// Resample to `w` x `h`. Colours are weighted by their alpha, so that what is behind transparent pixels (often
+/// black) does not bleed into the edges.
+fn scale_pixels(px: &Pixels, w: u32, h: u32) -> Pixels {
+    let premultiplied: Vec<f32> = px
+        .rgba
+        .chunks_exact(4)
+        .flat_map(|p| {
+            let a = p[3] as f32 / 255.0;
+            [p[0] as f32 / 255.0 * a, p[1] as f32 / 255.0 * a, p[2] as f32 / 255.0 * a, a]
+        })
+        .collect();
+    let img = image::Rgba32FImage::from_raw(px.w, px.h, premultiplied).expect("four values per pixel");
+    let out = image::imageops::resize(&img, w, h, image::imageops::FilterType::Lanczos3);
+    let byte = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    let rgba = out
+        .pixels()
+        .flat_map(|p| {
+            let [r, g, b, a] = p.0;
+            let k = if a > 0.0 { 1.0 / a } else { 0.0 };
+            [byte(r * k), byte(g * k), byte(b * k), byte(a)]
+        })
+        .collect();
+    Pixels { w, h, rgba }
+}
+
+/// A width and height from one of the two, in the proportions of `from`.
+pub fn keep_aspect(from: (u32, u32), w: Option<u32>, h: Option<u32>) -> [u32; 2] {
+    let other = |n: u32, of: u32, to: u32| ((n as u64 * to as u64 + of as u64 / 2) / of.max(1) as u64).clamp(1, MAX_IMAGE_SIDE as u64) as u32;
+    match (w, h) {
+        (Some(w), Some(h)) => [w, h],
+        (Some(w), None) => [w, other(w, from.0, from.1)],
+        (None, Some(h)) => [other(h, from.1, from.0), h],
+        (None, None) => [from.0, from.1],
+    }
+}
+
+/// The file name an image asset is exported under when its file is copied: the file's own, with the size added when
+/// the picture is scaled (two assets may share a file at different sizes).
+pub fn export_name(a: &Asset) -> String {
+    let path = Path::new(&a.path);
+    let part = |s: Option<&std::ffi::OsStr>| s.map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    match a.size {
+        None => part(path.file_name()),
+        Some([w, h]) => {
+            let ext = part(path.extension());
+            // GIF and WebP are only read, a scaled copy of one is a PNG
+            let ext = if matches!(ext.to_lowercase().as_str(), "jpg" | "jpeg" | "bmp") { ext } else { "png".into() };
+            format!("{}_{w}x{h}.{ext}", part(path.file_stem()))
+        }
+    }
+}
+
+/// The contents of the file [`export_name`] names: the asset's file, or the scaled picture encoded again.
+pub fn export_bytes(path: &Path, a: &Asset) -> Result<Vec<u8>, String> {
+    if a.size.is_none() {
+        return crate::vfs::read(path).map_err(|e| format!("{}: {e}", path.display()));
+    }
+    let px = load_asset_pixels(path, a.size)?;
+    let format = image::ImageFormat::from_path(export_name(a)).map_err(|e| e.to_string())?;
+    let img = image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(px.w, px.h, px.rgba).expect("four bytes per pixel"));
+    let img = if format == image::ImageFormat::Jpeg { image::DynamicImage::ImageRgb8(img.to_rgb8()) } else { img };
+    let mut out = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut out, format).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(out.into_inner())
+}
+
+/// Write `bytes` into `dir` as `filename` for an asset to use. A different file that already has the name is left
+/// alone (another asset, or an undo step, may need it): the new one gets a numbered name. Returns where it ended up.
+pub fn store_asset_file(dir: &Path, filename: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let name = Path::new(filename).file_name().ok_or_else(|| format!("`{filename}` is not a file name"))?;
+    let (stem, ext) = (Path::new(name).file_stem().unwrap_or(name).to_string_lossy().to_string(), Path::new(name).extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default());
+    crate::vfs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    let mut target = dir.join(name);
+    let mut n = 2;
+    while crate::vfs::exists(&target) {
+        if crate::vfs::read(&target).is_ok_and(|old| old == bytes) {
+            return Ok(target);
+        }
+        target = dir.join(format!("{stem}-{n}{ext}"));
+        n += 1;
+    }
+    crate::vfs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+    Ok(target)
+}
+
 pub fn image_dimensions(path: &Path) -> Option<(u32, u32)> {
     let bytes = crate::vfs::read(path).ok()?;
     image::ImageReader::new(std::io::Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok()

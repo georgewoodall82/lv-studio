@@ -896,6 +896,18 @@ pub(crate) fn rewrite_widget_asset_refs(w: &mut Widget, map: &BTreeMap<String, S
     }
 }
 
+/// Choose the screen an ESPHome display shows while Home Assistant is not connected (empty = none). A newly chosen
+/// one starts without the shared layer: a navigation bar there would lead to screens it comes straight back from.
+pub fn set_offline_screen(p: &mut Project, name: &str) {
+    if p.export.esphome_offline_screen == name {
+        return;
+    }
+    p.export.esphome_offline_screen = name.to_string();
+    if let Some(s) = p.screens.iter_mut().find(|s| !s.shared_layer && s.name == name) {
+        s.hide_shared_layer = true;
+    }
+}
+
 /// Rename an asset and update every widget property and style referencing it.
 pub fn rename_asset(p: &mut Project, old: &str, new_name: &str) -> Res<String> {
     if p.asset(old).is_none() {

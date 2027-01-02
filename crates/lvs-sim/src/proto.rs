@@ -15,6 +15,9 @@ pub struct AssetSpec {
     /// Absolute path of the file.
     pub path: String,
     pub format: String,
+    /// For images: scale to this width and height.
+    #[serde(default)]
+    pub size: Option<[u32; 2]>,
 }
 
 /// Everything the runtime needs to build a scene.
@@ -40,6 +43,7 @@ impl SceneSpec {
                 kind: a.kind.clone(),
                 path: lvs_core::assets::resolve_path(base, &a.path).to_string_lossy().to_string(),
                 format: a.format.clone(),
+                size: a.size,
             })
             .collect();
         SceneSpec { program, assets, display_cf: p.display.color_format.clone(), screen, live }

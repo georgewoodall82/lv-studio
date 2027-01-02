@@ -515,12 +515,12 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                                     "Seconds without a touch before the backlight turns off and LVGL pauses; 0 = never sleep (touch wakes it). Needs a board with hardware settings.",
                                 );
                                 let pages: Vec<String> = cx.s.project.pages().map(|s| s.name.clone()).collect();
-                                let e = &mut cx.s.project.export;
+                                let mut offline = cx.s.project.export.esphome_offline_screen.clone();
                                 crate::fields::row_hint(
                                     ui,
                                     "Offline screen",
                                     |ui| {
-                                        let shown = match e.esphome_offline_screen.as_str() {
+                                        let shown = match offline.as_str() {
                                             "" => "None".to_string(),
                                             name if pages.iter().any(|p| p == name) => name.to_string(),
                                             name => format!("{name} (missing)"),
@@ -530,14 +530,30 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
                                             .truncate()
                                             .selected_text(shown)
                                             .show_ui(ui, |ui| {
-                                                ui.selectable_value(&mut e.esphome_offline_screen, String::new(), "None");
+                                                ui.selectable_value(&mut offline, String::new(), "None");
                                                 for name in &pages {
-                                                    ui.selectable_value(&mut e.esphome_offline_screen, name.clone(), name);
+                                                    ui.selectable_value(&mut offline, name.clone(), name);
                                                 }
                                             });
                                     },
                                     "A boot screen: shown at start-up and while Home Assistant is not connected. The first other screen opens when it connects. Needs Wi-Fi and api: in your device file.",
                                 );
+                                lvs_core::ops::set_offline_screen(&mut cx.s.project, &offline);
+                                if cx.s.project.shared_layer().is_some() {
+                                    if let Some(screen) = cx.s.project.screens.iter_mut().find(|s| !s.shared_layer && s.name == offline) {
+                                        let mut shown = !screen.hide_shared_layer;
+                                        crate::fields::row_hint(
+                                            ui,
+                                            "Shared layer on it",
+                                            |ui| {
+                                                if theme::toggle(ui, &mut shown).changed() {
+                                                    screen.hide_shared_layer = !shown;
+                                                }
+                                            },
+                                            "Off: the offline screen has no navigation bar or anything else from the shared layer.",
+                                        );
+                                    }
+                                }
                             }
                             ui.add_space(theme::S4);
                             // ---- Where -------------------------------------------------------------------------
@@ -867,6 +883,38 @@ pub fn show(ctx: &egui::Context, cx: &mut Cx, mcp: &(Option<u16>, Option<String>
             });
             if closed {
                 close = true;
+            }
+        }
+        Dialog::ReplaceAsset { name, file, old, new } => {
+            let mut replace = false;
+            let fixed = cx.s.project.asset(&name).and_then(|a| a.size);
+            let closed = modal(ctx, "Different size", theme::DIALOG_S, |ui| {
+                let mut done = false;
+                modal_body(ui, |ui| {
+                    ui.add(egui::Label::new(theme::body(format!("The new picture is {} × {} pixels; “{name}” is {} × {}.", new.0, new.1, old.0, old.1))).wrap());
+                    ui.add_space(theme::S2);
+                    let note = match fixed {
+                        Some([w, h]) => format!("This asset is set to {w} × {h}, so the new picture is scaled to that size and may look stretched."),
+                        None => "Widgets that show it change size with it, which can move things around. To keep the layout, set the old width and height on the asset afterwards.".to_string(),
+                    };
+                    ui.add(egui::Label::new(theme::caption(ui, note)).wrap());
+                });
+                footer(ui, |ui| {
+                    if theme::button(ui, "Replace", None, theme::Kind::Primary).clicked() {
+                        replace = true;
+                        done = true;
+                    }
+                    if theme::button(ui, "Cancel", None, theme::Kind::Secondary).clicked() {
+                        done = true;
+                    }
+                });
+                done
+            });
+            if closed {
+                cx.ui.dialog = None;
+                if replace {
+                    crate::app::replace_asset(cx, &name, &file, true);
+                }
             }
         }
         Dialog::ConfirmDiscard(pending) => {

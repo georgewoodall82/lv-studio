@@ -504,7 +504,7 @@ fn build_widgets() -> Vec<WidgetDef> {
         flags_off: &["clickable", "scrollable"],
         ..base("image", "Image", "Basic", "▨", "Displays an image asset or a symbol.", MAIN, vec![
             pd("src", "Source", Image, "\"\"", "Image"),
-            helped(int("scale", "Scale", 1, 4096, "256", "Image"), "256 = 100 %"),
+            helped(int("scale", "Scale", 1, 4096, "256", "Image"), "256 = 100 %. For a size in pixels, set the width and height of the image asset."),
             pd("rotation", "Rotation (°)", Float { min: -360.0, max: 360.0 }, "0", "Image"),
             boolean("antialias", "Anti-alias", "true", "Image"),
             en("inner_align", "Inner align", "image_align", "\"center\"", "Image"),

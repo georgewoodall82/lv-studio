@@ -128,6 +128,7 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
     });
     ui.add_space(4.0);
     let list = cx.s.project.assets.clone();
+    cx.ui.marked_assets.retain(|n| list.iter().any(|a| &a.name == n));
     egui::ScrollArea::vertical().auto_shrink([false, false]).id_salt("assets-scroll").show(ui, |ui| {
         if list.is_empty() {
             ui.add_space(theme::S7);
@@ -139,7 +140,7 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
             ui.add_space(theme::S7);
         }
         for a in &list {
-            let selected = cx.ui.selected_asset.as_deref() == Some(&a.name);
+            let selected = cx.ui.marked_assets.contains(&a.name);
             let (rect, resp) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 50.0), Sense::click());
             if selected {
                 ui.painter().rect_filled(rect, 0.0, p.bg_selected);
@@ -151,33 +152,54 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
             child.vertical(|ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
                 ui.label(theme::body_small_medium(&a.name));
-                let dim = if a.kind == "image" { assets::image_dimensions(&assets::resolve_path(cx.s.project_dir().as_deref(), &a.path)).map(|(w, h)| format!("{w} × {h}")).unwrap_or_default() } else { "TrueType font".into() };
+                let dim = if a.kind == "image" { assets::image_dimensions(&assets::resolve_path(cx.s.project_dir().as_deref(), &a.path)).map(|(w, h)| match a.size { Some([sw, sh]) => format!("{sw} × {sh} (from {w} × {h})"), None => format!("{w} × {h}") }).unwrap_or_default() } else { "TrueType font".into() };
                 ui.label(theme::caption(ui, format!("{} · {}", dim, a.path.rsplit('/').next().unwrap_or(&a.path))));
             });
-            if resp.clicked() {
-                cx.ui.selected_asset = Some(a.name.clone());
+            // a right click keeps the marks when it lands on one of them, as in a file manager
+            if resp.clicked() || (resp.secondary_clicked() && !selected) {
+                let m = ui.input(|i| i.modifiers);
+                let (command, shift) = if resp.clicked() { (m.command, m.shift) } else { (false, false) };
+                let order: Vec<&str> = list.iter().map(|a| a.name.as_str()).collect();
+                mark_assets(&order, &mut cx.ui.marked_assets, &mut cx.ui.asset_anchor, &a.name, command, shift);
             }
             resp.context_menu(|ui| {
+                let count = cx.ui.marked_assets.len();
+                if count > 1 {
+                    if ui.button(format!("{}  Remove {count} assets", icons::TRASH_2)).clicked() {
+                        remove_marked(cx);
+                        ui.close();
+                    }
+                    return;
+                }
                 if a.kind == "image" && ui.button("Use as image source").clicked() {
                     use_image(cx, &a.name);
                     ui.close();
                 }
+                if ui.button("Replace file…").clicked() {
+                    cx.acts.push(Action::ReplaceAsset(a.name.clone()));
+                    ui.close();
+                }
                 if ui.button(format!("{}  Remove", icons::TRASH_2)).clicked() {
-                    let name = a.name.clone();
-                    match cx.s.edit("Remove asset", |p| ops::remove_asset(p, &name)) {
-                        Ok(_) => {
-                            if cx.ui.selected_asset.as_deref() == Some(&name) {
-                                cx.ui.selected_asset = None;
-                            }
-                        }
-                        Err(e) => cx.toast_err(e),
-                    }
+                    remove_marked(cx);
                     ui.close();
                 }
             });
         }
-        // selected asset details
-        if let Some(name) = cx.ui.selected_asset.clone() {
+        if cx.ui.marked_assets.len() > 1 {
+            ui.add_space(8.0);
+            ui.separator();
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add_space(8.0);
+                ui.label(theme::body(format!("{} assets selected", cx.ui.marked_assets.len())));
+                if theme::button(ui, "Remove", Some(icons::TRASH_2), theme::Kind::Danger).clicked() {
+                    remove_marked(cx);
+                }
+            });
+        }
+        // details of the one marked asset
+        if let [name] = cx.ui.marked_assets.as_slice() {
+            let name = name.clone();
             if let Some(idx) = cx.s.project.assets.iter().position(|a| a.name == name) {
                 ui.add_space(8.0);
                 ui.separator();
@@ -198,12 +220,22 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                                     }
                                 });
                             });
-                            ui.horizontal(|ui| {
+                            let path = assets::resolve_path(cx.s.project_dir().as_deref(), &cx.s.project.assets[idx].path);
+                            if let Some(original) = assets::image_dimensions(&path) {
+                                image_size_editor(ui, &mut cx.s.project.assets[idx].size, original, &mut cx.ui.asset_free_aspect);
+                            }
+                            ui.horizontal_wrapped(|ui| {
                                 if ui.button("Use on selected image").clicked() {
                                     use_image(cx, &name);
                                 }
+                                if ui.button("Replace file…").clicked() {
+                                    cx.acts.push(Action::ReplaceAsset(name.clone()));
+                                }
                             });
                         } else {
+                            if ui.button("Replace file…").clicked() {
+                                cx.acts.push(Action::ReplaceAsset(name.clone()));
+                            }
                             ui.label(theme::caption(ui, format!("Use as  ttf:{name}:<size>  in the Text font style.")));
                             ui.horizontal(|ui| {
                                 theme::toggle(ui, &mut cx.s.project.assets[idx].subset);
@@ -240,7 +272,8 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
                                     &name,
                                     |nm| {
                                         let new = ops::rename_asset(&mut cx.s.project, &name, nm)?;
-                                        cx.ui.selected_asset = Some(new.clone());
+                                        cx.ui.marked_assets = vec![new.clone()];
+                                        cx.ui.asset_anchor = Some(new.clone());
                                         Ok(new)
                                     },
                                     |ui, draft, edit_id| {
@@ -257,6 +290,72 @@ fn assets_tab(ui: &mut Ui, cx: &mut Cx) {
             }
         }
     });
+}
+
+/// Which assets a click marks, as in a file manager: a plain click marks one, Ctrl (⌘) adds or takes away one, Shift
+/// marks everything from the last such click (with Ctrl, on top of what is marked).
+fn mark_assets(order: &[&str], marked: &mut Vec<String>, anchor: &mut Option<String>, clicked: &str, command: bool, shift: bool) {
+    let at = |name: &str| order.iter().position(|n| *n == name);
+    match (shift, anchor.as_deref().and_then(at), at(clicked)) {
+        (true, Some(from), Some(to)) => {
+            if !command {
+                marked.clear();
+            }
+            for name in &order[from.min(to)..=from.max(to)] {
+                if !marked.iter().any(|m| m == name) {
+                    marked.push(name.to_string());
+                }
+            }
+        }
+        _ => {
+            if !command {
+                marked.clear();
+                marked.push(clicked.to_string());
+            } else if let Some(i) = marked.iter().position(|m| m == clicked) {
+                marked.remove(i);
+            } else {
+                marked.push(clicked.to_string());
+            }
+            *anchor = Some(clicked.to_string());
+        }
+    }
+}
+
+/// Remove every marked asset, as one undo step.
+fn remove_marked(cx: &mut Cx) {
+    let names = std::mem::take(&mut cx.ui.marked_assets);
+    let label = if names.len() == 1 { "Remove asset" } else { "Remove assets" };
+    let removed = cx.s.edit(label, |p| names.iter().try_for_each(|n| ops::remove_asset(p, n).map(|_| ())));
+    if let Err(e) = removed {
+        cx.toast_err(e);
+    }
+}
+
+/// Width and height an image asset is scaled to; the file's own size is stored as "not set".
+fn image_size_editor(ui: &mut Ui, size: &mut Option<[u32; 2]>, original: (u32, u32), free: &mut bool) {
+    let [mut w, mut h] = size.unwrap_or([original.0, original.1]);
+    let side = |ui: &mut Ui, label: &str, v: &mut u32| {
+        fields::row(ui, label, |ui| ui.add_sized([ui.available_width() - 14.0, theme::H_MD], egui::DragValue::new(v).range(1..=assets::MAX_IMAGE_SIDE).suffix(" px").update_while_editing(false)).changed())
+    };
+    let wide = side(ui, "Width", &mut w);
+    let high = side(ui, "Height", &mut h);
+    if wide || high {
+        let new = if *free { [w, h] } else { assets::keep_aspect(original, wide.then_some(w), (!wide).then_some(h)) };
+        *size = Some(new).filter(|s| *s != [original.0, original.1]);
+    }
+    ui.horizontal(|ui| {
+        let mut keep = !*free;
+        if theme::toggle(ui, &mut keep).changed() {
+            *free = !keep;
+        }
+        ui.label(theme::body("Keep proportions"));
+    });
+    if size.is_some() {
+        fields::hint_text(ui, format!("Scaled from {} × {} in the preview and the export. The file is not changed.", original.0, original.1));
+        if ui.button("Use the original size").clicked() {
+            *size = None;
+        }
+    }
 }
 
 fn glyph_draft_ids(aid: Id, gi: usize) -> (egui::Id, egui::Id) {
@@ -1218,5 +1317,29 @@ mod tests {
         frame(Some(egui::Id::new("elsewhere")), None);
         frame(None, None);
         assert_eq!(glyphs, vec![FontGlyph { name: "lightbulb".into(), code: "U+F0643".into() }]);
+    }
+}
+
+#[cfg(test)]
+mod asset_marks {
+    use super::mark_assets;
+
+    #[test]
+    fn clicks_mark_like_a_file_manager() {
+        let order = ["a", "b", "c", "d"];
+        let (mut marked, mut anchor) = (Vec::new(), None);
+        let mut click = |name: &str, command: bool, shift: bool| {
+            mark_assets(&order, &mut marked, &mut anchor, name, command, shift);
+            let mut m = marked.clone();
+            m.sort();
+            m.join("")
+        };
+        assert_eq!(click("b", false, false), "b");
+        assert_eq!(click("d", false, true), "bcd", "Shift marks the range");
+        assert_eq!(click("a", false, true), "ab", "from the same starting point");
+        assert_eq!(click("d", true, false), "abd", "Ctrl adds one");
+        assert_eq!(click("a", true, false), "bd", "and takes one away");
+        assert_eq!(click("c", true, true), "abcd", "Ctrl+Shift adds a range");
+        assert_eq!(click("c", false, false), "c");
     }
 }

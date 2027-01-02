@@ -932,6 +932,10 @@ pub struct Asset {
     /// For images: `argb8888`, `rgb565`, `rgb565a8`, `rgb888`, `l8`, `a8`.
     #[serde(default = "default_img_fmt")]
     pub format: String,
+    /// For images: the width and height the picture is scaled to, in pixels, for the preview and the export. The file
+    /// is left as it is. `None` = the size of the file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[u32; 2]>,
     /// For fonts: export only the glyphs the UI uses (see [`crate::fontsub`]). On by default.
     #[serde(default = "yes")]
     pub subset: bool,
@@ -951,6 +955,7 @@ impl Asset {
             kind: kind.into(),
             path: path.into(),
             format: format.into(),
+            size: None,
             subset: true,
             keep_chars: String::new(),
             glyphs: Vec::new(),

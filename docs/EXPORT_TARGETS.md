@@ -150,6 +150,7 @@ written as the first page (with `skip: true`), so it shows at start-up, and an `
 first other screen with `api.connected` (`state_subscription_only: true`, i.e. Home Assistant rather than the log viewer).
 The package then enables `api:`, which needs Wi-Fi in your device file. `preview-ui.yaml` has neither and starts on the
 first other screen.
+Choosing the screen also sets its `hide_shared_layer`, so a navigation bar in the shared layer is not shown on it.
 
 **Display sleep.** Under *Project ▸ Export settings ▸ Display sleep (seconds)*, set a number from 1 to 3600 to turn the
 backlight off and pause LVGL after that long without a touch (`on_idle` → `light.turn_off: display_backlight` and

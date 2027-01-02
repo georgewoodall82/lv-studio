@@ -2364,9 +2364,9 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str, preview: bool) -
     for name in g.images.clone() {
         let Some(a) = p.asset(&name) else { continue };
         let path = assets::asset_file(p, project_dir, a);
-        match crate::vfs::read(&path) {
+        match assets::export_bytes(&path, a) {
             Ok(bytes) => {
-                let ext = path.extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "png".into());
+                let ext = Path::new(&assets::export_name(a)).extension().map(|e| e.to_string_lossy().to_string()).unwrap_or_else(|| "png".into());
                 let file = format!("assets/{}.{ext}", a.name);
                 let alpha = assets::load_pixels(&path).map(|px| px.has_alpha()).unwrap_or(false);
                 asset_files.push(GeneratedFile { path: file.clone(), content: bytes, overwrite: true });
@@ -2381,7 +2381,7 @@ fn package(p: &Project, project_dir: Option<&Path>, refs: &str, preview: bool) -
                 }
                 image_yaml.push(m(e));
             }
-            Err(e) => g.warnings.push(format!("asset `{}`: {}: {e}", a.name, path.display())),
+            Err(e) => g.warnings.push(format!("asset `{}`: {e}", a.name)),
         }
     }
     if !image_yaml.is_empty() {

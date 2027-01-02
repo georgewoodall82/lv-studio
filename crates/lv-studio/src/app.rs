@@ -477,6 +477,7 @@ impl eframe::App for App {
             acts.push(match p.what {
                 crate::web::Pick::Project => Action::OpenBytes(p.name, p.bytes),
                 crate::web::Pick::Assets => Action::ImportBytes(p.name, p.bytes),
+                crate::web::Pick::Replacement => Action::ReplaceBytes(p.name, p.bytes),
                 crate::web::Pick::Theme => Action::ImportThemeFile(p.name, p.bytes),
                 crate::web::Pick::Component => Action::ImportComponentFile(p.name, p.bytes),
             });
@@ -755,11 +756,15 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
             }
         }
         Action::ImportBytes(name, bytes) => {
-            let dir = cx.s.project_dir().unwrap_or_else(|| std::path::PathBuf::from(lvs_core::vfs::WEB_PROJECT_DIR)).join("assets");
-            let file = dir.join(std::path::Path::new(&name).file_name().unwrap_or_default());
-            match lvs_core::vfs::write(&file, &bytes) {
-                Ok(_) => import_asset(cx, &file),
-                Err(e) => cx.toast_err(e.to_string()),
+            if let Some(file) = keep_picked(cx, &name, &bytes) {
+                import_asset(cx, &file);
+            }
+        }
+        Action::ReplaceBytes(filename, bytes) => {
+            if let Some(asset) = cx.ui.replacing_asset.take() {
+                if let Some(file) = keep_picked(cx, &filename, &bytes) {
+                    replace_asset(cx, &asset, &file, false);
+                }
             }
         }
         Action::OpenExample(i) => {
@@ -967,6 +972,20 @@ fn process(ctx: &egui::Context, cx: &mut Cx, a: Action) {
                 }
             }
         }
+        #[cfg(target_arch = "wasm32")]
+        Action::ReplaceAsset(name) => {
+            let accept = if cx.s.project.asset(&name).is_some_and(|a| a.kind == "font") { ".ttf,.otf" } else { ".png,.jpg,.jpeg,.bmp,.gif,.webp" };
+            cx.ui.replacing_asset = Some(name);
+            crate::web::pick(crate::web::Pick::Replacement, accept, false);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        Action::ReplaceAsset(name) => {
+            let Some(asset) = cx.s.project.asset(&name) else { return };
+            let (label, types): (&str, &[&str]) = if asset.kind == "font" { ("Fonts", &["ttf", "otf"]) } else { ("Images", &["png", "jpg", "jpeg", "bmp", "gif", "webp"]) };
+            if let Some(file) = rfd::FileDialog::new().set_title(format!("Replace {name}")).add_filter(label, types).pick_file() {
+                replace_asset(cx, &name, &file, false);
+            }
+        }
         Action::MakeComponent(id) => {
             let name = ops::unique_name(&cx.s.project, "component");
             cx.s.label_next_edit("Make component");
@@ -1092,24 +1111,65 @@ fn import_asset(cx: &mut Cx, f: &std::path::Path) {
         name = format!("{}{}", ops::sanitize_name(&stem), i);
         i += 1;
     }
-    // copy next to the project when it has a file, otherwise reference the original
-    let mut stored = f.to_string_lossy().to_string();
-    if let Some(dir) = cx.s.project_dir() {
-        let target_dir = dir.join("assets");
-        if std::fs::create_dir_all(&target_dir).is_ok() {
-            let target = target_dir.join(f.file_name().unwrap_or_default());
-            if target != f && std::fs::copy(f, &target).is_ok() {
-                stored = format!("assets/{}", target.file_name().unwrap().to_string_lossy());
-            } else if target == f {
-                stored = format!("assets/{}", target.file_name().unwrap().to_string_lossy());
-            }
-        }
-    }
+    let stored = store_for_project(cx, f);
     let id = cx.s.project.alloc_id();
     cx.s.project.assets.push(lvs_core::Asset::new(id, &name, kind, &stored, "auto"));
-    cx.ui.selected_asset = Some(name.clone());
+    cx.ui.marked_assets = vec![name.clone()];
+    cx.ui.asset_anchor = Some(name.clone());
     cx.ui.left_tab = LeftTab::Assets;
     cx.toast(format!("Imported {name}"));
+}
+
+/// Copy an asset's file next to the project, when it has a file, and return the path the asset should store. Without
+/// one the original is referenced.
+fn store_for_project(cx: &mut Cx, f: &std::path::Path) -> String {
+    let original = f.to_string_lossy().to_string();
+    let Some(dir) = cx.s.project_dir() else { return original };
+    let filename = f.file_name().unwrap_or_default().to_string_lossy().to_string();
+    let stored = lvs_core::vfs::read(f).map_err(|e| format!("{}: {e}", f.display())).and_then(|bytes| lvs_core::assets::store_asset_file(&dir.join("assets"), &filename, &bytes));
+    match stored {
+        Ok(target) => format!("assets/{}", target.file_name().unwrap_or_default().to_string_lossy()),
+        Err(e) => {
+            cx.toast_err(format!("Could not copy the file into the project, so the original is used: {e}"));
+            original
+        }
+    }
+}
+
+/// Keep a file the browser build was handed where an asset can use it.
+fn keep_picked(cx: &mut Cx, filename: &str, bytes: &[u8]) -> Option<std::path::PathBuf> {
+    let dir = cx.s.project_dir().unwrap_or_else(|| std::path::PathBuf::from(lvs_core::vfs::WEB_PROJECT_DIR)).join("assets");
+    lvs_core::assets::store_asset_file(&dir, filename, bytes).map_err(|e| cx.toast_err(e)).ok()
+}
+
+/// Point the asset `name` at another file; widgets and styles keep using it. A picture of another size than the old
+/// one is only taken once the user has agreed (`confirmed`).
+pub fn replace_asset(cx: &mut Cx, name: &str, file: &std::path::Path, confirmed: bool) {
+    use lvs_core::assets;
+    let Some(asset) = cx.s.project.asset(name).cloned() else { return };
+    let filename = file.file_name().unwrap_or_default().to_string_lossy().to_string();
+    if assets::kind_for_path(file) != asset.kind {
+        cx.toast_err(if asset.kind == "font" { "Choose a TrueType or OpenType font to replace a font" } else { "Choose a picture to replace an image" });
+        return;
+    }
+    if asset.kind == "image" {
+        let Some(new) = assets::image_dimensions(file) else {
+            cx.toast_err(format!("{filename} is not a picture LV Studio can read"));
+            return;
+        };
+        let old = assets::image_dimensions(&assets::resolve_path(cx.s.project_dir().as_deref(), &asset.path));
+        if let Some(old) = old.filter(|old| *old != new && !confirmed) {
+            cx.ui.dialog = Some(Dialog::ReplaceAsset { name: name.to_string(), file: file.to_path_buf(), old, new });
+            return;
+        }
+    }
+    let stored = store_for_project(cx, file);
+    cx.s.label_next_edit("Replace asset");
+    if let Some(a) = cx.s.project.assets.iter_mut().find(|a| a.name == name) {
+        a.path = stored;
+    }
+    cx.ui.thumbs.retain(|key, _| !key.starts_with(&format!("{name}|")));
+    cx.toast(format!("Replaced {name}"));
 }
 
 fn renames_note(list: &[lvs_core::transfer::OldNew]) -> String {

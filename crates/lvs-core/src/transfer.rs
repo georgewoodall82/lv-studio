@@ -80,6 +80,8 @@ pub struct TransferAsset {
     pub kind: String,
     #[serde(default = "default_asset_format")]
     pub format: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<[u32; 2]>,
     #[serde(default = "default_true")]
     pub subset: bool,
     #[serde(default)]
@@ -489,6 +491,7 @@ fn embed_asset(project_dir: Option<&Path>, a: &Asset) -> Result<TransferAsset, S
         name: a.name.clone(),
         kind: a.kind.clone(),
         format: a.format.clone(),
+        size: a.size,
         subset: a.subset,
         keep_chars: a.keep_chars.clone(),
         glyphs: a.glyphs.clone(),
@@ -506,6 +509,7 @@ struct PreparedAsset {
     base_name: String,
     kind: String,
     format: String,
+    size: Option<[u32; 2]>,
     subset: bool,
     keep_chars: String,
     glyphs: Vec<FontGlyph>,
@@ -518,6 +522,7 @@ struct PlannedNewAsset {
     name: String,
     kind: String,
     format: String,
+    size: Option<[u32; 2]>,
     subset: bool,
     keep_chars: String,
     glyphs: Vec<FontGlyph>,
@@ -528,6 +533,7 @@ struct PlannedNewAsset {
 impl PlannedNewAsset {
     fn into_asset(self) -> Asset {
         let mut a = Asset::new(self.id, &self.name, &self.kind, &format!("assets/{}", self.filename), &self.format);
+        a.size = self.size;
         a.subset = self.subset;
         a.keep_chars = self.keep_chars;
         a.glyphs = self.glyphs;
@@ -642,6 +648,7 @@ fn prepare_assets(bundle_assets: &[TransferAsset]) -> Result<Vec<PreparedAsset>,
             base_name,
             kind: ta.kind.clone(),
             format,
+            size: ta.size.map(|[w, h]| [w.clamp(1, assets::MAX_IMAGE_SIDE), h.clamp(1, assets::MAX_IMAGE_SIDE)]),
             subset: ta.subset,
             keep_chars: ta.keep_chars.clone(),
             glyphs: ta.glyphs.clone(),
@@ -672,6 +679,7 @@ fn plan_assets(project: &Project, base_dir: Option<&Path>, assets_in: &[Transfer
         if let Some(ex) = project.asset(&pa.base_name) {
             let same = ex.kind == pa.kind
                 && ex.format == pa.format
+                && ex.size == pa.size
                 && ex.subset == pa.subset
                 && ex.keep_chars == pa.keep_chars
                 && ex.glyphs == pa.glyphs
@@ -699,6 +707,7 @@ fn plan_assets(project: &Project, base_dir: Option<&Path>, assets_in: &[Transfer
                 name: final_name,
                 kind: pa.kind,
                 format: pa.format,
+                size: pa.size,
                 subset: pa.subset,
                 keep_chars: pa.keep_chars,
                 glyphs: pa.glyphs,
@@ -724,6 +733,7 @@ fn plan_assets(project: &Project, base_dir: Option<&Path>, assets_in: &[Transfer
                 name: final_name,
                 kind: pa.kind,
                 format: pa.format,
+                size: pa.size,
                 subset: pa.subset,
                 keep_chars: pa.keep_chars,
                 glyphs: pa.glyphs,

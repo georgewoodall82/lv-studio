@@ -354,6 +354,73 @@ fn esphome_offline_screen_leads_until_home_assistant_connects() {
     assert!(!text(&files, "ui.yaml").contains("\ninterval:"));
 }
 
+/// Issue 28: a navigation bar in the shared layer has no business on the offline screen.
+#[test]
+fn a_chosen_offline_screen_hides_the_shared_layer() {
+    let mut p = shared_layer_project();
+    let boot = ops::add_screen(&mut p, Some("boot")).unwrap();
+    ops::set_offline_screen(&mut p, "boot");
+    assert!(p.find(boot).unwrap().hide_shared_layer);
+    let (files, _) = generate(&with_language(p.clone(), "esphome", "9.6"), None).unwrap();
+    let ui = text(&files, "ui.yaml");
+    assert!(ui.contains("    - id: ui_boot\n      skip: true\n      on_load:\n        - lvgl.widget.hide: ui_shared_layer\n"), "{ui}");
+
+    // choosing the same screen again keeps what was set on it since
+    p.find_mut(boot).unwrap().hide_shared_layer = false;
+    ops::set_offline_screen(&mut p, "boot");
+    assert!(!p.find(boot).unwrap().hide_shared_layer);
+}
+
+/// Issue 29: an image asset scaled to a width and height, in every export that carries the picture.
+#[test]
+fn a_scaled_image_asset_is_exported_at_that_size() {
+    let dir = scratch("scaled-image");
+    let png = dir.join("logo.png");
+    image::RgbaImage::from_pixel(40, 20, image::Rgba([200, 10, 10, 255])).save(&png).unwrap();
+    let mut p = templates::blank("Scaled", 320, 240);
+    let screen = p.screens[0].id;
+    let mut a = Asset::new(100, "logo", "image", &png.to_string_lossy(), "auto");
+    a.size = Some([10, 30]);
+    p.assets.push(a);
+    let img = ops::add_widget(&mut p, screen, "image", None).unwrap();
+    ops::patch_widget(&mut p, img, &serde_json::json!({"src": "logo"})).unwrap();
+    assert_eq!(Project::from_json(&p.to_json()).unwrap().assets[0].size, Some([10, 30]));
+
+    let (files, warnings) = generate(&p, None).unwrap();
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let c = text(&files, "images/ui_img_logo.c");
+    assert!(c.contains(".w = 10,") && c.contains(".h = 30,"), "{c}");
+    // where the picture file itself is copied, it is a scaled copy under its own name
+    let decoded = |files: &[codegen::GeneratedFile], path: &str| {
+        let f = files.iter().find(|f| f.path.ends_with(path)).unwrap_or_else(|| panic!("no {path}"));
+        let img = image::load_from_memory(&f.content).unwrap().to_rgba8();
+        (img.width(), img.height(), img.get_pixel(5, 15).0)
+    };
+    p.export.image_mode = "file".into();
+    let (files, _) = generate(&p, None).unwrap();
+    assert_eq!(decoded(&files, "assets/logo_10x30.png"), (10, 30, [200, 10, 10, 255]));
+    assert!(files.iter().any(|f| String::from_utf8_lossy(&f.content).contains("logo_10x30.png\"")));
+    p.export.image_mode = "c_array".into();
+    let (files, _) = generate(&with_language(p.clone(), "esphome", "9.6"), None).unwrap();
+    assert_eq!(decoded(&files, "assets/logo.png"), (10, 30, [200, 10, 10, 255]));
+    assert_eq!(image::image_dimensions(&png).unwrap(), (40, 20), "the asset's own file is untouched");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// A new file for an asset never overwrites a different one that has the same name.
+#[test]
+fn stored_asset_files_do_not_overwrite_each_other() {
+    let dir = scratch("store-asset").join("assets");
+    let store = |bytes: &[u8]| assets::store_asset_file(&dir, "logo.png", bytes).unwrap().file_name().unwrap().to_string_lossy().to_string();
+    assert_eq!(store(b"one"), "logo.png");
+    assert_eq!(store(b"two"), "logo-2.png");
+    assert_eq!(store(b"one"), "logo.png", "the same contents are reused");
+    assert_eq!(store(b"two"), "logo-2.png");
+    assert_eq!(std::fs::read(dir.join("logo.png")).unwrap(), b"one");
+    assert_eq!(assets::keep_aspect((40, 20), Some(10), None), [10, 5]);
+    assert_eq!(assets::keep_aspect((40, 20), None, Some(10)), [20, 10]);
+}
+
 #[test]
 fn esphome_files_and_structure() {
     let p = with_language(templates::thermostat(), "esphome", "9.6");

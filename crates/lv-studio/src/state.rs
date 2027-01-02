@@ -78,6 +78,8 @@ pub enum Dialog {
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     CrashReport { path: PathBuf, text: String, welcome: bool },
     ConfirmDiscard(Box<Pending>),
+    /// The picture chosen to replace an image asset has another size: `(old, new)`.
+    ReplaceAsset { name: String, file: PathBuf, old: (u32, u32), new: (u32, u32) },
     Welcome,
 }
 
@@ -214,7 +216,14 @@ pub struct UiState {
     pub pending_scroll_to: Option<Id>,
     pub last_autosave: f64,
     pub snap_lines: Vec<(bool, f32)>,
-    pub selected_asset: Option<String>,
+    /// Assets marked in the Assets tab, and the one a Shift-click extends the marks from.
+    pub marked_assets: Vec<String>,
+    pub asset_anchor: Option<String>,
+    /// Let the width and height of an image asset change separately.
+    pub asset_free_aspect: bool,
+    /// The asset a file is being chosen for (browser build, where the file chooser answers later).
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    pub replacing_asset: Option<String>,
     pub selected_anim: Option<String>,
     /// Theme export: include the project's shared styles (and the assets they use).
     pub theme_include_styles: bool,
@@ -279,7 +288,10 @@ impl Default for UiState {
             pending_scroll_to: None,
             last_autosave: 0.0,
             snap_lines: vec![],
-            selected_asset: None,
+            marked_assets: vec![],
+            asset_anchor: None,
+            asset_free_aspect: false,
+            replacing_asset: None,
             selected_anim: None,
             theme_include_styles: true,
             after_save: None,
@@ -303,6 +315,11 @@ pub enum Action {
     /// An image or font the browser build was handed.
     #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
     ImportBytes(String, Vec<u8>),
+    /// Choose another file for an asset.
+    ReplaceAsset(String),
+    /// The file the browser build was handed for `ReplaceAsset`.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+    ReplaceBytes(String, Vec<u8>),
     OpenExample(usize),
     Save,
     SaveAs,

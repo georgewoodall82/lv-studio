@@ -110,12 +110,12 @@ pub fn tool_defs() -> Vec<ToolDef> {
         t("create_animation", "Create an animation (a set of property tweens) that can be started by the play_animation action or on screen load.", schema(json!({"name": {"type": "string"}, "on_screen_load": {"type": "string", "description": "Screen name to auto-start on"}, "steps": {"type": "array", "items": {"type": "object", "properties": {"target": {"type": "string"}, "prop": {"type": "string", "enum": ["x", "y", "width", "height", "opacity", "rotation", "scale", "value"]}, "from": {"type": "integer"}, "to": {"type": "integer"}, "duration": {"type": "integer"}, "delay": {"type": "integer"}, "easing": {"type": "string"}, "repeat": {"type": "integer", "description": "0 once, -1 infinite"}, "playback": {"type": "integer", "description": "reverse duration in ms"}}, "required": ["target", "prop", "from", "to"]}}}), &["name", "steps"]), true, false),
         t("delete_animation", "Delete an animation.", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("add_asset", "Import an image (png/jpg/bmp/gif/webp) or a TTF/OTF font. Give an absolute `path`, or `data_base64` + `filename`.", schema(json!({"path": {"type": "string"}, "data_base64": {"type": "string"}, "filename": {"type": "string"}, "name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean", "description": "Fonts: export only the glyphs the UI uses (default true)"}, "keep_chars": {"type": "string", "description": "Fonts: extra characters to keep for text your own code sets at run time"}, "glyphs": {"type": "array", "description": "Fonts: named glyphs usable in labels as \\N{name} (e.g. [{\"name\": \"lightbulb\", \"code\": \"U+F0643\"}])", "items": {"type": "object", "properties": {"name": {"type": "string"}, "code": {"type": "string"}}, "required": ["name", "code"]}}}), &[]), true, false),
-        t("set_asset", "Change an asset's options: an image's pixel `format`, or a font's `subset` (export only the glyphs the UI uses; on by default), `keep_chars` (extra characters to keep on top of the UI's text and printable ASCII, for text your own code shows at run time) and `glyphs` (named glyphs, e.g. [{name: \"lightbulb\", code: \"U+F0643\"}] used as \\N{lightbulb}).", schema(json!({"name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "subset": {"type": "boolean"}, "keep_chars": {"type": "string"}, "glyphs": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "code": {"type": "string"}}, "required": ["name", "code"]}}}), &["name"]), true, false),
+        t("set_asset", "Change an asset's options: an image's pixel `format` and the `width` / `height` it is scaled to (in the preview and the export; the file is not changed; give one to keep the aspect ratio, 0 for both to go back to the file's size), or a font's `subset` (export only the glyphs the UI uses; on by default), `keep_chars` (extra characters to keep on top of the UI's text and printable ASCII, for text your own code shows at run time) and `glyphs` (named glyphs, e.g. [{name: \"lightbulb\", code: \"U+F0643\"}] used as \\N{lightbulb}).", schema(json!({"name": {"type": "string"}, "format": {"type": "string", "enum": ["auto", "argb8888", "rgb565", "rgb565a8", "rgb888", "l8", "a8"]}, "width": {"type": "integer", "minimum": 0, "maximum": 4096}, "height": {"type": "integer", "minimum": 0, "maximum": 4096}, "subset": {"type": "boolean"}, "keep_chars": {"type": "string"}, "glyphs": {"type": "array", "items": {"type": "object", "properties": {"name": {"type": "string"}, "code": {"type": "string"}}, "required": ["name", "code"]}}}), &["name"]), true, false),
         t("delete_asset", "Remove an asset from the project and every reference to it (styles, widget properties, theme font).", schema(json!({"name": {"type": "string"}}), &["name"]), true, false),
         t("set_display", "Change the display: pass `board` (a catalog board id from list_boards, or \"custom\" for a custom display: clears stale custom hardware and, for catalog boards, applies the preset), `device` (a generic preset name from list_devices; clears board and hardware), or width/height/round/color_format (RGB565|RGB888|ARGB8888|XRGB8888; the preview renders in it)/dpi.", schema(json!({"board": {"type": "string"}, "device": {"type": "string"}, "width": {"type": "integer"}, "height": {"type": "integer"}, "round": {"type": "boolean"}, "color_format": {"type": "string"}, "dpi": {"type": "integer"}}), &[]), true, false),
         t("set_theme", "Configure the LVGL theme.", schema(json!({"name": {"type": "string"}, "kind": {"type": "string", "enum": ["default", "simple", "mono", "none"]}, "dark": {"type": "boolean"}, "primary": {"type": "string"}, "secondary": {"type": "string"}, "font": {"type": "string"}}), &[]), true, false),
         t("import_theme", "Import a theme bundle (.lvtheme JSON text or file): pass exactly one of `path` (a file on disk) or `json` (the bundle text). Replaces the project's theme and merges its shared styles and assets, renaming colliding ones. Returns a summary of what was added, reused or renamed.", schema(json!({"path": {"type": "string", "description": "Path to a .lvtheme file"}, "json": {"type": "string", "description": "The bundle JSON text"}}), &[]), true, false),
-        t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never, esphome_offline_screen = screen an ESPHome display shows at start-up and while Home Assistant is not connected (the first other screen opens when it connects), empty = none, esphome_name = ESPHome device name: the export writes <name>.yaml and a hidden .<name>/ folder, empty = from the project name).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}, "esphome_sleep_s": {"type": "integer", "minimum": 0, "maximum": 3600}, "esphome_offline_screen": {"type": "string"}, "esphome_name": {"type": "string"}}), &[]), true, false),
+        t("set_export", "Configure code export (language c|micropython|circuitpython|esphome: what the export produces, micropython moves lvgl_version from the newest to 9.3, the release lv_micropython bundles, circuitpython uses the newest; out_dir, prefix, lvgl_include, image_mode c_array|file, file_prefix, split_screens, event_stubs, build_system cmake|esp_idf|none, lvgl_component for ESP-IDF, lvgl_version = the LVGL release the exported C is written for, esphome_sleep_s = seconds without a touch before the ESPHome display sleeps, 0 = never, esphome_offline_screen = screen an ESPHome display shows at start-up and while Home Assistant is not connected (the first other screen opens when it connects; a newly chosen screen stops showing the shared layer, update_widget hide_shared_layer=false brings it back), empty = none, esphome_name = ESPHome device name: the export writes <name>.yaml and a hidden .<name>/ folder, empty = from the project name).", schema(json!({"lvgl_version": {"type": "string", "enum": lvs_core::compat::SUPPORTED}, "language": {"type": "string", "enum": ["c", "micropython", "circuitpython", "esphome"]}, "build_system": {"type": "string", "enum": ["cmake", "esp_idf", "none"]}, "lvgl_component": {"type": "string"}, "out_dir": {"type": "string"}, "prefix": {"type": "string"}, "lvgl_include": {"type": "string"}, "image_mode": {"type": "string"}, "file_prefix": {"type": "string"}, "split_screens": {"type": "boolean"}, "event_stubs": {"type": "boolean"}, "esphome_sleep_s": {"type": "integer", "minimum": 0, "maximum": 3600}, "esphome_offline_screen": {"type": "string"}, "esphome_name": {"type": "string"}}), &[]), true, false),
         t("create_component", "Turn a widget (and its subtree) into a reusable component; the widget becomes an instance.", schema(json!({"widget": widget_ref(), "name": {"type": "string"}}), &["widget", "name"]), true, false),
         t("instantiate_component", "Place an instance of a component.", with_patch(json!({"component": {"type": "string"}, "parent": widget_ref(), "index": {"type": "integer"}}), &["component"]), true, false),
         t("detach_component", "Replace a component instance with a plain copy of its widgets.", schema(json!({"widget": widget_ref()}), &["widget"]), true, false),
@@ -474,6 +474,29 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
         "add_asset" => add_asset(cx, args),
         "set_asset" => {
             let name = str_arg(args, "name")?.to_string();
+            let base = cx.base_dir.clone();
+            let size = match (args.get("width"), args.get("height")) {
+                (None, None) => None,
+                (w, h) => {
+                    let a = p.asset(&name).ok_or_else(|| format!("no asset named `{name}`"))?;
+                    if a.kind != "image" {
+                        return Err("width and height are settings of image assets".into());
+                    }
+                    let side = |v: Option<&Value>| match v.filter(|v| !v.is_null()) {
+                        None => Ok(None),
+                        Some(v) => v.as_u64().filter(|n| *n <= assets::MAX_IMAGE_SIDE as u64).map(|n| Some(n as u32)).ok_or(format!("width and height are whole numbers from 0 to {}", assets::MAX_IMAGE_SIDE)),
+                    };
+                    Some(match (side(w)?.filter(|n| *n > 0), side(h)?.filter(|n| *n > 0)) {
+                        (None, None) => None,
+                        (Some(w), Some(h)) => Some([w, h]),
+                        (w, h) => {
+                            let path = assets::resolve_path(base.as_deref(), &a.path);
+                            let (iw, ih) = assets::image_dimensions(&path).ok_or_else(|| format!("cannot read {}: give both width and height", path.display()))?;
+                            Some(assets::keep_aspect((iw, ih), w, h))
+                        }
+                    })
+                }
+            };
             let a = p.assets.iter_mut().find(|a| a.name == name).ok_or_else(|| format!("no asset named `{name}`"))?;
             if let Some(f) = opt_str(args, "format") {
                 a.format = f.to_string();
@@ -487,7 +510,10 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
             if let Some(v) = args.get("glyphs") {
                 a.glyphs = if v.is_null() { Vec::new() } else { parse_glyphs(v)? };
             }
-            Ok(json!({"name": name, "format": a.format, "subset": a.subset, "keep_chars": a.keep_chars, "glyphs": a.glyphs}))
+            if let Some(size) = size {
+                a.size = size;
+            }
+            Ok(json!({"name": name, "format": a.format, "size": a.size, "subset": a.subset, "keep_chars": a.keep_chars, "glyphs": a.glyphs}))
         }
         "delete_asset" => {
             let name = str_arg(args, "name")?.to_string();
@@ -584,6 +610,7 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
                     Some(v.to_string())
                 }
             };
+            let mut offline = None;
             let e = &mut p.export;
             if let Some(v) = opt_str(args, "out_dir") { e.out_dir = v.into() }
             if let Some(v) = opt_str(args, "prefix") {
@@ -612,7 +639,7 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
                 e.esphome_sleep_s = n as u32;
             }
             if let Some(v) = offline_screen {
-                e.esphome_offline_screen = v;
+                offline = Some(v);
             }
             if let Some(v) = args.get("esphome_name") {
                 let v = v.as_str().ok_or("esphome_name must be a string")?;
@@ -633,6 +660,9 @@ pub fn apply_edit(cx: &mut Ctx, tool: &str, args: &Value) -> Result<Value, Strin
                     Some(t) => e.lvgl_version = t.label(),
                     None => return Err(format!("lvgl_version must be one of {}", lvs_core::compat::SUPPORTED.join(", "))),
                 }
+            }
+            if let Some(v) = offline {
+                ops::set_offline_screen(p, &v);
             }
             Ok(json!({"export": p.export}))
         }
@@ -732,11 +762,7 @@ fn add_asset(cx: &mut Ctx, args: &Value) -> Result<Value, String> {
         use base64::Engine as _;
         let bytes = base64::engine::general_purpose::STANDARD.decode(b64.trim()).map_err(|e| format!("bad base64: {e}"))?;
         let base = cx.base_dir.clone().ok_or("save the project first (save_project) so imported files have somewhere to live")?;
-        let dir = base.join("assets");
-        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let safe = Path::new(&fname).file_name().ok_or("bad filename")?.to_owned();
-        let target = dir.join(safe);
-        std::fs::write(&target, bytes).map_err(|e| e.to_string())?;
+        let target = assets::store_asset_file(&base.join("assets"), &fname, &bytes)?;
         (target, fname)
     } else {
         return Err("give `path` or `data_base64`".into());
@@ -756,9 +782,8 @@ fn add_asset(cx: &mut Ctx, args: &Value) -> Result<Value, String> {
     if let Some(base) = &cx.base_dir {
         let dir = base.join("assets");
         if !source.starts_with(&dir) {
-            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let target = dir.join(source.file_name().unwrap());
-            std::fs::copy(&source, &target).map_err(|e| e.to_string())?;
+            let bytes = std::fs::read(&source).map_err(|e| e.to_string())?;
+            let target = assets::store_asset_file(&dir, &source.file_name().unwrap().to_string_lossy(), &bytes)?;
             stored = format!("assets/{}", target.file_name().unwrap().to_string_lossy());
         } else {
             stored = format!("assets/{}", source.file_name().unwrap().to_string_lossy());
